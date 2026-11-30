@@ -6,18 +6,14 @@ import {
 import { modelCatalogKey } from '../../../shared/controlledModelCatalog';
 import {
   ORCA_REMOTE_WORKER_MODELS_CHANNEL,
-  ORCA_WORKER_PERMISSION_PREFERENCE,
   ORCA_WORKER_ROLES_APPLY,
   ORCA_WORKER_ROLES_GET,
-  isOrcaWorkerPrefsWindowUnavailable,
   parseOrcaWorkerRoles,
-  parseOrcaWorkerPermissionPreference,
-  type OrcaWorkerPermissionPreference,
   type OrcaWorkerRolesMutation,
 } from '@cindy/device-link';
 import { orcaWorkflowsForDevice } from '@/lib/makerTransport';
 import type { WorkerWorktreeRequest } from '../../../shared/orca-worker-project';
-import { getDataOwnerGeneration, isDataOwnerGenerationCurrent } from '@/contexts/dataOwnerGeneration';
+import { getDataOwnerGeneration } from '@/contexts/dataOwnerGeneration';
 import * as Dialog from '@radix-ui/react-dialog';
 import { WINDOW_NO_DRAG_STYLE } from '@/components/layout/windowDrag';
 import { Button } from '@/components/ui/button';
@@ -30,7 +26,7 @@ import type { PluginEngineEffort } from '../../../shared/pluginEngines';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { ChevronDown, CircleAlert, Folder, Plus, TriangleAlert, X } from 'lucide-react';
+import { ChevronDown, CircleAlert, Folder, Plus, X } from 'lucide-react';
 import { AddRemoteProjectDialog } from '@/components/new-chat/AddRemoteProjectDialog';
 import {
   connectedProvidersForAgent,
@@ -48,7 +44,6 @@ import { useDeviceModelGroups } from '@/features/model-groups/remoteModelGroups'
 import type { ModelGroupsPickerProps } from '@/components/new-chat/ModelGroupsPickerSection';
 import { remoteAgentProviders } from '@/components/new-chat/unifiedModelSelection';
 import { PermissionSelector } from '@/components/new-chat/PermissionSelector';
-import { FullAccessConfirmContent } from '@/components/new-chat/FullAccessConfirmContent';
 import { VendorSegmentedSwitcher } from '@/components/new-chat/VendorSegmentedSwitcher';
 import { agentKindToVendor } from '@/components/sidebar/VendorIcon';
 import { providersSettingsPath } from '@/features/provider-share/providerShareNavigation';
@@ -78,12 +73,9 @@ import {
   fromRemoteWorkerRoles,
   listedWorkerRoles,
   readWorkerCreationPrefs,
-  workerModelSelectionScope,
   readWorkerRolePrefs,
   rememberWorkerRoleSubmission,
   workerRoleMemory,
-  workerPermissionOverride,
-  withWorkerPermissionOverride,
   writeWorkerCreationPrefs,
   type WorkerCreationPrefs,
   type WorkerRoleMemory,
@@ -99,7 +91,6 @@ import { VoiceInputButton } from '@/voice-input/VoiceInputButton';
 import {
   DEFAULT_ORCA_WORKER_PERMISSION_MODE,
   ORCA_WORKER_PERMISSION_MODES,
-  resolveOrcaWorkerPermissionMode,
   type OrcaWorkerPermissionMode,
 } from '../../../shared/orca-worker-permission-mode';
 import { selectWorkerModels } from './workerModelAvailability';
@@ -109,10 +100,6 @@ import {
   taskAfterTemplateChange,
   workerStarterTaskKey,
 } from './workerTemplates';
-
-type PermissionResetErrorKey =
-  | 'orca.createWorker.permissionRestoreFailed'
-  | 'orca.createWorker.permissionRestoreWindowUnavailable';
 
 const AUTO_ONLY_WORKER_PERMISSION_MODES = ['auto'] as const;
 
@@ -139,7 +126,6 @@ export interface CreateWorkerForm {
   initialTask: string;
   /** 本次 Worker 权限；提交后同时成为下一次创建 Worker 的默认值。 */
   workerPermissionMode?: OrcaWorkerPermissionMode;
-  followsWorkerPermissionDefault?: true;
   /** 运行设备(同账号另一台电脑)；缺省 = 这台电脑。 */
   executionDeviceId?: string;
   /** 运行设备名，只用于失败提示。 */
@@ -278,32 +264,7 @@ export function CreateWorkerPopover({
   const [initialTask, setInitialTask] = useState('');
   const [selectedWorkerPermissionMode, setSelectedWorkerPermissionMode] =
     useState<OrcaWorkerPermissionMode>(DEFAULT_ORCA_WORKER_PERMISSION_MODE);
-  const owner = getDataOwnerGeneration();
-  const permissionScope = useMemo(() => ({ leadDeviceId, owner }), [leadDeviceId, owner]);
-  const currentPermissionScope = useRef(permissionScope);
-  currentPermissionScope.current = permissionScope;
-  const permissionFormOpen = useRef(open);
-  permissionFormOpen.current = open;
-  const permissionReadRevision = useRef(0);
-  const [permissionPreference, setPermissionPreference] = useState<{
-    scope: typeof permissionScope;
-    value: OrcaWorkerPermissionPreference;
-  } | null>(null);
-  const [permissionChosen, setPermissionChosen] = useState(false);
-  const [permissionResetError, setPermissionResetError] = useState<PermissionResetErrorKey | null>(null);
-  const [resettingPermission, setResettingPermission] = useState(false);
   const [prefs, setPrefs] = useState<WorkerCreationPrefs>(DEFAULT_WORKER_CREATION_PREFS);
-  const permissionState = permissionPreference?.scope === permissionScope ? permissionPreference.value : null;
-  const permissionRoles = leadDeviceId && remoteRoles?.deviceId === leadDeviceId
-    ? remoteRoles.prefs : readWorkerRolePrefs(prefs, owner.dataOwnerId);
-  const rememberedRoleMode = selectedRole !== null && permissionRoles
-    ? workerRoleMemory(permissionRoles, selectedRole)?.permission : undefined;
-  const followingPermission = !permissionChosen && (permissionState?.override === null ||
-    (!leadDeviceId && !permissionState && !rememberedRoleMode && workerPermissionOverride(prefs, owner.dataOwnerId) === null));
-  const effectivePermission = followingPermission
-    ? permissionState?.defaultMode ?? DEFAULT_ORCA_WORKER_PERMISSION_MODE
-    : permissionChosen ? selectedWorkerPermissionMode
-      : rememberedRoleMode ?? permissionState?.override ?? selectedWorkerPermissionMode;
   const [prefsRestored, setPrefsRestored] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittingVoice, setSubmittingVoice] = useState(false);
@@ -324,7 +285,7 @@ export function CreateWorkerPopover({
   // Worker 的 Agent 所在电脑(远程供应商)；null = 任务所在电脑。没有手动记忆时跟 Lead。
   const [agentDeviceId, setAgentDeviceId] = useState<string | null>(null);
   const dataOwnerId = getDataOwnerGeneration().dataOwnerId;
-  const modelSelectionScope = workerModelSelectionScope(dataOwnerId, leadDeviceId ?? 'local');
+  const modelSelectionScope = JSON.stringify([dataOwnerId, leadDeviceId ?? 'local']);
   // 模型、供应商与能力按 Worker 的 Agent 实际运行的电脑读取：选了远程供应商读那台(或分享)，
   // 远程控制的 Lead 读它所在的电脑，选了运行设备则读运行设备。权限档始终跟 Lead 所在电脑走。
   const workerHostDeviceId = executionDeviceId ?? leadDeviceId;
@@ -649,10 +610,7 @@ export function CreateWorkerPopover({
     setSelectedRole(role);
     setCustomRole('');
     setInitialTask(defaultTaskForRef.current(role, roles));
-    const rememberedMode = leadDeviceId && prefsFromHost
-      ? stored.workerPermissionMode : workerPermissionOverride(stored, dataOwnerId);
-    setSelectedWorkerPermissionMode(roleMemory?.permission ??
-      resolveOrcaWorkerPermissionMode(rememberedMode));
+    setSelectedWorkerPermissionMode(roleMemory?.permission ?? stored.workerPermissionMode);
   };
   const restoreFormRef = useRef(restoreForm);
   restoreFormRef.current = restoreForm;
@@ -662,8 +620,6 @@ export function CreateWorkerPopover({
       return;
     }
     interactedRef.current = false;
-    setPermissionChosen(false);
-    setPermissionResetError(null);
     // 远程控制的任务：角色清单和「上次选择」都以那台电脑为准，这里先按没有记录打开，读到后再
     // 套用(见下)；不拿这台电脑自己的记忆垫底。
     if (leadDeviceId) restoreFormRef.current(DEFAULT_WORKER_CREATION_PREFS, EMPTY_WORKER_ROLE_PREFS, false);
@@ -678,25 +634,6 @@ export function CreateWorkerPopover({
     setRemoteDir('');
     setPrefsRestored(true);
   }, [leadDeviceId, modelSelectionScope, open, sshRemote]);
-
-  const permissionRequest = useCallback(async (request?: { kind: 'reset'; confirmedFullAccess: boolean }) => {
-    const api = window.electronAPI;
-    const value = leadDeviceId
-      ? await api.deviceLink.invoke(leadDeviceId, ORCA_WORKER_PERMISSION_PREFERENCE, request ? [request] : [])
-      : await api.workerPermissionPreference?.(request);
-    return parseOrcaWorkerPermissionPreference(value);
-  }, [leadDeviceId]);
-  useEffect(() => {
-    if (!open || sshRemote || !owner.dataOwnerId) return;
-    let active = true;
-    const revision = permissionReadRevision.current;
-    void permissionRequest().then(value => {
-      if (!value || !active || currentPermissionScope.current !== permissionScope ||
-          !isDataOwnerGenerationCurrent(owner) || permissionReadRevision.current !== revision) return;
-      setPermissionPreference({ scope: permissionScope, value });
-    }).catch(() => {}); // A previous version has no handler.
-    return () => { active = false; };
-  }, [open, sshRemote, owner, permissionScope, permissionRequest]);
   useEffect(() => {
     if (open && !executionDeviceId && !modelSelectionChosenRef.current) setAgentDeviceId(leadAgentDeviceId ?? null);
   }, [leadAgentDeviceId, executionDeviceId, open]);
@@ -1064,7 +1001,6 @@ export function CreateWorkerPopover({
         setProviderSource(selection.providerId);
       }
       if (memory?.permission && supportsWorkerPermissionModeSelection) {
-        setPermissionChosen(true);
         setSelectedWorkerPermissionMode(memory.permission);
       }
     },
@@ -1181,7 +1117,6 @@ export function CreateWorkerPopover({
     && restoredModelSelectionRef.current
     && (rememberedSourceUnavailable || !currentModel || agentLocationUnsendable);
   const canCreate =
-    !resettingPermission &&
     (!localProjectEnabled || project.ready) &&
     !isSubmitting &&
     activeRole.length >= 1 &&
@@ -1199,49 +1134,10 @@ export function CreateWorkerPopover({
 
   const updateWorkerPermissionMode = useCallback(
     (nextMode: OrcaWorkerPermissionMode) => {
-      interactedRef.current = true;
-      setPermissionChosen(true);
       setSelectedWorkerPermissionMode(nextMode);
     },
     [],
   );
-  const restoreDefaultPermission = async () => {
-    if (!permissionState || followingPermission || resettingPermission) return;
-    const isCurrent = () => currentPermissionScope.current === permissionScope && isDataOwnerGenerationCurrent(owner);
-    setPermissionResetError(null);
-    setResettingPermission(true);
-    try {
-      const full = permissionState.defaultMode === 'bypassPermissions';
-      if (full && !await confirmDialog({
-        title: t('newChat.chatInput.fullAccessConfirmation.title'),
-        description: t('newChat.chatInput.fullAccessConfirmation.description'),
-        content: <FullAccessConfirmContent />,
-        describeContent: true,
-        maxWidth: 440,
-        confirmText: t('newChat.chatInput.fullAccessConfirmation.confirm'),
-        cancelText: t('newChat.chatInput.fullAccessConfirmation.cancel'),
-        confirmIcon: <TriangleAlert size={14} />,
-      })) return;
-      if (!isCurrent() || !permissionFormOpen.current) return;
-      permissionReadRevision.current += 1;
-      const value = permissionState.override === null ? permissionState
-        : await permissionRequest({ kind: 'reset', confirmedFullAccess: full });
-      if (!isCurrent()) return;
-      if (value?.override !== null) throw new Error('Worker permission reset was not confirmed');
-      permissionReadRevision.current += 1;
-      interactedRef.current = true;
-      setPermissionPreference({ scope: permissionScope, value });
-      setPermissionChosen(false);
-    } catch (error) {
-      if (isCurrent()) {
-        setPermissionResetError(isOrcaWorkerPrefsWindowUnavailable(error)
-          ? 'orca.createWorker.permissionRestoreWindowUnavailable'
-          : 'orca.createWorker.permissionRestoreFailed');
-      }
-    } finally {
-      setResettingPermission(false);
-    }
-  };
 
   const taskVoice = useFieldVoiceInput({
     draftKey: `${open ? 'open' : 'closed'}:${selectedRole ?? 'custom'}`,
@@ -1286,10 +1182,9 @@ export function CreateWorkerPopover({
           ...(activePluginEngine.effort ? { effort: activePluginEngine.effort } : {}),
           providerId: activePluginEngine.engine.providerId,
           initialTask: submittedTask,
-          ...(supportsWorkerPermissionModeSelection && !followingPermission
-            ? { workerPermissionMode: effectivePermission }
+          ...(supportsWorkerPermissionModeSelection
+            ? { workerPermissionMode: selectedWorkerPermissionMode }
             : {}),
-          ...(followingPermission ? { followsWorkerPermissionDefault: true as const } : {}),
           ...(executionDevice
             ? {
                 executionDeviceId: executionDevice.deviceId,
@@ -1319,6 +1214,9 @@ export function CreateWorkerPopover({
         },
       } : {}),
       lastAgent: agent,
+      workerPermissionMode: supportsWorkerPermissionModeSelection
+        ? selectedWorkerPermissionMode
+        : base.workerPermissionMode,
       // 远程路线单独记在 modelSelectionByHost，不覆盖旧版逐 Agent 的本机目录记忆。
       [agent]: deviceId
         ? base[agent]
@@ -1329,19 +1227,14 @@ export function CreateWorkerPopover({
             providerId: submitProviderId,
           },
     });
-    const latestWithSubmission = () => {
-      const updated = withSubmission(readWorkerCreationPrefs());
-      return supportsWorkerPermissionModeSelection && !followingPermission
-        ? withWorkerPermissionOverride(updated, dataOwnerId, effectivePermission)
-        : updated;
-    };
+    const latestWithSubmission = () => withSubmission(readWorkerCreationPrefs());
     // 这个角色这次的内容：任务文字(为空或就是预设自带的那句则不记)、权限、手动选定的模型路线。
     // 自定义角色同时留在预设里，下次打开回到它。
     const starterTaskKey = workerStarterTaskKey(activeRole);
     const rememberedTask =
       starterTaskKey && submittedTask === t(starterTaskKey) ? undefined : submittedTask;
-    const rememberedPermission = supportsWorkerPermissionModeSelection && !followingPermission
-      ? effectivePermission
+    const rememberedPermission = supportsWorkerPermissionModeSelection
+      ? selectedWorkerPermissionMode
       : undefined;
     const rememberedModel =
       !sshRemote && !executionDevice && modelSelectionChosenRef.current
@@ -1418,10 +1311,9 @@ export function CreateWorkerPopover({
         fast: currentModelSupportsFast ? fast : undefined,
         providerId: submitProviderId,
         initialTask: submittedTask,
-        ...(supportsWorkerPermissionModeSelection && !followingPermission
-          ? { workerPermissionMode: effectivePermission }
+        ...(supportsWorkerPermissionModeSelection
+          ? { workerPermissionMode: selectedWorkerPermissionMode }
           : {}),
-        ...(followingPermission ? { followsWorkerPermissionDefault: true as const } : {}),
         ...(executionDevice
           ? {
               executionDeviceId: executionDevice.deviceId,
@@ -1461,8 +1353,7 @@ export function CreateWorkerPopover({
     initialTask,
     onCreate,
     routeEffortMetaFor,
-    effectivePermission,
-    followingPermission,
+    selectedWorkerPermissionMode,
     supportsWorkerPermissionModeSelection,
     executionDevice,
     remoteDirMode,
@@ -1675,26 +1566,7 @@ export function CreateWorkerPopover({
             {remoteWorkerPermissionModeUnsupported ? null : (
               <div data-testid="worker-permission-mode" className="flex min-w-0 shrink-0 items-center">
                 <PermissionSelector
-                  permissionMode={effectivePermission}
-                  disabled={resettingPermission}
-                  footer={permissionState ? (close) => (
-                    followingPermission ? (
-                      <p className="px-3 py-2 text-12 text-[var(--text-secondary-mid)]">
-                        {t('orca.createWorker.permissionFollowingDefault', {
-                          mode: t(`newChat.permissionSelector.modes.codex.${permissionState.defaultMode}.label`),
-                        })}
-                      </p>
-                    ) : (
-                      <Button type="button" variant="secondary" tone="quiet" size="sm" onClick={() => {
-                        close();
-                        void restoreDefaultPermission();
-                      }}>
-                        {t('orca.createWorker.permissionRestoreDefault', {
-                          mode: t(`newChat.permissionSelector.modes.codex.${permissionState.defaultMode}.label`),
-                        })}
-                      </Button>
-                    )
-                  ) : undefined}
+                  permissionMode={selectedWorkerPermissionMode}
                   onPermissionModeChange={(mode) =>
                     void updateWorkerPermissionMode(mode as OrcaWorkerPermissionMode)
                   }
@@ -1813,7 +1685,6 @@ export function CreateWorkerPopover({
           {...taskVoice.noticeProps}
           className="-mt-2 mb-4"
         />
-        {permissionResetError && <ErrorNotice message={t(permissionResetError)} />}
         {activePluginEngine || modelGroup ? null : noAvailableLocalModels ? (
           <p className="-mt-2 mb-4 text-12 leading-snug text-[var(--error-fg)]" role="status">
             {t('orca.createWorker.noAvailableModels', {

@@ -727,7 +727,7 @@ test('suppressed reconcile and explicit logout detach a legacy hardlink only whe
   heldDisconnect.held = false;
   assert.deepEqual(await disc.auth.getState({ credentialMode: 'oauth-bearer' }), {
     authenticated: false,
-    errorReason: 'user_disconnected',
+    errorReason: 'no_oauth',
   });
   assert.equal(fs.existsSync(disc.localAuth), false);
   assert.equal(fs.statSync(systemAuth, { bigint: true }).nlink, 1n);

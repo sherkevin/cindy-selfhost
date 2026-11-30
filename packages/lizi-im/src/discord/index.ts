@@ -19,7 +19,6 @@ import {
   mapDiscordLoginErrorToStatus,
   type DiscordGateway,
   type DiscordGatewayEvents,
-  type DiscordGatewayOptions,
 } from './gateway.js';
 import { isBotMentioned, normalizeInboundMessage, stripBotMention } from './inbound.js';
 import type { GuildMessageLike, MessageLike } from './inbound.js';
@@ -108,8 +107,6 @@ export interface DiscordIMOptions {
   ipc?: boolean;
   resolveImageUrl?: (url: string) => string;
   gatewayFactory?: (ev: DiscordGatewayEvents) => DiscordGateway;
-  gatewayOptions?: DiscordGatewayOptions;
-  requestAttachment?(url: string, signal: AbortSignal): Promise<{ response: Response; release(): Promise<void> }>;
   /** Expired-card notice; a function is read at send time so it follows the current UI language. */
   expiredCardNotice?: string | (() => string);
   ownerNoticeText?: Partial<Record<OwnerNoticePhase, string>> | ((phase: OwnerNoticePhase) => string);
@@ -184,7 +181,7 @@ export class DiscordIM extends BaseIM implements ChannelIM {
       prepare: lane => this.captureTools(lane).prepareSend(lane),
       warn: code => this.log.warn(code),
     });
-    const events: DiscordGatewayEvents = {
+    this.gateway = (opts.gatewayFactory ?? createDiscordGateway)({
       onStatus: (s) => this.setStatus(s),
       onDmMessage: (m) => {
         void this.handleDmMessage(m as unknown as MessageLike);
@@ -195,8 +192,7 @@ export class DiscordIM extends BaseIM implements ChannelIM {
       onButtonInteraction: (i) => {
         void this.handleButtonInteraction(i as unknown as ButtonInteractionLike);
       },
-    };
-    this.gateway = opts.gatewayFactory?.(events) ?? createDiscordGateway(events, opts.gatewayOptions);
+    });
   }
 
   async init(): Promise<void> {
@@ -313,7 +309,7 @@ export class DiscordIM extends BaseIM implements ChannelIM {
         attachments: message.attachments,
       }, {
         contextId: this.botContextId,
-        download: async url => { tools.assertCurrent(); const bytes = await downloadUrl(url, this.opts.requestAttachment); tools.assertCurrent(); return bytes; },
+        download: async url => { tools.assertCurrent(); const bytes = await downloadUrl(url); tools.assertCurrent(); return bytes; },
         media: this.host.media, files: this.host.files, stagedDiscards,
       });
       tools.assertCurrent();
@@ -394,7 +390,6 @@ export class DiscordIM extends BaseIM implements ChannelIM {
       this.questionRespondents.clear();
       wasConnectedBeforeReconnect = this.status.kind === 'connected';
       await this.destroyGateway();
-      store?.assertCurrent();
       this.ownerUserId = nextOwnerUserId;
       this.suppressNextOnlineNotice = true;
       try {
@@ -508,23 +503,19 @@ export class DiscordIM extends BaseIM implements ChannelIM {
       status: this.status,
       guilds: this.listGuilds(),
     }));
-    this.host.ipc.handle('discordBot:get-channel-access', () => this.getChannelAccess());
-    this.host.ipc.handle('discordBot:set-channel-access', payload => this.setChannelAccess(payload));
+    this.host.ipc.handle('discordBot:get-channel-access', () => this.readChannelAccess());
+    this.host.ipc.handle('discordBot:set-channel-access', (payload) => {
+      const write = this.opts.channelAccess?.write;
+      if (!write) {
+        return this.host.ipc.throwIpcError('INVALID_PARAMS', 'channel access is not available');
+      }
+      return write.call(this.opts.channelAccess, normalizeDiscordChannelAccess(payload));
+    });
   }
 
   /** 机器人当前连接缓存里的服务器与文字频道（含机器人在各频道的权限）；没连上返回空。 */
   listGuilds(): DiscordGuildInfo[] {
     return listBotGuilds(this.gateway.client as unknown as DirectoryClientLike | null);
-  }
-
-  getChannelAccess(): DiscordChannelAccessConfig {
-    return this.readChannelAccess();
-  }
-
-  setChannelAccess(payload: unknown): DiscordChannelAccessConfig {
-    const write = this.opts.channelAccess?.write;
-    if (!write) return this.host.ipc.throwIpcError('INVALID_PARAMS', 'channel access is not available');
-    return write.call(this.opts.channelAccess, normalizeDiscordChannelAccess(payload));
   }
 
   /** 这条 lane 现在是否允许该身份使用：白名单判定，非主人再看宿主的「群成员也能提问」。 */
@@ -808,7 +799,7 @@ export class DiscordIM extends BaseIM implements ChannelIM {
 
   private async reconnectPreviousGateway(previousToken: string | null): Promise<void> {
     const token = previousToken?.trim() ?? '';
-    if (!token || !this.host.secrets.isAvailable()) return;
+    if (!token) return;
     const version = this.configVersion;
     try {
       await this.gateway.connect(token);
@@ -1250,7 +1241,7 @@ export class DiscordIM extends BaseIM implements ChannelIM {
     try {
       const event = await normalizeInboundMessage(m, {
         contextId: acceptedContext.appId,
-        download: url => downloadUrl(url, this.opts.requestAttachment),
+        download: downloadUrl,
         stagedDiscards,
         ...(this.host.media ? { media: this.host.media } : {}),
         ...(this.host.files ? { files: this.host.files } : {}),
@@ -1286,7 +1277,7 @@ export class DiscordIM extends BaseIM implements ChannelIM {
         m,
         {
           contextId: acceptedContext.appId,
-          download: url => downloadUrl(url, this.opts.requestAttachment),
+          download: downloadUrl,
           stagedDiscards,
           ...(this.host.media ? { media: this.host.media } : {}),
           ...(this.host.files ? { files: this.host.files } : {}),
@@ -1651,16 +1642,14 @@ export function createDiscordIM(host: IMHost, opts?: DiscordIMOptions): DiscordI
   return new DiscordIM(host, opts);
 }
 
-async function downloadUrl(url: string, requestAttachment?: DiscordIMOptions['requestAttachment']): Promise<Uint8Array> {
+async function downloadUrl(url: string): Promise<Uint8Array> {
   const controller = new AbortController();
   const timeout = setTimeout(() => {
     controller.abort();
   }, DISCORD_ATTACHMENT_DOWNLOAD_TIMEOUT_MS);
 
-  let guarded: Awaited<ReturnType<NonNullable<DiscordIMOptions['requestAttachment']>>> | undefined;
   try {
-    guarded = await requestAttachment?.(url, controller.signal);
-    const response = guarded?.response ?? await fetch(url, { signal: controller.signal });
+    const response = await fetch(url, { signal: controller.signal });
     if (!response.ok) {
       throw new Error(`download failed: ${response.status}`);
     }
@@ -1672,7 +1661,6 @@ async function downloadUrl(url: string, requestAttachment?: DiscordIMOptions['re
     throw err;
   } finally {
     clearTimeout(timeout);
-    await guarded?.release();
   }
 }
 

@@ -72,8 +72,7 @@ export function useProviders(): UseProvidersReturn {
   }, []);
 
   useEffect(() => {
-    const latest = getCachedProvidersSnapshot();
-    setSnapshotState((prev) => (prev.snapshot === latest ? prev : { snapshot: latest }));
+    setSnapshotState({ snapshot: getCachedProvidersSnapshot() });
     // Status-only notifications must render even when the snapshot is still null.
     const onRefresh = (next: ProvidersSnapshot | null): void => setSnapshotState({ snapshot: next });
     return subscribeProvidersSnapshot(onRefresh);

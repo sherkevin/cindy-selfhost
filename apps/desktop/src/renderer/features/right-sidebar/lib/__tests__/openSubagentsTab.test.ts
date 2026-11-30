@@ -72,9 +72,9 @@ describe('openSubagentsTab', () => {
     });
   });
 
-  it.each([null, 'files-1'])('preserves session selection %s during silent registration', async (activeId) => {
+  it('silently adds the automatic tab without replacing another active tab', async () => {
     mocks.bucket.tabs = [{ id: 'files-1', kind: 'file-browser', state: null }];
-    mocks.bucket.activeTabId = activeId;
+    mocks.bucket.activeTabId = 'files-1';
 
     await openSubagentsTab('session-1', {
       focusTab: false,

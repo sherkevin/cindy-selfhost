@@ -12,7 +12,6 @@ import { getDataOwnerGeneration } from '@/contexts/dataOwnerGeneration';
 import { getVoiceInputSettings } from '@/hooks/useVoiceInputSettings';
 import type { ChatMessage } from '@/lib/makerChatStore';
 import { WebMicAudioEngine } from '@/voice-input/WebMicAudioEngine';
-import { playVoiceDisconnectCue, playVoiceInputStartCue } from '@/voice-input/startCue';
 import { getVoiceInputWorkletUrl } from '@/voice-input/workletUrl';
 import type { BotChatIdentity } from '../BotSessionContentHeader';
 import { SectionCollapse } from '../../cc-agent/sidebar/SectionCollapse';
@@ -116,11 +115,6 @@ export function CompanionVoicePanel(props: Props) {
             onStateChange,
           }),
         player: (onLevel) => new PcmSpeechPlayer(onLevel),
-        playCue: (cue) => {
-          if (getVoiceInputSettings().playInteractionSound === false) return;
-          if (cue === 'disconnect') playVoiceDisconnectCue();
-          else void playVoiceInputStartCue();
-        },
       }),
     [props.bot.id, props.sessionId],
   );

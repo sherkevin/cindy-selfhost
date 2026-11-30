@@ -1419,7 +1419,7 @@ describe('session runtime control wiring', () => {
     expect(fallback).toContain('await withSendToSessionLock(sessionId, async () => {');
     expect(fallback).toContain("if (runtimeStatus?.status !== 'active') return;");
     expect(fallback).toContain('recordFailedSessionRuntimeFallbackCandidate(');
-    // The committed-switch regression exercises the generation used to advance candidates.
+    expect(fallback).toContain('profiles.control.generation,');
   });
 
   it('rehydrates a cold Pi runtime before model-window assessment', () => {

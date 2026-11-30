@@ -8,7 +8,7 @@
  * 监听者由 dispatch.ts(被控端隧道层)在有 active link 时注册;无 link 时 listener 为 null。
  */
 
-import { PROVIDER_GROUP_CHANGED_CHANNEL, PUSH_FORWARD_ALLOWLIST, isSharedTaskPeer, isProviderSharePeer } from '@cindy/device-link';
+import { PUSH_FORWARD_ALLOWLIST, isSharedTaskPeer, isProviderSharePeer } from '@cindy/device-link';
 import { CONTROLLED_MODEL_CATALOG_CHANGED, isModelCatalogSourceChange } from '../../shared/controlledModelCatalog.js';
 import type {
   activeOwnerScopeKey,
@@ -137,10 +137,8 @@ function tapRemoteModelCatalogChange(
   activeShareHost = false,
 ): void {
   if (revoked || isSharedTaskPeer(deviceId) || (isProviderSharePeer(deviceId) && !activeShareHost)
-    || (!isModelCatalogSourceChange(channel) && channel !== PROVIDER_GROUP_CHANGED_CHANNEL)) return;
-  // The source can also hold an inbound background link. Do not reflect its
-  // own change back over that link; the source ID never crosses the wire.
-  tapWindowBroadcast(CONTROLLED_MODEL_CATALOG_CHANGED, { sourcePeer: deviceId });
+    || !isModelCatalogSourceChange(channel)) return;
+  tapWindowBroadcast(CONTROLLED_MODEL_CATALOG_CHANGED, {});
 }
 return { getSafeDataOwnerPushStamp, captureDataOwnerBroadcastScope, isDataOwnerBroadcastScopeCurrent, tapWindowBroadcast, setBroadcastTapListener, hasBroadcastTapListener, tapRemoteModelCatalogChange };
 }

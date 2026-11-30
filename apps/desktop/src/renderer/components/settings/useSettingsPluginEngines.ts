@@ -12,7 +12,6 @@ import {
   remotePluginEngineChoices,
   type PluginEngineChoice,
 } from '@/lib/pluginEngineSelection';
-import { useRemoteProviderDisable } from '@/lib/remoteProviderDisable';
 import { useProviderShareAgentDevices } from '@/features/provider-share/useProviderShareAgentDevices';
 import { isProviderShareAgentDeviceId } from '../../../shared/providerShare';
 
@@ -78,17 +77,15 @@ export function useSettingsPluginEngines(rememberedDeviceId?: string | null): {
     }
   }, [rememberedDeviceId, pluginEngineDeviceIds, readDevicePluginEngines]);
 
-  const remoteDisable = useRemoteProviderDisable();
   const engines = useMemo<readonly PluginEngineChoice[]>(() => {
     const remoteChoices = remotePluginEngineChoices(
       pluginEngineDevices,
       devicePluginEngines,
       deviceDisplayName,
       localPluginEngines,
-      remoteDisable,
     );
     return remoteChoices.length ? [...localPluginEngines, ...remoteChoices] : localPluginEngines;
-  }, [pluginEngineDevices, devicePluginEngines, localPluginEngines, remoteDisable]);
+  }, [pluginEngineDevices, devicePluginEngines, localPluginEngines]);
 
   const hasLocalRef = useRef(false);
   hasLocalRef.current = localPluginEngines.length > 0;

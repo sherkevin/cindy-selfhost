@@ -88,8 +88,7 @@ export function createTurnExecutor(deps) {
   const bindings = new Map();
   const wireNotes = createWireNoteMemory();
   const log = createLogger('host-input');
-  const assertHostTaskExecutionSupported = facts =>
-    assertSupported(facts, Boolean(deps.getOrca?.()), facts.companionReady === true);
+  const assertHostTaskExecutionSupported = facts => assertSupported(facts, Boolean(deps.getOrca?.()));
   // Context recovery of a terminal error (context-recovery.ts); without a recovery factory the
   // listener behaves as before.
   const recovery = deps.getRecoveryRollover ? createHostContextRecovery({ getRollover: deps.getRecoveryRollover,
@@ -1552,24 +1551,20 @@ export function createTurnExecutor(deps) {
       await history.drain();
       await retryHistoryWrites(id, history, turn);
     },
-    async close(id, canRetryPersistence, { deleted = false } = {}) {
+    async close(id, canRetryPersistence) {
       deps.interactions?.detach(id);
       const turn = turns.get(id);
+      await turn?.settlement;
       const history = histories.get(id);
-      // 0163 makes a committed deletion the history boundary. Pending or failed
-      // history writes cannot be recovered and must not prevent closing the task.
-      if (!deleted) {
-        await turn?.settlement;
-        await history?.drain();
-        if (history && (history.hasFailedWrites() || (canRetryPersistence && turn?.persistenceError))) {
-          if (!canRetryPersistence?.()) throw new Error(turn?.persistenceError || 'Reply persistence is incomplete');
-          deps.assertCurrent();
-          try { await retryHistoryWrites(id, history, turn); }
-          catch (error) {
-            if (turn) turn.persistenceError = errorText(error);
-            deps.onPersistenceError(id, error);
-            throw error;
-          }
+      await history?.drain();
+      if (history && (history.hasFailedWrites() || (canRetryPersistence && turn?.persistenceError))) {
+        if (!canRetryPersistence?.()) throw new Error(turn?.persistenceError || 'Reply persistence is incomplete');
+        deps.assertCurrent();
+        try { await retryHistoryWrites(id, history, turn); }
+        catch (error) {
+          if (turn) turn.persistenceError = errorText(error);
+          deps.onPersistenceError(id, error);
+          throw error;
         }
       }
       releaseBinding(id);

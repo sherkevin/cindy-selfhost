@@ -169,11 +169,12 @@ function mergeDevicePages(
   }
   if (present.length === 0) return emptyConversationSearchResponse(query);
 
-  return mergeConversationSearchFanout(
-    present.map(page => filterResultsByRequestFilters(page, keywordRequest)),
+  const merged = mergeConversationSearchFanout(
+    present,
     keywordRequest.limit ?? CONVERSATION_SEARCH_LIMIT,
     keywordRequest.sortBy ?? 'relevance',
   );
+  return filterResultsByRequestFilters(merged, keywordRequest);
 }
 
 async function searchOneDevice(

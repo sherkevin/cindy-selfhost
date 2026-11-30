@@ -1,4 +1,3 @@
-import { companionMergeIds, companionSwitchOptions, registerCompanionCloudControl } from '../companion-cloud/control.js';
 import { getPluginModelPickerAgents, isPluginModelPickerRouteAvailable } from '../cindy-brain/ghostModelPicker.js';
 import { captureManualPiBillingRecovery, scheduledBillingHold } from '../scheduler-host/billingHolds.js';
 import { assertSessionTreeOwner, navigateAndRehydrateSessionTree } from './sessionTreeNavigation.js';
@@ -24,7 +23,7 @@ import { markCindyOfficialSkills } from '../maker-host/managed-skills.js';
 import { canSwitchSubscriptionAccount, captureLocalAccountSwitchGuard, prepareSubscriptionAccountFailover, readSubscriptionAccountSwitch, type AccountFailoverDeps } from '../subscription-accounts/failover.js';
 import { isLocalAccountPoolTurn, readPoolExecutionRoute, readSessionSubscriptionAccountBinding } from '../subscription-accounts/session.js';
 import { readTaskPoolAccount } from '../subscription-accounts/taskAccount.js';
-import { accountIdValid, readAccountBinding } from '../subscription-accounts/store.js';
+import { accountIdValid } from '../subscription-accounts/store.js';
 import { prepareLegacyOpenAiPool } from '../subscription-accounts/openAiPoolMerge.js';
 import { migratedLocalAccountGroup } from '../subscription-accounts/apiKeyMembers.js';
 import { canSwitchPluginEngineTaskAccount, preparePluginEngineAccountForSend } from '../plugin-engine-accounts/failover.js';
@@ -53,14 +52,13 @@ import { getCindyGhostsMcpDeps } from '../mcp-integrations/ghost.desktop.js';
 import { pluginAppResult } from '../mcp-apps/pluginCards.js';
 import { restorePluginPageSession } from '../mcp-apps/pluginPageCall.js';
 import { getSchedulerIfInitialized, getScheduleStorageIfInitialized, resumeInterruptedScheduleRun } from '../scheduler-host/index.desktop.js';
-import { setVoiceTaskDispatch, setVoiceCallMemoryReader, setVoiceCallUserMemoryReader, setVoiceCallUserNameReader } from '../voice-conversation/taskBridge.js';
-import { getAuthState } from '../authManager.js';
+import { setVoiceTaskDispatch, setVoiceCallMemoryReader } from '../voice-conversation/taskBridge.js';
 import { buildBotMemoryScopeKey, SessionCreationCleanupPendingError } from '@cindy/maker-core';
 import { createOrcaWorkerProjectHandlers } from './orcaWorkerProjectHandlers';
 import { getTeamByWorkerSession } from '../localDb/orcaTeamStore';
 import { readWorkerProjectContext, createWorkerWorktree, rememberWorkerProject, probeWorkerProject, resolveWorkerWorktreeSourceSelection, getWorkerOwnedWorktree } from './orcaWorkerProject';
 import type { WorkerWorktreeRequest } from '../../shared/orca-worker-project';
-import { captureAgentRequest as captureRequest, ownerChannelInputEvidence, setForwardedRequestLocaleReader, type CapturedAgentRequest, type DelegationTarget } from './forwardedRequest.js';
+import { captureAgentRequest as captureRequest, ownerChannelInputEvidence, type CapturedAgentRequest, type DelegationTarget } from './forwardedRequest.js';
 import { readChannelToolScope } from '../im/shared/channelToolScope.js';
 import { FORWARDED_REQUEST_RECEIPT, verifiedOwnerRequestText, type AgentRequestReceipt } from '../../shared/forwardedRequest.js';
 import { onBotRemoteResourceChanged, scheduleBotRemoteResourceChangedForFollowedSession, scheduleBotRemoteResourceChangedForSession } from './botRemoteResourceInvalidation.js';
@@ -68,9 +66,7 @@ import { onBotReadStateChanged } from './botReadStateStore.js';
 import { assertBotTaskCoordination } from './botTaskCoordination.js';
 import type { BotTaskCoordination } from '../../shared/botTaskCoordination.js';
 import { openSession, setSessionOpeningModelAdmission } from '../localDb/sessionOpening.js';
-import type { OrcaMcpDeps } from '@cindy/mcps';
 import { createPluginTaskReviewResolver } from './pluginTaskReviewContext.js';
-import { createOrcaWorkerApprovalContext, readOrcaWorkerApprovalInput, type OrcaWorkerApprovalContext } from './orcaWorkerApprovalContext.js';
 import { createPluginTargetReviewLoader } from '../cindy-brain/pluginTargetReview.js';
 import { isPluginTaskPermissionAllowed, assertPluginTaskResult, createPluginTaskService, PluginTaskError, type PluginTaskService } from './pluginTaskService.js';
 import {
@@ -80,7 +76,7 @@ import {
   savedPluginTaskRemoteRoute,
 } from './pluginTaskModelRoute.js';
 import { readPluginImProjectCatalog, currentPluginImProjectWorkspaces } from '../hook-control/ipc.js';
-import { resolveSharedImProjectConfig, sharedImProjectFingerprint } from '../hook-control/session-runner.desktop.js';
+import { resolveSharedImProjectConfig, sharedImProjectFingerprint } from '../hook-control/session-runner.js';
 import { getSharedProjectPref } from '../hook-control/sharedProjectPrefs.js';
 import { HOOK_CHAT_WORKSPACE_ALIAS } from '../../shared/hookControlIpc.js';
 import { pluginTaskMatchesImProject } from './pluginTaskService.js';
@@ -88,9 +84,7 @@ import { GHOST_ERRAND_PERMISSION_MODES, type GhostErrandPermissionMode } from '.
 import { resolvePluginWorkerDirectory } from './pluginWorkerDirectory.js';
 import { PluginWriteAccessGate } from './pluginWriteAccessGate.js';
 import { pluginWorkerCompletedAt } from './pluginWorkerCompletion.js';
-import { clearPluginPageActivity, createPluginTaskStore, openPluginPageSession, updatePluginPageSession } from './pluginTaskStore.js';
-import { requirePluginSessionView } from '../mcp-apps/pluginSession.js';
-import { markSessionNeedsAttention } from '../appBadgeService.js';
+import { createPluginTaskStore } from './pluginTaskStore.js';
 import { createPluginBackgroundTaskHandlers, revealAllPluginHiddenTasks } from './pluginHiddenTasks.js';
 import { setSessionHidden } from '../localDb/ipc/sessionHidden.js';
 import { isSessionHiddenSync, isSessionNotificationsMutedSync } from '../localDb/sessionFlagRegistry.js';
@@ -106,7 +100,6 @@ import {
   assertPluginTargetQueuedDelivery,
   getPluginTaskSourceSessionId,
   setPluginTaskUninstaller,
-  setPluginPageActivityCleaner,
   setPluginTaskRelocator,
   pluginTargetAuthorizationRevision,
   pluginDelegationAuthorizationRevision,
@@ -312,11 +305,9 @@ import type {
 import {
   effectiveSourceIdForModel,
   isModelSelectableForNewRoute,
-  isProviderDisabled,
   buildUserProvider,
   mergeDiscoveredRuntimeModels,
   findCatalogModel,
-  remoteProviderDisableKey,
   storedCustomProviderId,
   isOrganizationManagedProvider,
   type ProviderView,
@@ -332,7 +323,6 @@ import {
 import {
   DL_SESSION_REFERENCE_CAPABILITY_CHANNEL,
   readInputDeliveryClientIds,
-  readUnsentInputMutation,
 } from '@cindy/device-link';
 import { and, asc, desc, eq, gte, inArray, isNull, like, lt, ne, or, sql } from 'drizzle-orm';
 import {
@@ -400,7 +390,7 @@ import {
   isControllerAccessAllowed,
   remoteControlAccessGeneration,
 } from '../device-link/remoteControlAccess.js';
-import { captureOrcaCatalogAuthority, getDeviceLinkStatus, getMobileNotifyGeneration, sendMobileBotGroupNotify, sendMobileSessionNotify } from '../device-link/index.js';
+import { getDeviceLinkStatus, getMobileNotifyGeneration, sendMobileBotGroupNotify, sendMobileSessionNotify } from '../device-link/index.js';
 import { notifyRelayAccountPreferenceChanged } from '../device-link/selfHostedRelayRuntime.js';
 import type { AgentMeta, Session as RendererSession } from '../../renderer/lib/ccAgent.types';
 import {
@@ -617,7 +607,7 @@ import {
   updateMessageContent,
 } from '../localDb/ipc/messages.js';
 import { invalidateWorkersByLeadSingleFlight } from '../localDb/ipc/orcaWorkerListSingleFlight.js';
-import { finalizePlainPreview, messageToCamel, setSessionRuntimeProjector } from '../localDb/mapper.js';
+import { messageToCamel, setSessionRuntimeProjector } from '../localDb/mapper.js';
 import { visibleMessageText, visibleMessageTextForConversationSearch } from '../localDb/conversationSearch.pure.js';
 import { buildReviewPrompt } from '../reviewer/reviewPrompt.js';
 import { resolveReviewScope, withSessionReviewWorkspace } from '../git-review/scopeResolver.js';
@@ -752,7 +742,6 @@ import {
 } from '../localDb/schema.js';
 import { selectBotFallbackRoute, normalizeBotModelChain, type BotModelRoute } from '../../shared/botModelChain.js';
 import { createBotModelRouteApplier, createBotModelRouteReconciler } from './botModelRouteReconciler.js';
-import { BotRouteWaitingForIdleError } from './modelSelectionBusyError.js';
 import { createBotRouteAppliedStore } from './botRouteAppliedStore.js';
 import {
   cindyAutoRouteToFollow,
@@ -923,6 +912,7 @@ import {
   getRemoteNewMakerDefaultsByVendor,
   getWorkerDefaultsFromNewMaker,
   getWorkerCreationSelection,
+  getWorkerRolesMirror,
   getSelectedNewMakerRoute,
   getGroupAssistantPluginSelection,
   GroupCindyRemoteEngineError,
@@ -1198,7 +1188,12 @@ import {
 } from './orcaDiagnostics.js';
 import { readLatestWorkerTurnError } from './orcaTurnErrorQuery.js';
 import { startOrcaTeamWithPermissionGate } from './orcaStartTeamPermissionGate.js';
-import { registerWorkerCreationPrefsIpc } from './workerCreationPrefsIpc.js';
+import { createWorkerCreationPrefsSyncHandler } from './workerCreationPrefsSyncHandler.js';
+import {
+  ORCA_WORKER_ROLES_APPLY,
+  ORCA_WORKER_ROLES_GET,
+  createWorkerRolesHandlers,
+} from './workerRolesSync.js';
 import {
   containsManagedAttachment,
   createMakerSendTransaction,
@@ -1225,7 +1220,6 @@ import {
   materializeDirectSendOssAttachments,
   materializeQueuedOssAttachmentsDeferred,
   collectQueuedAttachmentRefs,
-  restoreQueuedAttachmentParts,
 } from './normalizeAttachments.desktop.js';
 import { QueuedAttachmentOwnershipRegistry } from './queuedAttachmentOwnership.js';
 import { prepareRemoteReviewAttachments } from './reviewRemoteInput.js';
@@ -1261,8 +1255,6 @@ import {
   agentDeviceCatalogFailure,
   buildOrcaLeadSessionSnapshot,
   createOrcaWorkerCreationService,
-  pickWorkerAgentDeviceId,
-  workerCapacitySnapshot,
 } from './orcaWorkerCreationService.js';
 import {
   resolveSendToSessionCreateRoute,
@@ -1320,7 +1312,6 @@ import {
   COMPANION_CLOUD_TARGETS_CHANNEL,
   COMPANION_CLOUD_VERSION,
   companionCloudCapsVersion,
-  companionCloudReceiveVersion,
   parseCompanionCloudRemoteActionResult,
   parseCompanionCloudRemoteTargets,
 } from '@cindy/device-link';
@@ -1370,7 +1361,6 @@ import {
 } from './agentHandoff.js';
 import { captureMessageDispatchRoute, messageSourceSenderFromMeta, readMessageSourcePluginRelay, sanitizeSourceName, type MessageSourcePluginReply } from '@cindy/maker-shared/message-source';
 import { registerSessionHandoffIpc, type SessionHandoffControlDeps } from './sessionHandoffIpc.js';
-import { verifyTaskActionReceiptRemotely } from './remoteTaskActionReceipt.js';
 import {
   installLocalAgentVisibleSessionHost,
   hasLocalAgentVisibleRuntime,
@@ -1398,7 +1388,6 @@ import {
 import { readCodexThreadStorageReadOnly } from '../maker-host/codex-thread-storage.js';
 import { hydrateQueuedAgentReferences } from './agentInputReferences.js';
 import { agentHandoffPending } from './agentHandoffPendingSingleton.js';
-import { compactAcpSessionNatively } from './acpNativeCompaction.js';
 import {
   rememberSessionLastLiveUsage,
 } from './sessionLastLiveUsage.js';
@@ -1555,6 +1544,7 @@ import { runModelGroupBeforeSend } from '../model-groups/applyTurnRouting.js';
 import { botModelGroupsSignature, expandBotModelGroups, modelGroupCandidateRoute } from '../model-groups/botRoutes.js';
 import {
   evaluateDesktopModelGroupBeforeSend,
+  isDesktopRemoteModelSourceAllowed,
   pickModelGroupRoute,
   readModelGroupRecoveryOffer,
   refreshAutoModelGroupRoutes,
@@ -1566,10 +1556,10 @@ import { readModelGroupsConfigForSelected } from '../model-groups/store.js';
 import {
   bindModelGroupSession,
   isModelGroupSessionDetachedForDispatch,
-  markModelGroupSessionTaskEffort,
   peekModelGroupSessionBinding,
   projectModelGroupSessionBinding,
   readActiveModelGroupBindingForDispatch,
+  readModelGroupBindingForDispatch,
   readModelGroupSessionBinding,
   subscribeModelGroupSessionBindings,
   unbindModelGroupSession,
@@ -1836,7 +1826,6 @@ import {
 import { installSessionTurnObserver } from './sessionTurnObserver.js';
 
 const log = createLogger('maker-ipc');
-setForwardedRequestLocaleReader(getResolvedMainLocale);
 const workdirLog = createLogger('workdir-diagnostics');
 
 function localModelWindowSwitchErrorCode(code: IpcErrorCode): IpcErrorCode {
@@ -2924,7 +2913,6 @@ type SendToSessionResult = SendToSessionInternalResult;
 
 /** 暴露给 xdt-helper MCP provider 的协同控制面，必须复用 IPC 同源业务路径。 */
 interface OrcaCollabService {
-  workerApprovalCatalog?: OrcaWorkerApprovalContext['catalogLookups'];
   controlSession: ReturnType<typeof createSessionControlService>['controlSession'];
   listSessionQueue: (
     sessionId: string,
@@ -3184,7 +3172,47 @@ interface OrcaCollabService {
       }
     | { ok: false; errorCode: string; message: string }
   >;
-  getWorkspaceInfo: OrcaMcpDeps['getWorkspaceInfo'];
+  getWorkspaceInfo: (params: { leadSessionId: string }) => Promise<
+    | {
+        ok: true;
+        workflow: { workflow_id: string; lead_session_id: string; status: string } | null;
+        ui_capacity: number;
+        worker_count: number;
+        workers: Array<{
+          worker_id: string;
+          session_id: string;
+          status: string;
+          session_status: string;
+          idle_ms: number | null;
+          restored_from_storage: boolean;
+          is_working: boolean;
+          will_queue: boolean;
+          queued_count: number;
+          queue_paused: boolean;
+          label: string | null;
+          role: string;
+          agent_kind: EngineKind;
+          model: string;
+          effort: string | null;
+          focused: boolean;
+          working_dir: string;
+          owns_worktree: boolean;
+          worktree?: { path: string; branch: string };
+          execution_device?: {
+            device_id: string;
+            device_name: string | null;
+            reachable: boolean | null;
+          };
+        }>;
+        execution_devices?: Array<{
+          device_id: string;
+          name: string;
+          platform: string | null;
+          supported: boolean;
+        }>;
+      }
+    | { ok: false; errorCode: string; message: string }
+  >;
   getWorkerStatus: (params: { leadSessionId: string; workerId: string }) => Promise<
     | {
         ok: true;
@@ -3324,8 +3352,6 @@ interface OrcaCollabService {
         ok: true;
         /** 本次列出的位置(null = 任务所在电脑)。 */
         agentDeviceId?: string | null;
-        modelCatalogInvalidations?: true;
-        backgroundCatalogInvalidations?: true;
         /** 可以放 Worker Agent 的其他位置(同账号电脑与收到的分享)。 */
         locations?: Array<{ agentDeviceId: string; name: string }>;
         codex?: Array<{
@@ -3391,18 +3417,25 @@ let unsubscribeCompanionCloudBroadcast: (() => void) | null = null;
 const companionArrivalNotices = (botId: string) => activeCompanionCloud()?.arrivalNotices(botId) ?? [];
 const listCompanionDevices = async () => (await handleListDevices(deviceDirectoryDeps())).devices;
 /** Cloud-companion version of another computer's Cindy; 0 when it is old or cannot be reached. */
-async function companionCloudPeerVersion(deviceId: string, receive = false): Promise<number> {
+async function companionCloudPeerVersion(deviceId: string): Promise<number> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const value = await Promise.race([
       invokeDeviceValue(invokeBotPeer, deviceId, COMPANION_CLOUD_CAPS_CHANNEL, []),
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('[INVOKE_TIMEOUT] caps probe timed out')), 5_000); }),
     ]);
-    return receive ? companionCloudReceiveVersion(value) : companionCloudCapsVersion(value);
+    return companionCloudCapsVersion(value);
   } catch { return 0; } finally { clearTimeout(timer); }
 }
 const COMPANION_FAILURE_CODES: ReadonlySet<CompanionCloudFailureCode> = new Set<CompanionCloudFailureCode>(
   ['HOME_CONFLICT', 'LOCAL_CINDY_CONFLICT', 'OFFLINE', 'NOT_ENABLED', 'FAILED', 'TARGET_UNAVAILABLE', 'BUSY', 'HOME_OUTDATED', 'PAUSED', 'TARGET_OUTDATED', 'SKILL_TARGET_OUTDATED', 'PROFILE_SNAPSHOT_MISSING']);
+/** Kept and merged Cindy ids from a request (local IPC or another computer). */
+function companionMergeIds(keepBotId: unknown, fromBotIds: unknown): { keep: string; from: string[] } {
+  if (typeof keepBotId !== 'string' || !keepBotId || keepBotId.length > 200) throwIpcError('INVALID_PARAMS', 'keepBotId required');
+  if (!Array.isArray(fromBotIds) || !fromBotIds.length || fromBotIds.length > 20
+    || fromBotIds.some(id => typeof id !== 'string' || !id || id.length > 200)) throwIpcError('INVALID_PARAMS', 'fromBotIds required');
+  return { keep: keepBotId, from: [...new Set(fromBotIds as string[])].filter(id => id !== keepBotId) };
+}
 /** A merge answered by another computer; anything malformed is a plain failure. */
 function companionMergeResult(value: unknown): CompanionMergeResult {
   const record = value && typeof value === 'object' ? value as Record<string, unknown> : {};
@@ -3410,6 +3443,14 @@ function companionMergeResult(value: unknown): CompanionMergeResult {
   if (record.ok === true) return { ok: true, merged: count('merged'), messages: count('messages'), memories: count('memories'), skills: count('skills'),
     renamed: Array.isArray(record.renamed) ? record.renamed.filter((name): name is string => typeof name === 'string').slice(0, 200) : [] };
   return { ok: false, code: companionFailureCode(typeof record.code === 'string' ? record.code : 'FAILED') };
+}
+/** What a move does while the companion is still working; anything else is the default (fail as busy). */
+function companionSwitchOptions(value: unknown): CompanionSwitchOptions | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const record = value as { whenBusy?: unknown; allowMissingProfile?: unknown };
+  const whenBusy = record.whenBusy === 'wait' || record.whenBusy === 'stop' ? record.whenBusy : undefined;
+  const allowMissingProfile = record.allowMissingProfile === true ? true : undefined;
+  return whenBusy || allowMissingProfile ? { ...(whenBusy ? { whenBusy } : {}), ...(allowMissingProfile ? { allowMissingProfile } : {}) } : undefined;
 }
 function companionTakeOverOptions(value: unknown): import('../../shared/companionCloud.js').CompanionTakeOverOptions | undefined {
   if (!value || typeof value !== 'object') return undefined;
@@ -7299,14 +7340,43 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
   );
   initRenameSessionsConfirm(renameSessionsConfirmBridge);
 
-  registerWorkerCreationPrefsIpc();
+  // Worker 创建偏好与模型默认值同样以 renderer localStorage 为真源。main 只保留
+  // 权限与当前账号本机路线镜像，供 Orca UI / MCP 创建路径读取。
+  ipcMain.on(
+    MAKER_SEND.SYNC_WORKER_CREATION_PREFS,
+    createWorkerCreationPrefsSyncHandler({
+      assertTrustedSender: (event) =>
+        assertTrustedAppRendererEvent(event as Parameters<typeof assertTrustedAppRendererEvent>[0]),
+      setWorkerPermissionMode: (workerPermissionMode) =>
+        setWorkerCreationPrefsCache({ workerPermissionMode }),
+      getActiveOwner: getActiveDataOwnerPushStamp,
+      isBoundaryPending: isAppSessionBoundaryPending,
+      setSelection: (selection, ownerStamp, roles) => setWorkerCreationPrefsCache({
+        workerPermissionMode: getWorkerPermissionModeFromCreationPrefs(), selection, roles, ownerStamp,
+      }),
+    }),
+  );
 
-  // Explicit preferences supplied during Worker creation keep the existing update path.
-  const applyWorkerPermissionModePreference = (workerPermissionMode: OrcaWorkerPermissionMode): void => {
-    const ownerStamp = getActiveDataOwnerPushStamp();
-    if (isAppSessionBoundaryPending()) throwIpcError('PRECONDITION_FAILED', 'Account is changing');
+  // 协同角色清单的远程读写：真源仍是这台电脑 renderer 的 workerCreationPrefs，main 只读镜像、
+  // 把手机或远程控制的电脑发来的改动转给本机 renderer 写回。
+  const workerRoles = createWorkerRolesHandlers<Electron.IpcMainInvokeEvent>({
+    isDeviceLinkInvoke,
+    assertTrustedSender: (event) =>
+      assertTrustedAppRendererEvent(event as Parameters<typeof assertTrustedAppRendererEvent>[0]),
+    getActiveOwner: getActiveDataOwnerPushStamp,
+    isBoundaryPending: isAppSessionBoundaryPending,
+    getRoles: getWorkerRolesMirror,
+    forwardMutation: (mutation, ownerStamp) =>
+      broadcastToAllWindows(MAKER_PUSH.WORKER_ROLES_APPLY_REQUEST, { mutation, ownerStamp }),
+  });
+  ipcMain.handle(ORCA_WORKER_ROLES_GET, (event) => workerRoles.get(event));
+  ipcMain.handle(ORCA_WORKER_ROLES_APPLY, (event, mutation: unknown) => workerRoles.apply(event, mutation));
+
+  const applyWorkerPermissionModePreference = (
+    workerPermissionMode: OrcaWorkerPermissionMode,
+  ): void => {
     setWorkerCreationPrefsCache({ workerPermissionMode });
-    broadcastToAllWindows(MAKER_PUSH.WORKER_CREATION_PREFS_APPLY, { workerPermissionMode, ownerStamp });
+    broadcastToAllWindows(MAKER_PUSH.WORKER_CREATION_PREFS_APPLY, { workerPermissionMode });
   };
 
   // device-link:被控端 providerModelMemory(草稿列表行的真实读源)全量镜像给 main。旧的
@@ -8022,7 +8092,6 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
     setProviderHidden: (providerId, hidden) => setProviderHidden(providerId, hidden),
     getHiddenProviders: () => readModelDisableOverrides().hiddenProviders ?? {},
     listRemoteProviders: (deviceId) => readDeviceProviderViews(remoteBackgroundInvoke, deviceId),
-    listRemotePluginEngines: (deviceId) => readRemotePluginEngines(deviceId),
     getRemoteProviderInvocationEnabled: (providerId) =>
       isRemoteProviderInvocationAllowed(providerId),
     setRemoteProviderInvocationEnabled: (providerId, enabled) =>
@@ -8961,7 +9030,6 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
         .from(sessions)
         .where(eq(sessions.id, o.id))
         .limit(1);
-      if (row?.source === 'plugin-page') throwIpcError('UNSUPPORTED_CAPABILITY', 'Page tasks do not have an Agent');
       isReview = row?.source === 'review';
       if (isReview && row?.remoteHostId) {
         throwIpcError('UNSUPPORTED_CAPABILITY', 'Review tasks are local-only in this version');
@@ -8977,7 +9045,6 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
   async function assertReviewExternalInputAllowed(sessionId: string): Promise<void> {
     const source = await readSessionSource(sessionId);
     assertCindyMakeSessionAvailable(source);
-    if (source === 'plugin-page') throwIpcError('UNSUPPORTED_CAPABILITY', 'Page tasks do not accept Agent input');
     await assertReviewSessionExternalInputAllowed(sessionId, async () => source);
     // This shared admission boundary precedes both direct and queued/steered
     // Cindy input. Merely opening/viewing the task does not transfer ownership.
@@ -8985,9 +9052,7 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
   }
 
   async function assertReviewSettingsUnlocked(sessionId: string, sendLockHeld = false): Promise<void> {
-    const source = await readSessionSource(sessionId);
-    if (source === 'plugin-page') throwIpcError('UNSUPPORTED_CAPABILITY', 'Page tasks do not have Agent settings');
-    if (source === 'review') {
+    if ((await readSessionSource(sessionId)) === 'review') {
       throwIpcError('UNSUPPORTED_CAPABILITY', 'Review task settings are fixed to the source task');
     }
     await takeOverLocalAgentVisibleSession(sessionId, sendLockHeld);
@@ -10540,10 +10605,6 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
     },
     withSessionLock: (sessionId, task) =>
       withSendToSessionLock(sessionId, task, () => 'orca-worker-resume'),
-    // 预热只让路，不抢占：该会话上已有发送在临界区 / 等待中时跳过本次预热（不变量 3b，见
-    // docs/dev-rules/orca-team-architecture.md「跳过尚未开始的预热」）。已经开始的后台
-    // 冷启动不被打断，后到的发送排在它后面。
-    hasActiveSend: (sessionId) => hasSendToSessionLock(sessionId),
   });
 
   // sessionId → remoteHostId 的进程内缓存 reader(lazy resume 路径每次 send 都
@@ -11011,9 +11072,25 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
       .where(eq(sessions.id, sessionId));
     broadcastSessionPatched(sessionId, { orcaRemoteLead: lead });
   };
-  registerCompanionCloudControl(makerSessionRegistry, {
-    caps: () => ({ companionCloud: COMPANION_CLOUD_VERSION }),
-    control: activeCompanionCloud,
+  // Cloud companions: another computer asks before handing a companion here (read-only constant).
+  makerSessionRegistry.handle(COMPANION_CLOUD_CAPS_CHANNEL, () => ({ companionCloud: COMPANION_CLOUD_VERSION }));
+  // Another computer of this account changes where a companion runs: this computer (its home)
+  // lists the computers that can receive it and hands it over, exactly as from its own settings.
+  makerSessionRegistry.handle(COMPANION_CLOUD_TARGETS_CHANNEL, async () =>
+    (await activeCompanionCloud()?.transferTargets()) ?? []);
+  makerSessionRegistry.handle(COMPANION_CLOUD_MERGE_CHANNEL, async (_event: unknown, keepBotId: unknown, fromBotIds: unknown) => {
+    const keep = companionMergeIds(keepBotId, fromBotIds);
+    return (await activeCompanionCloud()?.mergeCindyHere(keep.keep, keep.from)) ?? { ok: false, code: 'NOT_ENABLED' };
+  });
+  // A merge on another computer reads the cloud: this computer (the copy's home) sends what it has not yet.
+  makerSessionRegistry.handle(COMPANION_CLOUD_FLUSH_CHANNEL, async (_event: unknown, botId: unknown) => {
+    if (typeof botId !== 'string' || !botId.trim() || botId.length > 200) throwIpcError('INVALID_PARAMS', 'botId required');
+    return (await activeCompanionCloud()?.flushHere(botId)) ?? { ok: false, code: 'NOT_ENABLED' };
+  });
+  makerSessionRegistry.handle(COMPANION_CLOUD_HAND_OVER_CHANNEL, async (_event: unknown, botId: unknown, targetDeviceId: unknown, options: unknown) => {
+    if (typeof botId !== 'string' || !botId.trim() || botId.length > 200) throwIpcError('INVALID_PARAMS', 'botId required');
+    if (typeof targetDeviceId !== 'string' || !targetDeviceId || targetDeviceId.length > 200) throwIpcError('INVALID_PARAMS', 'targetDeviceId required');
+    return (await activeCompanionCloud()?.transfer(botId, targetDeviceId, companionSwitchOptions(options))) ?? { ok: false, code: 'NOT_ENABLED' };
   });
   registerOrcaRemoteWorkerHandlers(makerSessionRegistry, createOrcaRemoteWorkerHost({
     readModels: async (request) => {
@@ -11021,7 +11098,7 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
       const result = await orcaCollabServiceHolder?.listAvailableModels({ ...request, agentDeviceId: request.agentDeviceId ?? null });
       if (getCurrentDbClientSnapshot() !== owner) throwIpcError('PRECONDITION_FAILED', 'Worker account changed');
       if (!result?.ok) throw new Error(`[${result?.errorCode ?? 'HOST_NOT_READY'}] ${result?.message ?? 'Worker model service is not ready'}`);
-      return { ...result, ...(result.agentDeviceId === null ? { modelCatalogInvalidations: true as const } : {}) };
+      return result;
     },
     getCaller: () => {
       const context = getDeviceLinkInvokeContext();
@@ -12057,12 +12134,7 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
         throwIpcError(isDeviceLinkInvoke() ? 'PRECONDITION_FAILED' : 'REMOTE_AGENT_DEVICE_UNREACHABLE',
           'could not check the plugin engines on the selected computer');
       }
-      const access = isProviderShareAgentDeviceId(deviceId) ? undefined : readModelDisableOverrides();
-      const engines = parseOfferedPluginEngines(reply.result).map((engine) =>
-        access && isProviderDisabled(access, remoteProviderDisableKey(deviceId, engine.providerId))
-          ? { ...engine, suspended: true as const }
-          : engine);
-      return admitPluginEngineSwitchTarget(target, engines);
+      return admitPluginEngineSwitchTarget(target, parseOfferedPluginEngines(reply.result));
     },
     describePluginEngine,
     getSessionRow: readAgentSwitchSessionRow,
@@ -12401,40 +12473,26 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
     const device = selection.agentDeviceId === undefined ? current?.agentDeviceId : selection.agentDeviceId;
     // Repeated fires and baseline restoration must not re-pin the former account after handoff.
     // Check the original model grant as well as the canonical destination's ordinary admission.
-    if (!current?.providerId || !selection.providerId || current.remoteHostId || isProviderShareAgentDeviceId(device)) return selection;
+    if (!current?.providerId || !selection.providerId || selection.providerId === current.providerId
+      || current.remoteHostId || dbToMakerEngineKind(current.agentKind) !== selection.agentKind
+      || (device ?? null) !== (current.agentDeviceId ?? null) || isProviderShareAgentDeviceId(device)) return selection;
+    let admittedAlias: boolean;
     if (device) {
-      if (selection.providerId === current.providerId || dbToMakerEngineKind(current.agentKind) !== selection.agentKind
-        || device !== (current.agentDeviceId ?? null)) return selection;
       const providers = await readDeviceProviderViews(remoteBackgroundInvoke, device, { live: true });
       const alias = providers.find(view => view.id === selection.providerId && view.subscriptionPoolAlias === true);
       const model = findCatalogModel(alias, selection.model, selection.agentKind, { exact: true });
       // Old hosts could only merge into OpenAI. A newer named destination must be
       // explicitly echoed by the executor; alias=true alone cannot authorize it.
-      const admittedAlias = !!alias && (alias.subscriptionPoolTarget ?? 'openai') === current.providerId
+      admittedAlias = !!alias && (alias.subscriptionPoolTarget ?? 'openai') === current.providerId
         && !!model && isModelSelectableForNewRoute(model, { userProvider: alias.source === 'user' });
-      return admittedAlias ? { ...selection, providerId: current.providerId } : selection;
+    } else {
+      // A connection restored to its own account is an ordinary provider again: the saved choice runs there.
+      const account = readMergedProviderAccount(selection.providerId);
+      const ref = resolveSubscriptionPoolProviderRef(selection.providerId);
+      admittedAlias = !!account && !!ref && accountProviderId(ref.kind, account) === current.providerId
+        && legacyCodexAccountCanRun(selection.providerId, selection.model, { remote: false, newRoute: false, modelSwitch: true });
     }
-    // A connection restored to its own account is an ordinary provider again: the saved choice runs there.
-    const account = readMergedProviderAccount(selection.providerId);
-    const ref = resolveSubscriptionPoolProviderRef(selection.providerId);
-    if (!account || !ref) return selection;
-    const target = accountProviderId(ref.kind, account);
-    if (target === selection.providerId) return selection;
-    const sameRouteMigrated = current.providerId === target
-      && dbToMakerEngineKind(current.agentKind) === selection.agentKind
-      && !current.agentDeviceId;
-    const binding = (ref.kind === 'openai' || selection.agentKind === 'claude-code')
-      ? readAccountBinding(`task:${sessionId}`, ref.kind)
-      : undefined;
-    // A migrated task may return to its baseline engine/provider between fires (or stay on the
-    // alias after a failed fire), so check its local task binding as well as the session row.
-    const taskMigrated = !!binding && (binding.via ?? ref.kind) === target
-      && accountProviderId(ref.kind, binding.accountId) === target;
-    if ((!sameRouteMigrated && !taskMigrated)
-      || !legacyCodexAccountCanRun(selection.providerId, selection.model, { remote: false, newRoute: false, modelSwitch: true })) {
-      return selection;
-    }
-    return { ...selection, providerId: target };
+    return admittedAlias ? { ...selection, providerId: current.providerId } : selection;
   };
   const applyScheduledProfile = async (
     sessionId: string, selection: ScheduledModelSelection, signal?: AbortSignal,
@@ -13189,7 +13247,6 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
       dispatchAgentIslandUserPrompt(targetSessionId!);
     };
 
-    let deferredBeforeSendUntilIdle = false;
     if (targetSessionId) {
       try {
         await assertReviewExternalInputAllowed(targetSessionId);
@@ -13204,21 +13261,9 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
       const rejected = await rejectUnsupportedTarget(targetSessionId);
       if (rejected) return rejected;
       await syncBotLanePermission(targetSessionId);
-      try {
-        await reconcileBotModelRoute(targetSessionId);
-      } catch (error) {
-        if (!(error instanceof BotRouteWaitingForIdleError)) throw error;
-        deferredBeforeSendUntilIdle = true;
-      }
+      await reconcileBotModelRoute(targetSessionId);
       const compactedRuntime = maker.getSession(targetSessionId);
-      if (compactedRuntime) {
-        try {
-          await refreshBotCapabilityEpochBeforeSend(compactedRuntime);
-        } catch (error) {
-          if (!(error instanceof BotCapabilityRefreshDeferredError)) throw error;
-          deferredBeforeSendUntilIdle = true;
-        }
-      }
+      if (compactedRuntime) await refreshBotCapabilityEpochBeforeSend(compactedRuntime);
     }
 
     // ── create 分支 ──────────────────────────────────────────────────────────
@@ -13769,19 +13814,11 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
       // the ordinary send transaction. Restore under this send lock before
       // reading metadata or dispatching; busy inputs defer to the queued path.
       await scheduledModelScope.restore(targetSessionId);
-      let deferredRouteUntilIdle = deferredBeforeSendUntilIdle;
-      try {
-        await reconcileBotModelRoute(targetSessionId, true);
-      } catch (error) {
-        if (!(error instanceof BotRouteWaitingForIdleError)) throw error;
-        deferredRouteUntilIdle = true;
-      }
-      if (!deferredRouteUntilIdle) {
-        await runDesktopModelGroupBeforeSend(targetSessionId, {
-          bootstrapAfterSwitch: false,
-          hasImages: Boolean(params.files?.some((f) => f?.category === 'image')),
-        });
-      }
+      await reconcileBotModelRoute(targetSessionId, true);
+      await runDesktopModelGroupBeforeSend(targetSessionId, {
+        bootstrapAfterSwitch: false,
+        hasImages: Boolean(params.files?.some((f) => f?.category === 'image')),
+      });
       const [meta, initialDbRow] = await Promise.all([
         maker.getSessionMeta(targetSessionId).catch(() => null),
         getSessionRowSnapshot(targetSessionId),
@@ -13831,7 +13868,7 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
       // Only Claude Code takes the queued shared reconnect path. Other engines keep the direct failure and manual retry.
       const sharedReconnectTarget = targetAgentKind === 'claude-code' && reconnectTarget?.agentKind === 'claude-code'
         && reconnectTarget.hasReclaimedSharedRun() && !reconnectTarget.isTurnRunning() ? reconnectTarget : undefined;
-      if (deferredRouteUntilIdle || sharedReconnectTarget || params.files?.length || params.contextFiles?.length || params.forceQueue || verifiedOwnerRequestText(params.autoReviewUserText) !== undefined || explicitClientId?.startsWith('bot-dm:') || explicitClientId?.startsWith(BOT_GROUP_CLIENT_ID_PREFIX) || explicitClientId?.startsWith('bot-authorization-resume:') || inputCoordinator.shouldQueueNewTurn(targetSessionId) || agentSwitchPending.get(targetSessionId) || handoffProvisioningHolder?.isBlocked(targetSessionId)) {
+      if (sharedReconnectTarget || params.files?.length || params.contextFiles?.length || params.forceQueue || verifiedOwnerRequestText(params.autoReviewUserText) !== undefined || explicitClientId?.startsWith('bot-dm:') || explicitClientId?.startsWith(BOT_GROUP_CLIENT_ID_PREFIX) || explicitClientId?.startsWith('bot-authorization-resume:') || inputCoordinator.shouldQueueNewTurn(targetSessionId) || agentSwitchPending.get(targetSessionId) || handoffProvisioningHolder?.isBlocked(targetSessionId)) {
         lockStage = 'enqueue-queued-message';
         const qClientId = explicitClientId ?? createId();
         const durableScriptDelivery = qClientId.startsWith('schedule-delivery:');
@@ -14424,19 +14461,7 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
 
   setVoiceTaskDispatch(dispatchBotSessionMessage);
   setVoiceCallMemoryReader(async botId =>
-    (await maker.makerMemory?.getStore(buildBotMemoryScopeKey(botId)).catch(() => undefined))?.getIndex() ?? '');
-  setVoiceCallUserMemoryReader(async () => {
-    // Support account-level user memory when the runtime memory manager exposes it
-    // without coupling to an unmerged scope constant on main.
-    const mem = maker.makerMemory as
-      | { getPromptIndex?: (scopeKey: string) => Promise<string> }
-      | undefined;
-    if (typeof mem?.getPromptIndex === 'function') {
-      return (await mem.getPromptIndex('user:global').catch(() => '')) ?? '';
-    }
-    return '';
-  });
-  setVoiceCallUserNameReader(() => getAuthState().user?.name?.trim() ?? '');
+    (await maker.makerMemory?.getStore(buildBotMemoryScopeKey(botId)))?.getIndex() ?? '');
 
   // 代输入 ended: hidden metadata-only continuation, mirroring the bot
   // authorization resume. A deterministic client id keeps delivery idempotent.
@@ -14593,11 +14618,11 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
         wakeKind: res.wakeKind === 'provisioning' ? 'queued' as const : res.wakeKind,
       };
     },
-    validate: (deviceId, input, _assertAccess, explainSourceControlDisabled) => verifyTaskActionReceiptRemotely(
-      () => invokeBotPeer(deviceId, 'maker:session:handoff', [{ action: 'validate-task-action', ...input }]),
-      input.release,
-      explainSourceControlDisabled,
-    ),
+    validate: async (deviceId, input) => {
+      const response = await invokeBotPeer(deviceId, 'maker:session:handoff', [{ action: 'validate-task-action', ...input }]);
+      const result = response.ok ? response.result as { valid?: unknown; released?: unknown } | null : null;
+      return result?.valid === true && (!input.release || result.released === true);
+    },
   });
 
   initializeBotAuthorizationHost(async (card, validate, assertAuthorizationCurrent) => {
@@ -14949,14 +14974,12 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
       stopTurn: stopSessionTurnExplicitly,
       listDevices: listCompanionDevices,
       // Old clients answer CHANNEL_NOT_ALLOWED; unreachable ones time out. Neither may receive a companion.
-      probeCompanionCloud: async (deviceId) => (await companionCloudPeerVersion(deviceId, true)) >= COMPANION_CLOUD_RECEIVE_VERSION,
+      probeCompanionCloud: async (deviceId) => (await companionCloudPeerVersion(deviceId)) >= COMPANION_CLOUD_RECEIVE_VERSION,
       selfDeviceId: getSelfDeviceId,
       homeLink: {
         version: companionCloudPeerVersion,
-        receiveVersion: deviceId => companionCloudPeerVersion(deviceId, true),
-        targets: async (deviceId, botId) =>
-          parseCompanionCloudRemoteTargets(await invokeDeviceValue(invokeBotPeer, deviceId,
-            COMPANION_CLOUD_TARGETS_CHANNEL, botId === undefined ? [] : [botId])),
+        targets: async (deviceId) =>
+          parseCompanionCloudRemoteTargets(await invokeDeviceValue(invokeBotPeer, deviceId, COMPANION_CLOUD_TARGETS_CHANNEL, [])),
         handOver: async (deviceId, botId, targetDeviceId, options) => {
           const result = parseCompanionCloudRemoteActionResult(await invokeDeviceValue(invokeBotPeer, deviceId,
             COMPANION_CLOUD_HAND_OVER_CHANNEL, options?.whenBusy ? [botId, targetDeviceId, { whenBusy: options.whenBusy }] : [botId, targetDeviceId]));
@@ -15414,9 +15437,7 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
   setSessionOpeningModelAdmission(async (body, sourceSessionId) => {
     // 插件引擎任务不在内置模型目录里：按本机此刻提供的插件引擎准入(docs/plans/acp-plugin-bridge.md)。
     if (isPluginEngineKind(body.agentKind)) {
-      const isRemoteDisabled = (deviceId: string, providerId: string) =>
-        isProviderDisabled(readModelDisableOverrides(), remoteProviderDisableKey(deviceId, providerId));
-      return admitPluginEngineSession(body, getPluginHarnessRegistry().list(), pluginEngineModelsOf, pluginEngineSettingsOf, isRemoteDisabled);
+      return admitPluginEngineSession(body, getPluginHarnessRegistry().list(), pluginEngineModelsOf, pluginEngineSettingsOf);
     }
     const execution = await resolveSessionExecution({
       agentKind: body.agentKind, model: body.model, providerId: body.providerId,
@@ -15548,7 +15569,6 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
         getPluginHarnessRegistry().list(),
         pluginEngineModelsOf,
         pluginEngineSettingsOf,
-        (deviceId, providerId) => isProviderDisabled(readModelDisableOverrides(), remoteProviderDisableKey(deviceId, providerId)),
       ),
     }),
     readPluginName: getInstalledGhostName,
@@ -16000,50 +16020,6 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
           },
         });
       },
-      resolvePage: (pluginId, viewId) => {
-        const entry = requirePluginSessionView(pluginId, viewId);
-        return { viewId, name: entry.entry.config.plugin!.title, sourceKey: entry.sourceKey };
-      },
-      readPage: async taskId => {
-        assertCurrent();
-        const [row] = await snapshot.client.drizzle.select({ title: sessions.title, status: sessions.status })
-          .from(sessions).where(and(eq(sessions.id, taskId), eq(sessions.source, 'plugin-page'))).limit(1);
-        assertCurrent();
-        return !row || row.status === 'deleted' ? null : { taskId, ...row, status: row.status };
-      },
-      createPage: async (receipt, title, assertAllowed) => {
-        await openPluginPageSession(snapshot.client, receipt, title, assertAllowed);
-        broadcastSessionCreated(receipt.id);
-      },
-      updatePage: async (taskId, { unread, ...patch }, assertAllowed, owner) => {
-        const ownerScope = captureDataOwnerBroadcastScope();
-        const { phase, lastActivityAt, updatedAt } = await updatePluginPageSession(snapshot.client, taskId, patch, assertAllowed, owner);
-        const displayPatch = {
-          ...(lastActivityAt !== undefined && updatedAt !== undefined && {
-            lastActivityAt: new Date(lastActivityAt).toISOString(),
-            updatedAt: new Date(updatedAt).toISOString(),
-          }),
-          ...(patch.title !== undefined && { title: patch.title }),
-          ...(patch.preview !== undefined && { preview: finalizePlainPreview(patch.preview, null) }),
-          ...(patch.hoverText !== undefined && { pluginPageHoverText: patch.hoverText }),
-          ...(patch.phase !== undefined && { pluginPageActivityPhase: patch.phase }),
-        };
-        if (Object.keys(displayPatch).length > 0) {
-          broadcastSessionPatched(taskId, displayPatch, ownerScope);
-        }
-        if (unread) {
-          markSessionNeedsAttention(taskId);
-          getAgentIslandService()?.handlePageSessionUpdate(taskId, phase);
-        }
-      },
-      clearPageActivity: async (pluginId, sourceKey) => {
-        const ownerScope = captureDataOwnerBroadcastScope();
-        try {
-          assertCurrent();
-          const rows = await clearPluginPageActivity(snapshot.client, pluginId, sourceKey);
-          for (const { id } of rows) broadcastSessionPatched(id, { pluginPageActivityPhase: 'idle' }, ownerScope);
-        } catch { log.warn('Could not persist cleared plugin page activity', { pluginId }); }
-      },
       assertHiddenTasksAllowed: pluginId => {
         assertPlugin(pluginId);
         if (!ghostDeclaresHiddenTasks(findGhostForInstanceId(pluginId)?.manifest))
@@ -16056,30 +16032,6 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
       archive: async (taskId, assertAllowed) => {
         await patchSessionMetaInDb(taskId, { status: 'archived' }, { beforeWrite: assertAllowed });
       },
-      // Same archived-task restore path as hook/companion IM bots: check directory survival and restore
-      // under the session route lock so a concurrent archive worktree cleanup cannot race it.
-      restoreArchived: async (taskId, assertAllowed, beforeWrite) =>
-        withSessionRouteLock(taskId, async () => {
-          assertCurrent();
-          await assertAllowed();
-          const row = await getSessionRowSnapshotStrict(taskId);
-          assertCurrent();
-          if (!row || row.status === 'deleted') throw new PluginTaskError('TASK_NOT_FOUND', 'Task not found');
-          if (row.status === 'active') return true;
-          if (row.status !== 'archived' || row.source !== 'plugin' || row.remoteHostId || row.orcaRemoteLead || (row.orcaRole && row.orcaRole !== 'lead')) {
-            return false;
-          }
-          if (!row.workingDir) return false;
-          try {
-            if (!(await fsp.stat(row.workingDir)).isDirectory()) return false;
-          } catch (error) {
-            const code = (error as NodeJS.ErrnoException).code;
-            if (code === 'ENOENT' || code === 'ENOTDIR') return false;
-            throw error;
-          }
-          await restoreArchivedSessionForSend(taskId, { routeLockHeld: true, beforeWrite });
-          return true;
-        }),
       // Synchronous, so the archive can look again under the session write lock.
       isBusy: taskId => Boolean(readExecution(taskId))
         || inputCoordinator.getQueueControlSnapshot(taskId).pendingQueue.length > 0,
@@ -16275,8 +16227,6 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
   const handlePluginTask = async (pluginId: string, request: PluginTaskRequest, explicitWriteAccess = false, assertCallerCurrent = () => {}): Promise<unknown> => {
     const service = pluginTaskServiceForCurrentOwner!();
     switch (request.kind) {
-      case 'createPage': return service.createPage(pluginId, request);
-      case 'updatePage': return service.updatePage(pluginId, request);
       case 'requestWriteAccess': {
         const snapshot = getCurrentDbClientSnapshot();
         const task = await service.get(pluginId, request.taskId);
@@ -16464,8 +16414,9 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
         const occupiedSlots=workers.length+reservations.length;
         if (epoch !== getCurrentDbClientSnapshot()) throw new PluginTaskError('PERMISSION_DENIED','Account changed');
         await service.get(pluginId,request.taskId);
+        const hardLimit = readCollaborationSettings().workerHardLimit;
         const live = maker.getSession(request.taskId);
-        return {...team, capacity:{...workerCapacitySnapshot(readCollaborationSettings(), occupiedSlots),advisory:true}, coordinatorUsage:{scope:'session-total',tokens:leadRow?.totalTokenUsage ?? null,costUSD:leadRow?.totalCostCurrency==='USD' && leadRow.totalCostAmount>0 ? leadRow.totalCostAmount : null, approximate:leadRow?.totalCostIsApproximate ?? false}, workers, waitingForUser:!!live && live.getTurnControlSnapshot().pendingInteractionCount > 0, leadWorking:(!!live && (live.isTurnRunning() || live.getTurnControlSnapshot().pendingInteractionCount > 0)) || inputCoordinator.getQueueControlSnapshot(request.taskId).pendingQueue.length > 0};
+        return {...team, capacity:{hardLimit,occupiedSlots,remainingSlots:Math.max(0,hardLimit-occupiedSlots),advisory:true}, coordinatorUsage:{scope:'session-total',tokens:leadRow?.totalTokenUsage ?? null,costUSD:leadRow?.totalCostCurrency==='USD' && leadRow.totalCostAmount>0 ? leadRow.totalCostAmount : null, approximate:leadRow?.totalCostIsApproximate ?? false}, workers, waitingForUser:!!live && live.getTurnControlSnapshot().pendingInteractionCount > 0, leadWorking:(!!live && (live.isTurnRunning() || live.getTurnControlSnapshot().pendingInteractionCount > 0)) || inputCoordinator.getQueueControlSnapshot(request.taskId).pendingQueue.length > 0};
       }
       case 'models': {
         const snapshot = getCurrentDbClientSnapshot();
@@ -16824,8 +16775,7 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
       });
     },
   });
-  setPluginPageActivityCleaner((pluginId, sourceKey) => pluginTaskServiceForCurrentOwner!().clearPageActivity(pluginId, sourceKey));
-  setPluginTaskUninstaller((pluginId, remove, sourceKey) => pluginTaskServiceForCurrentOwner!().withUninstall(pluginId, remove, sourceKey));
+  setPluginTaskUninstaller((pluginId, remove) => pluginTaskServiceForCurrentOwner!().withUninstall(pluginId, remove));
   setPluginTaskRelocator((from, to) => pluginTaskServiceForCurrentOwner!().relocatePlugin(from, to));
 
   // Local task UI only. The plugin and device-link protocols have no recovery operation.
@@ -18754,12 +18704,9 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
     const currentRoute: Pick<BotModelRoute, 'harness' | 'model' | 'providerId' | 'agentDeviceId'> = {
       harness: currentHarness, model: current.model, providerId: current.providerId, agentDeviceId: current.agentDeviceId,
     };
-    // A route that failed this task a few minutes ago is tried last (model-groups.md §4.2).
-    const select = (visited: readonly string[]) => selectBotFallbackRoute(
-      chain, currentRoute, visited, controlSession?.remoteHostId, readMergedProviderAccount, eligibleForSchedule,
+    const { route, routeLocked } = selectBotFallbackRoute(
+      chain, currentRoute, control.visitedRoutes, controlSession?.remoteHostId, readMergedProviderAccount, eligibleForSchedule,
     );
-    const fresh = control.coolingRoutes.length > 0 ? select([...control.visitedRoutes, ...control.coolingRoutes]) : null;
-    const { route, routeLocked } = fresh?.route ? fresh : select(control.visitedRoutes);
     return {
       isBot: true,
       routeLocked,
@@ -19357,16 +19304,7 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
   // mcp-providers.ts 的 cindy_helper control deps 通过
   // tryGetOrcaCollabService() 拿到这些函数引用, 让 MCP tool
   // 走与 IPC handler 完全相同的业务路径。
-  const orcaWorkerApproval = createOrcaWorkerApprovalContext({
-    readInput: id => readOrcaWorkerApprovalInput(
-      !isAppSessionBoundaryPending() && inputCoordinator.isActiveInputAccountScoped(id) ? getCurrentDbClientSnapshot() : null,
-      maker.getSession(id),
-      inputCoordinator.getAcceptedInputProvenance(id), inputCoordinator.getActiveInputClientIds(id),
-    ),
-    captureTargetScope: () => captureOrcaCatalogAuthority(),
-  });
   orcaCollabServiceHolder = {
-    workerApprovalCatalog: orcaWorkerApproval.catalogLookups,
     listSessionQueue: listSessionQueueForControl,
     listSessionQueuedCounts: async (sessionIds) => {
       try {
@@ -19560,7 +19498,7 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
     getWorkspaceInfo: async ({ leadSessionId }) => {
       try {
         return await getOrcaWorkspaceInfoReadOnly(
-          createOrcaDiagnosticsDeps(), leadSessionId, orcaRemoteWorkersForHost?.listExecutionDirectory,
+          createOrcaDiagnosticsDeps(), leadSessionId, orcaRemoteWorkersForHost?.listExecutionDevices,
         );
       } catch (err) {
         return {
@@ -19869,7 +19807,7 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
         instanceId: session.instanceId, turnGeneration: session.getTurnGeneration() };
     },
   });
-  setAutoReviewContextResolver(orcaWorkerApproval.reviewContext(createPluginTaskReviewResolver(loadPluginTargetReview)));
+  setAutoReviewContextResolver(createPluginTaskReviewResolver(loadPluginTargetReview));
 
   pluginTargetReviewReady = true;
 
@@ -20122,6 +20060,23 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
       enqueueDurableWrite(`pi-entry-link:${sessionId}:${clientId}`, () =>
         patchMessageAgentMeta(sessionId, clientId, { piEntryId }),
       ),
+    prepareRemoteDispatchGuard: async (session) => {
+      // Do not infer authorization from a route's selected key, the old native
+      // thread, or the original preview. Check the source that will run now.
+      if (!await readModelGroupBindingForDispatch(session.id)) return undefined;
+      return () => {
+        if (maker.getSession(session.id) !== session) {
+          throwIpcError('PRECONDITION_FAILED', 'The task route changed before dispatch');
+        }
+        // Another execution device checks its live grant in the remote agent
+        // service. SSH providers use their own catalog, not this computer's.
+        if (session.agentDeviceId || session.remoteHostId) return;
+        const providerId = getSessionProvider(session.id);
+        if (!providerId || !session.model || !isDesktopRemoteModelSourceAllowed(providerId, session.model)) {
+          throwIpcError('PERMISSION_DENIED', 'The model source is not available for remote use');
+        }
+      };
+    },
     beforeDispatchDirectUserTurn: async (sessionId, signal) => {
       await awaitLocalAcpWorktreeCheckoutIfNeeded(sessionId, signal);
       await gitSnapshotCoordinator?.onTurnStart(sessionId, signal);
@@ -20274,6 +20229,7 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
         await runDesktopModelGroupBeforeSend(sessionId, {
           hasImages: options?.hasImages === true,
           autoResume: options?.autoResume === true,
+          ownerRemoteInput: options?.ownerRemoteInput,
           bootstrapAfterSwitch: false,
           signal: options?.signal,
         });
@@ -20752,10 +20708,9 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
         }),
       });
     }
-    if (grant.sessionId === null || grant.pluginSession) {
-      // No Agent instance or filesystem grant is created for a page Session.
-      const context = grant.sessionId === null ? undefined : { sessionId: grant.sessionId, agentKind: '', workingDir: '' };
-      const deps = getCindyGhostsMcpDeps(context, {}, grant);
+    if (grant.sessionId === null) {
+      // Explicitly taskless: never inherit an Agent's ambient authority or focused task.
+      const deps = getCindyGhostsMcpDeps(undefined, {}, grant);
       const result = await deps.callGhostTool({ ghostId: grant.instance, tool: grant.tool, args, signal });
       await grant.assertCurrent();
       assertOwner();
@@ -20841,6 +20796,7 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
       },
     },
     {
+      isOwnerRemoteInput: () => readDeviceLinkModelSelectionOrigin() === 'owner',
       sendToAgentAccepted: async (sessionId, message, createOpts, sendOpts) => {
         if (handoffProvisioningHolder?.isBlocked(sessionId)) {
           throwIpcError('PRECONDITION_FAILED', 'Worktree is not ready yet; wait or retry worktree creation first');
@@ -21057,7 +21013,7 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
           assertSessionCreationCurrent();
           const row = await getSessionRowSnapshotStrict(sid);
           assertSessionCreationCurrent();
-          if (!row || row.status === 'deleted' || row.status === 'archived' || row.source === 'review' || row.source === 'plugin-page') {
+          if (!row || row.status === 'deleted' || row.status === 'archived' || row.source === 'review') {
             throwIpcError('PRECONDITION_FAILED', 'Pi session is unavailable');
           }
           if (pendingRoute !== undefined) {
@@ -22018,7 +21974,7 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
     onDiscardedQueuedMessage: (sessionId, item, opts) => {
       void settleTaskActionInput(item).catch(() => undefined);
       notePluginTaskLifecycle(service => service.discard(sessionId, item, 'cancelled'));
-      if ((item.durableDelivery === true || opts?.sealDelivery) && !opts?.mergedInto && !opts?.admissionFailed) {
+      if (item.durableDelivery === true && !opts?.mergedInto && !opts?.admissionFailed) {
         const clientIds = new Set([item.clientId, ...(item.mergedDeliveryClientIds ?? [])]);
         for (const clientId of clientIds) void saveCancelledInputDelivery(sessionId, clientId).catch((error) => {
           log.warn('input delivery cancellation persistence failed', { sessionId, error: String(error) });
@@ -22153,17 +22109,6 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
       };
     },
     getPersistedClientIds: getPersistedInputClientIds,
-    getQueueAttachmentReceipts: (sid, cid) => queuedAttachmentOwnership.getCurrentReceipts(sid, cid),
-    restoreQueueAttachments: (sid, cid, receipts) => {
-      if (queuedAttachmentOwnership.getCurrentOwnerId(sid, cid)) return;
-      const owner = getCurrentDbClientSnapshot();
-      if (!owner) return;
-      const parts = restoreQueuedAttachmentParts(sid, receipts, () => {
-        if (getCurrentDbClientSnapshot() !== owner) throw new Error('Attachment owner changed');
-      });
-      const id = queuedAttachmentOwnership.register(sid, cid, undefined, { parts });
-      if (id) queuedAttachmentOwnership.activateCurrentOwner(sid, cid, id);
-    },
   });
   agentInputCoordinatorHolder = inputCoordinator;
   setBotInvitationRuntimeReady({
@@ -22194,7 +22139,7 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
     item = stampSharedTaskInput(item, sharedTask, item.createOpts);
     item = stampTrustedDeviceLinkQueuedOrigin(
       stampTrustedDesktopQueuedOrigin(stampMobileClientOrigin(item, isMobileControllerInvoke()), isDeviceLinkInvoke()),
-      isDeviceLinkInvoke(), readDeviceLinkInvokeSourceDevice(),
+      isDeviceLinkInvoke(), readDeviceLinkInvokeSourceDevice(), readDeviceLinkModelSelectionOrigin() === 'owner',
     );
     assertCurrent();
     const channelAnswer = !sharedTask && hasTelegramQuestionRoute(origin);
@@ -22867,9 +22812,7 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
     assertRemoteInputClearNotInFlight(sid, remote);
     if (deliveryClientIds) await awaitAgentInputQueueSnapshotPersistence(sid);
     const deliveryReceipts = deliveryClientIds
-      ? await readInputDeliveryReceipts(sid, deliveryClientIds, {
-          supportsUnsentInputs: !remote || getDeviceLinkInvokeContext()?.supportsUnsentInputs === true,
-        })
+      ? await readInputDeliveryReceipts(sid, deliveryClientIds)
       : undefined;
     assertRemoteInputClearNotInFlight(sid, remote);
     const projection = inputCoordinator.getProjection(sid);
@@ -23005,6 +22948,7 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
             ),
             deviceLinkInvoke,
             readDeviceLinkInvokeSourceDevice(),
+            readDeviceLinkModelSelectionOrigin() === 'owner',
           ),
           {
             remote: deviceLinkInvoke,
@@ -23339,6 +23283,7 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
             ),
             deviceLinkInvoke,
             readDeviceLinkInvokeSourceDevice(),
+            readDeviceLinkModelSelectionOrigin() === 'owner',
           ),
           {
             remote: deviceLinkInvoke,
@@ -23585,30 +23530,7 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
     MAKER_INVOKE.INPUT_REMOVE,
     async (_e, sessionId: unknown, clientId: unknown, opts?: unknown) => {
       const sid = requireSessionId(sessionId);
-      const remote = isDeviceLinkInvoke();
-      let mutation;
-      try {
-        mutation = readUnsentInputMutation(clientId, opts);
-      } catch {
-        throwIpcError('INVALID_PARAMS', 'Invalid unsent input mutation');
-      }
-      if (mutation) {
-        if (!remote) assertTrustedAppRendererEvent(_e);
-        else if (!getDeviceLinkInvokeContext()?.supportsUnsentInputs) {
-          throwIpcError('PERMISSION_DENIED', 'Retained input requires a compatible same-account controller');
-        }
-        const owner = getCurrentDbClientSnapshot();
-        const boundary = await assertRemoteInputControlBoundary(sid, remote, opts);
-        await inputCoordinator.ensureQueueRestored(sid);
-        if (!owner || owner !== getCurrentDbClientSnapshot() || boundary.inputAbortSignal?.aborted
-          || !inputCoordinator.isQueueRestored(sid)) {
-          throwIpcError('PRECONDITION_FAILED', 'Input is no longer available on this computer');
-        }
-        getDeviceLinkInvokeContext()?.assertInputDeliveryAccess?.();
-        assertRemoteInputClearNotInFlight(sid, remote);
-        return inputCoordinator.mutateUnsentInput(sid, mutation);
-      }
-      await assertRemoteInputControlBoundary(sid, remote, opts);
+      await assertRemoteInputControlBoundary(sid, isDeviceLinkInvoke(), opts);
       const cid = requireClientId(clientId);
       const durable = !!opts && typeof opts === 'object' && (opts as { durableDelivery?: unknown }).durableDelivery === true;
       const before = inputCoordinator.getProjection(sid);
@@ -23639,8 +23561,13 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
   function readQueuedEditorProvenance(): {
     sourceDevice: ReturnType<typeof readDeviceLinkInvokeSourceDevice>;
     isMobile: boolean;
+    ownerRemoteInput: boolean;
   } {
-    return { sourceDevice: readDeviceLinkInvokeSourceDevice(), isMobile: isMobileControllerInvoke() };
+    return {
+      sourceDevice: readDeviceLinkInvokeSourceDevice(),
+      isMobile: isMobileControllerInvoke(),
+      ownerRemoteInput: readDeviceLinkModelSelectionOrigin() === 'owner',
+    };
   }
   function stampQueuedEditProvenance(
     sessionId: string,
@@ -23663,6 +23590,7 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
       stampTrustedDesktopQueuedOrigin(stampMobileClientOrigin(updated, editor.isMobile), remote, true),
       remote,
       editor.sourceDevice,
+      editor.ownerRemoteInput,
     );
   }
 
@@ -24706,17 +24634,11 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
     maker, assertReviewSettingsUnlocked, captureSharedTaskSettingGuard,
   });
 
-  ipcMain.handle(MAKER_INVOKE.SET_EFFORT, async (event, sessionId: unknown, effort: unknown, options?: unknown) => {
+  ipcMain.handle(MAKER_INVOKE.SET_EFFORT, async (event, sessionId: unknown, effort: unknown) => {
     // 轮 24-I3 HIGH:会话变更型 IPC 统一 sender 校验(对齐 SET_PERMISSION_MODE)——
     // 任意 WebView/受污染页面不得修改活会话偏好。device-link 远程控制端已授权。
     if (!isDeviceLinkInvoke()) {
       assertTrustedAppRendererEvent(event as Parameters<typeof assertTrustedAppRendererEvent>[0]);
-    }
-    // 输入框里用户自己调的深度(taskChoice)：托管中的任务之后换来源沿用它，不退回来源 / 路由的推理强度。
-    // 换模型、换路由时顺带写的深度不带这个标记。旧版控制端不传，行为不变。
-    if (typeof sessionId === 'string' && options && typeof options === 'object'
-      && (options as { taskChoice?: unknown }).taskChoice === true) {
-      markModelGroupSessionTaskEffort(sessionId);
     }
     return handleSetSessionEffort(sessionId, effort);
   });
@@ -24903,17 +24825,6 @@ export function registerMakerIpc(maker: Maker, options: RegisterMakerIpcOptions)
     beforeMutation?: () => Promise<void>,
     beforeDelivery?: () => Promise<void>,
   ) {
-    // An agent with its own `/compact` compacts in its session; otherwise the handoff rebuild below.
-    const native = await compactAcpSessionNatively(sessionId, instructions, { beforeMutation, beforeDelivery }, {
-      readRow: async (id) => (await getDbClient().drizzle.select().from(sessions)
-        .where(eq(sessions.id, id)).limit(1))[0],
-      getLive: (id) => maker.getSession(id),
-      hasPendingHandoff: async (id) => (await agentHandoffPending.peek(id)) !== null,
-      restore: (id) => getOrResumeSessionForHistory(id, 'compact'),
-      release: (id) => getOrResumeSessionForHistory.release(id),
-      log,
-    });
-    if (native) return native.result;
     const [row] = await getDbClient().drizzle.select().from(sessions)
       .where(eq(sessions.id, sessionId)).limit(1);
     if (!row) throwIpcError('NOT_FOUND', 'Task no longer exists');

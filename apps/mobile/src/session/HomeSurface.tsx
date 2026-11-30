@@ -4,7 +4,6 @@ import { useOrcaQuestionRows } from './orcaQuestionRows';
 import { sessionTaskProjectIconDirectory } from '@cindy/maker-shared/worktree-paths';
 import { ProjectPickerIcon } from './ProjectPickerIcon';
 import { ProjectSettingsSheet } from './ProjectSettingsSheet';
-import { matchesPluginSessionSource, type PluginSessionFilter } from '@cindy/maker-shared/mcp-apps';
 import { useStableHomeSections, type HomeDisplayOrder } from './homeStableOrder';
 import { playHaptic } from '@/platform/haptics';
 import { TaskSnoozeSheet } from './TaskSnoozeSheet';
@@ -30,7 +29,7 @@ import { HomeSectionOptionsSheet, type HomeSectionOptionItem, type HomeSectionOp
 import { PinnedOptionsSheet } from './PinnedOptionsSheet';
 import { useRetainedHomeState, getHomeViewSession } from './homeViewSession';
 import { rememberRecentTask } from './recentTasks';
-import { homeListStyles, MobilePluginSessionCatalog, SESSION_ROW_LONG_PRESS_MS, SessionStatusMark, SessionStatusPulse, useMobilePluginSessionIdentity } from '@/session/HomeListVisuals';
+import { homeListStyles, SESSION_ROW_LONG_PRESS_MS, SessionStatusMark, SessionStatusPulse } from '@/session/HomeListVisuals';
 import { AnimationVisibilityProvider } from '@/hooks/useLoopingAnimation';
 import { useOptionalHeaderHeight } from '@/session/useOptionalHeaderHeight';
 import { rememberComposerEntry } from './composerMorph';
@@ -592,17 +591,14 @@ function HomeScreenContent({ active = true, width, newSessionInSystemBar = false
   const preferenceOwnerRef = useRef(preferenceOwner);
   preferenceOwnerRef.current = preferenceOwner;
   const saveHomeViewPreferences = useCallback((
-    patch: Omit<HomeViewPreferencePatch, 'projectFilter' | 'teammateFilter' | 'pluginFilter'> & {
-      projectFilter?: HomeProjectFilter; teammateFilter?: HomeTeammateFilter; pluginFilter?: PluginSessionFilter;
-    },
+    patch: Omit<HomeViewPreferencePatch, 'projectFilter' | 'teammateFilter'> & { projectFilter?: HomeProjectFilter; teammateFilter?: HomeTeammateFilter },
     filterMode: 'tasks' | 'inbox' = 'tasks',
   ) => {
     const owner = getMobileAuthOwner();
-    const { projectFilter, teammateFilter, pluginFilter, ...rest } = patch;
+    const { projectFilter, teammateFilter, ...rest } = patch;
     const stored: HomeViewPreferencePatch = { ...rest,
       ...(projectFilter === undefined ? {} : { projectFilter: { owner: preferenceOwnerRef.current, value: projectFilter } }),
       ...(teammateFilter === undefined ? {} : { teammateFilter: { owner: preferenceOwnerRef.current, value: teammateFilter } }),
-      ...(pluginFilter === undefined ? {} : { pluginFilter: { owner: preferenceOwnerRef.current, value: pluginFilter } }),
     };
     return persistHomeViewPreferences(stored, filterMode).catch(() => {
       if (isMobileAuthOwnerCurrent(owner)) {
@@ -879,7 +875,7 @@ function HomeScreenContent({ active = true, width, newSessionInSystemBar = false
   taskListModeRef.current = taskListMode;
   const [taskFilters, setTaskFilters] = useRetainedHomeState<Partial<HomeModeDisplayPreferences>>(viewSession, 'taskFilters', {});
   const [inboxFilters, setInboxFilters] = useRetainedHomeState<Partial<HomeModeDisplayPreferences>>(viewSession, 'inboxFilters', {});
-  const { projectFilter, teammateFilter, pluginFilter, vendorFilter, lastActivityFilter, hideAutomations = false,
+  const { projectFilter, teammateFilter, vendorFilter, lastActivityFilter, hideAutomations = false,
     viewMode = 'list', taskInfoFields = DEFAULT_HOME_TASK_INFO_FIELDS } =
     { ...DEFAULT_HOME_FILTERS, ...(taskListMode === 'inbox' ? inboxFilters : taskFilters) };
   const { showCollapsedTeammateAvatars, setShowCollapsedTeammateAvatars } = useHomeMode(taskListMode);
@@ -1906,8 +1902,8 @@ function HomeScreenContent({ active = true, width, newSessionInSystemBar = false
       if (!preferences || restoredView) return;
       if (cancelled || homeAccountGenerationRef.current !== expectedAccountGeneration) return;
       // A late read still restores the other mode and any display preference the user hasn't changed.
-      const { projectFilter, teammateFilter, pluginFilter, vendorFilter, lastActivityFilter, hideAutomations } = preferences;
-      setTaskFilters(current => ({ projectFilter, teammateFilter, pluginFilter, vendorFilter, lastActivityFilter, hideAutomations,
+      const { projectFilter, teammateFilter, vendorFilter, lastActivityFilter, hideAutomations } = preferences;
+      setTaskFilters(current => ({ projectFilter, teammateFilter, vendorFilter, lastActivityFilter, hideAutomations,
         viewMode: preferences.viewMode, taskInfoFields: preferences.taskInfoFields, ...current }));
       setInboxFilters(current => ({ ...preferences.inboxFilters, ...current }));
       if (viewPrefsTouchedRef.current) return;
@@ -2434,7 +2430,6 @@ function HomeScreenContent({ active = true, width, newSessionInSystemBar = false
     origins: searchOrigins,
     projects: deviceIdentityCacheReady ? searchProjects : undefined,
     projectAliases,
-    pluginSources: pluginFilter,
   });
   const searchQuery = indexedSearch.query;
   const normalizedSearchQuery = searchQuery.trim();
@@ -2765,7 +2760,6 @@ function HomeScreenContent({ active = true, width, newSessionInSystemBar = false
     hideAutomations,
     lastActivity: lastActivityFilter,
     projects: projectFilter,
-    plugins: pluginFilter,
     teammates: effectiveTeammateFilter,
     teammateKey: item => {
       const session = item.session as RemoteSession;
@@ -2773,7 +2767,7 @@ function HomeScreenContent({ active = true, width, newSessionInSystemBar = false
       return id ? taskTeammateKey(id, session.deviceLinkDeviceId ?? '', cloudTeammateIds, cindyTeammateIds) : undefined;
     },
     vendor: vendorFilter,
-  }), [hideAutomations, lastActivityFilter, projectFilter, pluginFilter, effectiveTeammateFilter, cloudTeammateIds, cindyTeammateIds, vendorFilter]);
+  }), [hideAutomations, lastActivityFilter, projectFilter, effectiveTeammateFilter, cloudTeammateIds, cindyTeammateIds, vendorFilter]);
   // 「最近活跃」按当前时间截断:列表没有新数据时也要让越过截止线的任务按时移出。
   const filterTick = useHomeFilterClock(lastActivityFilter !== 'all' && screenFocused);
   const filteredSharedRows = useMemo(
@@ -2848,14 +2842,13 @@ function HomeScreenContent({ active = true, width, newSessionInSystemBar = false
     seed: displayOrderSeed,
     onCommit: commitDisplayOrder,
   });
-  const searchResults = indexedSearch.results;
   const sections = useMemo(() => {
     if (!shouldReplaceListWithSearchResults(searchQuery, indexedSearch.status)) return homeSections;
     // SectionList counts section headers/footers even with no rows, suppressing
     // ListEmptyComponent. Leave the list truly empty while searching or on no hits.
-    if (searchResults.length === 0) return [];
+    if (indexedSearch.results.length === 0) return [];
     return [{
-      data: searchResults.map((item) => ({
+      data: indexedSearch.results.map((item) => ({
         item,
         key: `search:${(item.session as { deviceLinkDeviceId?: string | null }).deviceLinkDeviceId ?? 'local'}:${item.session.id}`,
         kind: 'session' as const,
@@ -2867,7 +2860,7 @@ function HomeScreenContent({ active = true, width, newSessionInSystemBar = false
       key: 'search',
       title: null,
     }];
-  }, [homeSections, searchResults, indexedSearch.status, searchQuery, selectedDeviceId]);
+  }, [homeSections, indexedSearch.results, indexedSearch.status, searchQuery, selectedDeviceId]);
   if (displayedProjectOrder !== 'custom') {
     visualProjectKeysRef.current = sections.flatMap((section) => section.data)
       .filter((row): row is Extract<HomeRow, { kind: 'project' }> => row.kind === 'project')
@@ -3011,7 +3004,7 @@ function HomeScreenContent({ active = true, width, newSessionInSystemBar = false
   );
   const taskSuggestionsCandidateMode = remoteTaskSuggestionsMode({
     sessionCount: countHomeSuggestionSessions(displayedHome,
-      shouldReplaceListWithSearchResults(searchQuery, indexedSearch.status) ? searchResults : undefined),
+      shouldReplaceListWithSearchResults(searchQuery, indexedSearch.status) ? indexedSearch.results : undefined),
     totalSessionCount: displayedHome.overview.all,
     hasSearchOrFilter: !!searchQuery.trim() || indexedSearch.activeFilterCount > 0 || (taskListMode === 'tasks' && statusFilter !== 'active')
       || contentFilterCount > 0,
@@ -3184,7 +3177,6 @@ function HomeScreenContent({ active = true, width, newSessionInSystemBar = false
     const modePatch: Partial<HomeModeDisplayPreferences> = {};
     if (nextPatch.projectFilter !== undefined) modePatch.projectFilter = nextPatch.projectFilter;
     if (nextPatch.teammateFilter !== undefined) modePatch.teammateFilter = nextPatch.teammateFilter;
-    if (nextPatch.pluginFilter !== undefined) modePatch.pluginFilter = nextPatch.pluginFilter;
     if (nextPatch.vendorFilter !== undefined) modePatch.vendorFilter = nextPatch.vendorFilter;
     if (nextPatch.lastActivityFilter !== undefined) modePatch.lastActivityFilter = nextPatch.lastActivityFilter;
     if (nextPatch.hideAutomations !== undefined) modePatch.hideAutomations = nextPatch.hideAutomations;
@@ -3862,7 +3854,6 @@ function HomeScreenContent({ active = true, width, newSessionInSystemBar = false
     groupDialogue,
     lastActivityFilter,
     projectFilter,
-    pluginFilter,
     teammateFilter: effectiveTeammateFilter,
     showCollapsedTeammateAvatars,
     projectOrder: displayedProjectOrder,
@@ -3871,7 +3862,7 @@ function HomeScreenContent({ active = true, width, newSessionInSystemBar = false
     taskInfoFields,
     vendorFilter,
     viewMode,
-  }), [taskListMode, groupDevice, hasDeviceGroups, hideAutomations, showCollapsedTeammateAvatars, displayedProjectOrder, groupAutomation, groupByProject, groupDialogue, lastActivityFilter, projectFilter, pluginFilter, effectiveTeammateFilter, sortBy, statusFilter, taskInfoFields, vendorFilter, viewMode]);
+  }), [taskListMode, groupDevice, hasDeviceGroups, hideAutomations, showCollapsedTeammateAvatars, displayedProjectOrder, groupAutomation, groupByProject, groupDialogue, lastActivityFilter, projectFilter, effectiveTeammateFilter, sortBy, statusFilter, taskInfoFields, vendorFilter, viewMode]);
   // 在看已归档任务时,顶栏「⋯」带提醒点(iOS 系统顶栏 / 自绘按钮两条路径共用这一个判据),
   // 同时把状态写进无障碍名称,读屏用户不用打开菜单也知道列表不是平常的进行中任务。
   const archivedReminder = taskListMode === 'tasks' && statusFilter === 'archived';
@@ -3879,9 +3870,6 @@ function HomeScreenContent({ active = true, width, newSessionInSystemBar = false
   const displayA11y = archivedReminder
     ? t('devices.list.a11y.openDisplaySettingsWithStatus', { status: t('devices.list.search.filter.status.archived') })
     : t('devices.list.a11y.openDisplaySettings');
-  const pluginSourceOptions = useMemo(() => [...new Map(homeSessions.flatMap(session =>
-    session.source === 'plugin-page' && session.pluginSession ? [[session.pluginSession.instanceId, session.pluginSession] as const] : [],
-  )).values()], [homeSessions]);
   const homeDisplayPullDownActions = useMemo(
     () => buildHomeDisplayPullDownActions({
       // 与项目候选的 sessionCount 同口径:自动化组行按组内运行数计。
@@ -3894,11 +3882,10 @@ function HomeScreenContent({ active = true, width, newSessionInSystemBar = false
         title: project.title,
       })),
       teammates: teammateOptions,
-      plugins: pluginSourceOptions,
       state: displayMenuState,
       t,
     }),
-    [displayMenuState, teammateOptions, pluginSourceOptions, projectFilterUniverse.chats, projectFilterUniverse.projects, selectedDeviceId, t],
+    [displayMenuState, teammateOptions, projectFilterUniverse.chats, projectFilterUniverse.projects, selectedDeviceId, t],
   );
   const handleDisplayAction = useCallback((id: string) => {
     const patch = homeDisplayActionPatch(id, displayMenuState);
@@ -3935,13 +3922,7 @@ function HomeScreenContent({ active = true, width, newSessionInSystemBar = false
     ? nativeHeaderHeight + (headerHeight ?? 0)
     : (headerHeight ?? (embedded ? spacing.lg : edgePadding.paddingTop)
       + Math.max(HOME_HEADER_MIN_HEIGHT, navigationChrome.target + spacing.md));
-  const pluginCatalogTargets = useMemo(() => [...new Map(homeSessions.flatMap(session => {
-    const deviceId = session.deviceLinkDeviceId;
-    return session.source === 'plugin-page' && deviceId && !isSharedTaskPeer(deviceId) &&
-      (!selectedDeviceId || selectedDeviceId === deviceId)
-      ? [[deviceId, { deviceId, deviceName: deviceDisplayName(deviceId, session.deviceLinkDeviceName) }] as const] : [];
-  })).values()].sort((a, b) => a.deviceId.localeCompare(b.deviceId)), [homeSessions, selectedDeviceId]);
-  const homeListContent = (
+  const homeListNode = (
     <HomeRowDisplayContext.Provider value={rowDisplay}>
     <HomeListViewportContext.Provider value={childViewport}>
     <ListDisclosureScope controller={disclosure.controller}>
@@ -4242,7 +4223,6 @@ function HomeScreenContent({ active = true, width, newSessionInSystemBar = false
     </HomeListViewportContext.Provider>
     </HomeRowDisplayContext.Provider>
   );
-  const homeListNode = <MobilePluginSessionCatalog targets={pluginCatalogTargets}>{homeListContent}</MobilePluginSessionCatalog>;
   const homeListOverlays = (<>
 
 
@@ -5807,17 +5787,14 @@ function HomeSessionRowInner({
   const followers = useTaskFollowers(latestItem.session);
   const taskTeammate = (latestItem.session as RemoteSession).taskTeammate;
   const { taskInfoFields, viewMode } = useHomeRowDisplay();
-  const sourcePlugin = useMobilePluginSessionIdentity(latestItem.session.pluginSession, latestItem.session.deviceLinkDeviceId);
-  const pluginName = latestItem.session.source === 'plugin-page' ? sourcePlugin?.name ?? latestItem.session.pluginSession?.name : undefined;
-  const sourceLabel = [pluginName, extraLabel ?? projectLabel].filter(Boolean).join(' · ');
+  const sourceLabel = extraLabel ?? projectLabel;
   const projectDirectory = inboxMode || projectLabel ? sessionTaskProjectIconDirectory(latestItem.session) : null;
   const projectDeviceId = (latestItem.session as RemoteSession).deviceLinkDeviceId;
   const sessionIsRunning = useSessionRunning(latestItem.session.id);
   // 已加载消息的预览按 session 订阅。普通流式 token 只让对应的可见行更新，首页根层、
   // sections 和其它任务行都保持原引用。
   const loadedMessagePreview = useRemoteSessionMessagePreview(item.session.id);
-  const running = sessionIsRunning || !!latestItem.scheduleInfo?.running
-    || (latestItem.session.source === 'plugin-page' && latestItem.liveActivity?.phase === 'running');
+  const running = sessionIsRunning || !!latestItem.scheduleInfo?.running;
   // attention 合并 main 的 #368:liveActivity.attention 也点亮关注态(组行直开 primary 的判定沿用)。
   const attention = item.pendingInteractionCount > 0
     || (item.scheduleInfo?.unreadCount ?? 0) > 0
@@ -5872,8 +5849,7 @@ function HomeSessionRowInner({
     if (primary) onOpenSession(primary);
   };
   const groupRowOpensPrimary = !!group && (attention || rightStatus === 'error') && !groupExpanded;
-  const accessibilityTitle = [item.title, pluginName, sharedRole === 'owned' ? t('sharedTask.roleHost') : undefined]
-    .filter(Boolean).join(', ');
+  const accessibilityTitle = sharedRole === 'owned' ? item.title + ', ' + t('sharedTask.roleHost') : item.title;
   const attributedTo = !group && taskTeammate
     ? ', ' + t((latestItem.session as RemoteSession).companion ? 'devices.list.a11y.ownedBy' : 'devices.list.a11y.createdBy', { name: taskTeammate.name }) : '';
   const followedBy = !attributedTo && !group && followers.length

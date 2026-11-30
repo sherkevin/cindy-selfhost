@@ -3,8 +3,8 @@ import { useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 
 /**
- * Re-push persisted new-task, Bot and Worker preferences after maker IPC is
- * ready and whenever its owner scope changes.
+ * Re-push the persisted new-task / Bot default snapshot whenever the owner scope
+ * main fences it on changes.
  *
  * Main keeps that mirror keyed by `mode:dataOwnerId:generation` and refuses a
  * push stamped with any other generation. A same-owner repair (Ghost projection
@@ -16,10 +16,9 @@ import { useAuth } from '@/contexts/AuthContext';
  * `sync` must early-return while the persisted draft / memory snapshot is not
  * loaded, so a re-push never overwrites a configured mirror with an empty one.
  */
-export function useNewMakerPrefsOwnerResync(sync: () => void, syncWorker: () => void): void {
+export function useNewMakerPrefsOwnerResync(sync: () => void): void {
   const { dataOwnerId, dataOwnerRecoveryEpoch, dataOwnerGeneration } = useAuth();
   useEffect(() => {
     sync();
-    syncWorker();
-  }, [sync, syncWorker, dataOwnerId, dataOwnerRecoveryEpoch, dataOwnerGeneration]);
+  }, [sync, dataOwnerId, dataOwnerRecoveryEpoch, dataOwnerGeneration]);
 }

@@ -1,3 +1,13 @@
+# Cindy Selfhost
+
+An independent community fork of Cindy v0.1.150, with an Apache-2.0 self-hosted text group service, a durable mention queue and reproducible compatibility tests. The first release has passed HTTPS and WebSocket tests with the original mobile client modules. Native app login, real cross-machine agent execution and full offline operation are still under development.
+
+[Self-hosted edition and quick start](selfhost/README.md) · [Compatibility evidence](selfhost/tests/UPSTREAM-MOBILE.zh-CN.md) · [Open-source scope and roadmap](selfhost/docs/UPSTREAM.zh-CN.md)
+
+## Upstream Cindy documentation
+
+The upstream links below describe the official product and hosted services.
+
 <p align="center">
   <a href="https://cindy.app"><img src=".github/assets/hero-en.webp" width="100%" alt="CINDY — Consider it done. The open-source AI agent that works out of the box, doing real work on your own computer."></a>
 </p>

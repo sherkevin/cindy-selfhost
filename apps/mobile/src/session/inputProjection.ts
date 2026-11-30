@@ -92,14 +92,6 @@ export const EMPTY_INPUT_PROJECTION: InputProjection = Object.freeze({
 export function normalizeInputProjection(value: unknown, fallbackSessionId = ''): InputProjection {
   const record = readRecord(value);
   const pendingQueue = readQueuedMessages(record?.pendingQueue);
-  const withdrawnQueueClientIds = readStringArray(record?.withdrawnQueueClientIds);
-  const unsentInputs = Array.isArray(record?.unsentInputs) ? record.unsentInputs.flatMap(value => {
-    const entry = readRecord(value);
-    const generation = readString(entry?.generation);
-    const [item] = readQueuedMessages([entry?.item]);
-    if (!item || !generation || generation.length > 64) return [];
-    return [{ item, generation, receivedAt: typeof entry?.receivedAt === 'number' ? entry.receivedAt : undefined }];
-  }) : undefined;
   const continuationInFlightProjectionCapability = record === null
     ? 'unknown'
     : Object.prototype.hasOwnProperty.call(record, 'continuationTurnClientId')
@@ -108,8 +100,6 @@ export function normalizeInputProjection(value: unknown, fallbackSessionId = '')
   return {
     sessionId: readString(record?.sessionId) ?? fallbackSessionId,
     pendingQueue,
-    ...(withdrawnQueueClientIds.length ? { withdrawnQueueClientIds } : {}),
-    ...(unsentInputs?.length ? { unsentInputs } : {}),
     steerUnsupported: record?.steerUnsupported === true,
     steeringQueueClientIds: readStringArray(record?.steeringQueueClientIds),
     queuePaused: record?.queuePaused === true,

@@ -14,7 +14,6 @@ import { toast } from '@/lib/toast';
 import {
   providerSpeechSetup,
   speechReferenceModels,
-  realtimeReferenceModels,
   isSpeechModel,
   isRealtimeModel,
   providerRealtimeSetup,
@@ -47,16 +46,15 @@ export function AddSpeechModelsDialog({
         (runtime) => runtime?.models.map((model) => [model.id, model] as const) ?? [],
       ),
     );
-    const baseUrl = config.runtimes[target.agent]?.baseUrl ?? '';
     const referenceModels = mode === 'audio_speech'
-      ? speechReferenceModels(baseUrl)
-      : realtimeReferenceModels(baseUrl);
+      ? speechReferenceModels(config.runtimes[target.agent]?.baseUrl ?? '')
+      : [];
     const references = referenceModels.map(
       (model) => ({
         id: model.id,
         name: saved.get(model.id)?.name ?? model.name,
-        checked: mode === 'audio_speech' && !saved.has(model.id) && model.defaultEnabled !== false,
-        recommended: mode === 'audio_speech' && model.defaultEnabled !== false,
+        checked: !saved.has(model.id) && model.defaultEnabled !== false,
+        recommended: model.defaultEnabled !== false,
         reference: true,
         saved: saved.has(model.id),
         model,
@@ -116,7 +114,6 @@ export function AddSpeechModelsDialog({
                 (value) => value?.models.map((model) => model.id) ?? [],
               ),
             );
-            let liveRealtimeDiscovered = false;
             for (const model of result.models ?? []) {
               const old = next.get(model.id);
               if (!(mode === 'realtime' ? isRealtimeModel(model, catalog?.modelRegistry) : isSpeechModel(model))) {
@@ -125,7 +122,6 @@ export function AddSpeechModelsDialog({
                   next.delete(model.id);
                 continue;
               }
-              if (mode === 'realtime') liveRealtimeDiscovered = true;
               next.set(model.id, {
                 id: model.id,
                 name: old?.saved ? old.name : model.name,
@@ -139,11 +135,6 @@ export function AddSpeechModelsDialog({
                   discoveredMetadata: model.discoveredMetadata,
                 },
               });
-            }
-            if (mode === 'realtime' && liveRealtimeDiscovered) {
-              for (const [id, choice] of next) {
-                if (choice.reference && !choice.saved) next.delete(id);
-              }
             }
             return [...next.values()];
           });

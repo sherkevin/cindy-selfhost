@@ -8,8 +8,6 @@ import { selectPluginRecommendationBatch } from './lib/PluginRecommendationSlots
 import { usePluginMarketForegroundRefresh } from './lib/usePluginMarketForegroundRefresh';
 import {
   REMOTE_RESOURCE_CHANGED_CHANNEL,
-  REMOTE_RESOURCE_MANIFEST_CHANNEL,
-  REMOTE_RESOURCE_LIST_CHANNEL,
   parseRemoteResourceChangedPayload,
 } from '@cindy/device-link';
 import { Button } from '@/components/ui/button';
@@ -20,9 +18,8 @@ import {
   isDataOwnerGenerationCurrent,
 } from '@/contexts/dataOwnerGeneration';
 import { isDeviceLinkRemotePushCurrent } from '@/lib/remoteDataOwnerPushFence';
-import { extractIpcError, extractRemoteOptionalReadMiss } from '@/utils/ipcError';
+import { extractIpcError } from '@/utils/ipcError';
 import { toast } from '@/lib/toast';
-import { ghostReinstallCleanupErrorKey } from '@/cindy-brain/installErrorKey';
 import {
   GhostInstallConsentContent,
   ghostInstallConsentSourceLabel,
@@ -98,7 +95,6 @@ export function RemotePluginCatalogSource({
   const catalogOwnerKey = pluginCatalogPartitionKey(JSON.stringify([device.deviceId, getDataOwnerGeneration()]), i18n.language);
   const catalogMemory = usePluginCatalogMemory(catalogOwnerKey, device.deviceId);
   const [snapshot, setSnapshot] = usePluginCatalogState(catalogMemory, 'remoteSnapshot');
-  const supportsFileInstall = snapshot?.installFile !== false;
   const [project, setProject] = useState<PluginManagementProject | null>(null);
   const projectRef = useRef(project);
   projectRef.current = project;
@@ -130,7 +126,7 @@ export function RemotePluginCatalogSource({
   const [originFilter, setOriginFilter] = usePluginCatalogState(catalogMemory, 'originFilter');
   const [searchScope, setSearchScope] = usePluginCatalogState(catalogMemory, 'searchScope');
   const [status, setStatus] = useState<
-    'readFailed' | 'updateRequired' | 'unknown' | 'changed' | 'actionFailed' | null
+    'readFailed' | 'unknown' | 'changed' | 'actionFailed' | null
   >(null);
   const [unsupported, setUnsupported] = useState(false);
   const [legacy, setLegacy] = useState<LegacyManagedPlugin[] | null>(null);
@@ -205,12 +201,8 @@ export function RemotePluginCatalogSource({
           force: revalidateCatalog && !samePluginValue(previousMarket, catalogMemory.remoteSnapshot?.market),
         });
       }
-    } catch (error) {
-      if (writable() && revision === readRevision.current) setStatus(
-        extractRemoteOptionalReadMiss(error, REMOTE_RESOURCE_MANIFEST_CHANNEL)
-          || extractRemoteOptionalReadMiss(error, REMOTE_RESOURCE_LIST_CHANNEL)
-          ? 'updateRequired' : 'readFailed',
-      );
+    } catch {
+      if (writable() && revision === readRevision.current) setStatus('readFailed');
     }
   }, [device.deviceId, i18n.language, invoke, writable, catalogMemory, browserCache, setSnapshot, setCatalogPaging, setTodayPool, setTodayLoaded]);
   usePluginMarketForegroundRefresh(() => { if (active) return refresh(false); }, refreshAt);
@@ -218,7 +210,7 @@ export function RemotePluginCatalogSource({
     if (!active || !online || !writable() || !catalogPaging) return;
     let alive = true;
     if (catalogMemory.todayLoaded && Date.now() - catalogMemory.recommendationsAt < PLUGIN_CATALOG_REFRESH_MS) return;
-    void invoke('snapshot', { read: 'recommendations', query: { publishers: 'public' } }).then(value => {
+    void invoke('snapshot', { read: 'recommendations' }).then(value => {
       if (alive && writable()) {
         const items = parsePluginManagementRecommendations(value);
         setTodayPool(previous => samePluginValue(previous, items) ? previous : items);
@@ -379,8 +371,7 @@ export function RemotePluginCatalogSource({
         installingRecommendation.current = null;
         operation.current = null;
         setStatus(null);
-        const recovery = next.phase === 'failed' ? ghostReinstallCleanupErrorKey(next.errorCode) : undefined;
-        const message = t(recovery ?? 'settings.ghosts.remote.' + (
+        const message = t('settings.ghosts.remote.' + (
           next.phase === 'succeeded' ? 'success' : next.phase === 'cancelled' ? 'cancelled' :
           next.errorCode === 'GHOST_ASLEEP' ? 'enableBeforeConfigure' : next.errorCode === 'NOT_FOUND' ? 'changed' : 'actionFailed'
         ));
@@ -465,14 +456,14 @@ export function RemotePluginCatalogSource({
   }, [online, poll, receipt?.operationId]);
   useEffect(() => {
     if (!status || !active || !current()) return;
-    const message = t('settings.ghosts.remote.' + status, { device: device.name });
-    const options = { action: status === 'updateRequired' ? undefined : {
+    const message = t('settings.ghosts.remote.' + status);
+    const options = { action: {
       label: t('settings.ghosts.remote.refresh'),
       onClick: () => { if (writable()) { if (operation.current) void poll(); else void refresh(); } },
     } };
     const id = status === 'unknown' ? toast.warning(message, options) : toast.error(message, options);
     return () => toast.dismiss(id);
-  }, [status, active, current, writable, poll, refresh, t, device.name]);
+  }, [status, active, current, writable, poll, refresh, t]);
   const begin = useCallback(
     async (
       kind: string,
@@ -594,7 +585,7 @@ export function RemotePluginCatalogSource({
     }
   };
   const installFile = async (target?: InstalledGhost) => {
-    if (!snapshot || !supportsFileInstall || !writable() || operation.current || preparing.current) return;
+    if (!writable() || operation.current || preparing.current) return;
     preparing.current = true;
     setPreparingUi(true);
     try {
@@ -602,7 +593,7 @@ export function RemotePluginCatalogSource({
       if (attachment && writable())
         await begin('install-file', target, undefined, attachment.attachment);
     } catch {
-      if (current()) setStatus('actionFailed');
+      if (current()) setStatus('readFailed');
     } finally {
       preparing.current = false;
       if (current()) setPreparingUi(false);
@@ -863,11 +854,6 @@ export function RemotePluginCatalogSource({
       {t('settings.ghosts.remote.publishOnTarget', { device: device.name })}
     </p>
   ) : null;
-  const fileInstallUnavailable = snapshot?.installFile === false ? (
-    <p className="mb-3 text-13 text-[var(--text-secondary)]">
-      {t('settings.ghosts.remote.fileInstallUnavailable', { device: device.name })}
-    </p>
-  ) : null;
   const publicationProgress = publicationReceipt ? (
     <div role="status" className="mb-3 flex items-center gap-3 text-13 text-[var(--text-secondary)]">
       <p>{t(!online || publicationReadFailed ? 'settings.ghosts.remote.unknown' : 'settings.ghosts.contribution.loading')}</p>
@@ -958,7 +944,7 @@ export function RemotePluginCatalogSource({
         updateVersion: update?.version,
         onUpdate: () => { if (update) void install(update); },
         onUpdateFromFile: () => void installFile(ghost),
-        remoteFileUpdate: supportsFileInstall && (ghost.namespace === null || ghost.namespace === 'local') && !ghost.builtin,
+        remoteFileUpdate: (ghost.namespace === null || ghost.namespace === 'local') && !ghost.builtin,
         onUninstall: () => void uninstall(ghost),
         onContribute: publicationSupported && publishableGhosts.includes(ghost)
           ? () => setPublicationDialog({ instanceId: installedGhostStoragePart(ghost) }) : undefined,
@@ -1025,12 +1011,9 @@ export function RemotePluginCatalogSource({
           onClick: () => setPublicationDialog({}),
           disabled: !online || publicationPending,
         } : undefined,
-        notice: fileInstallUnavailable || publicationUnavailable || publicationProgress
-          ? <>{fileInstallUnavailable}{publicationUnavailable}{publicationProgress}</> : undefined,
+        notice: publicationUnavailable || publicationProgress ? <>{publicationUnavailable}{publicationProgress}</> : undefined,
         headerActions: unsupported ? undefined : (
-          <span className={supportsFileInstall ? undefined : 'invisible'} aria-hidden={!supportsFileInstall}>
-            <GhostPluginActions disabled={busy || !snapshot || !supportsFileInstall} installTarget={device.name} onInstall={() => void installFile()} />
-          </span>
+          <GhostPluginActions disabled={busy} installTarget={device.name} onInstall={() => void installFile()} />
         ),
         installedTotal: snapshot?.ghosts.length ?? 0,
         installedCount: unsupported ? (legacy ? filteredLegacy.length : undefined) : filteredGhosts?.length,

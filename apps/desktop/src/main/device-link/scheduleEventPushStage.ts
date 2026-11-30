@@ -1,7 +1,6 @@
 import { byteLength, DeviceLinkError, type PushOwnerStamp } from '@cindy/device-link';
 import {
   projectScheduleEvent,
-  SCHEDULE_CHANGE_MAX_TEAMMATES,
   type NormalizedSchedulerEvent,
   type ScheduleEventProjection,
 } from '@cindy/maker-shared/schedule-events';
@@ -305,24 +304,20 @@ export class ScheduleEventPushStage {
       return next;
     }
     if (ev.type === 'changed') {
-      const previous = this.queue.slice(start).map(item => item.proj.event)
-        .filter((item): item is Extract<NormalizedSchedulerEvent, { type: 'changed' }> =>
-          item.type === 'changed' && item.scheduleId === ev.scheduleId);
-      const hadUnconditionalChange = !!ev.skippedRunId && previous.some(item => !item.skippedRunId);
-      const scopes = [ev.projectTeammateIds, ...previous.map(item => item.projectTeammateIds)];
-      const ids = [...new Set(scopes.flatMap(scope => scope ?? []))];
-      const scope = scopes.includes(null) || ids.length > SCHEDULE_CHANGE_MAX_TEAMMATES ? null
-        : ids.length ? ids : undefined;
+      const hadUnconditionalChange = Boolean(ev.skippedRunId) && this.queue
+        .slice(start)
+        .some((item) => (
+          item.proj.event.type === 'changed'
+          && item.proj.event.scheduleId === ev.scheduleId
+          && !item.proj.event.skippedRunId
+        ));
       this.removeWhere(
         start,
         (item) => item.proj.event.type === 'changed' && item.proj.event.scheduleId === ev.scheduleId,
       );
-      if (!hadUnconditionalChange && scope === undefined) return next;
-      return makeStagedEvent({
-        type: 'changed', scheduleId: ev.scheduleId,
-        ...(!hadUnconditionalChange && ev.skippedRunId ? { skippedRunId: ev.skippedRunId } : {}),
-        ...(scope !== undefined ? { projectTeammateIds: scope } : {}),
-      });
+      return hadUnconditionalChange
+        ? makeStagedEvent({ type: 'changed', scheduleId: ev.scheduleId })
+        : next;
     }
     if (ev.type === 'read') {
       this.removeWhere(

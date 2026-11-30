@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it, vi } from 'vitest';
-import { isRemoteSessionDeletionUnknown } from '@cindy/device-link';
 import { isExplicitRemoteNotFoundError } from '@/session/newSessionWorktree';
 import { createLatestWriteGuard, pickWriteFields, retryPatchWhileLatest, writeGuardFields } from '@/session/swipeRowRegistry';
 import { createDisclosureController, commitRegisteredLevel, detachDisclosureScope, runDisclosure } from '@/session/listDisclosureController';
@@ -45,8 +44,7 @@ function fixture() {
     sessionMetaWriteGuard: { begin: () => ({ isLatest }) },
     sessionMetaWriteQueue: { enqueue: vi.fn(() => pending) },
     sessionPendingWrites: { track: () => release, consumeMaskedPush: () => false },
-    remoteSessionStore: store, isExplicitRemoteNotFoundError, isRemoteSessionDeletionUnknown, pickWriteFields, writeGuardFields,
-    captureMobileRemoteControlScope: () => () => true,
+    remoteSessionStore: store, isExplicitRemoteNotFoundError, pickWriteFields, writeGuardFields,
     goBackToHome: vi.fn(), Alert: { alert: vi.fn() }, humanizeRemoteError: String,
     animateListChange: undefined, t: (key: string) => key,
     withNewSessionCreationRemoval: (_sid: string, _device: string, _status: string, remove: () => Promise<unknown>) => remove(),
@@ -213,7 +211,7 @@ describe('orphan task status actions', () => {
     expect(f.store.applySessionPatch).not.toHaveBeenCalled();
     detachDisclosureScope(controller);
   });
-  it.each(['archived', 'active'])('list status %s retires the mirror without rollback', async (status) => {
+  it.each(['archived', 'deleted', 'active'])('list status %s retires the mirror without rollback', async (status) => {
     const f = fixture();
     const patch = callback('src/session/useSessionListActions.ts', 'patchSession', f.bindings);
     const request = patch(session, { status });
@@ -254,14 +252,8 @@ describe('orphan task status actions', () => {
     f.reject(gone());
     await tick();
     expect(f.bindings.goBackToHome).toHaveBeenCalledTimes(1);
-    if (status === 'deleted') {
-      // An ordinary lookup miss cannot confirm a committed deletion.
-      expect(f.store.upsertDeviceSession).toHaveBeenCalledWith('shard', 'PC', session);
-      expect(f.bindings.Alert.alert).toHaveBeenCalledWith('session.screen.operationFailed', expect.any(String));
-    } else {
-      expect(f.store.upsertDeviceSession).not.toHaveBeenCalled();
-      expect(f.bindings.Alert.alert).not.toHaveBeenCalled();
-    }
+    expect(f.store.upsertDeviceSession).not.toHaveBeenCalled();
+    expect(f.bindings.Alert.alert).not.toHaveBeenCalled();
     expect(f.release).toHaveBeenCalled();
   });
 

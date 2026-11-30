@@ -10,10 +10,6 @@ export class WorkRequestDeferred extends Error {
   constructor(readonly retryAt: number) { super('CHAT_WORK_DEFERRED'); }
 }
 
-export function chatWorkBackoffMs(failures: number): number {
-  return Math.min(60_000, 2_000 * 2 ** Math.min(failures - 1, 5));
-}
-
 /** Account/endpoint-wide admission. Observed restrictions take effect immediately. */
 export function createWorkRequestGate(errorInfo: (error: unknown) => WorkError) {
   let until = 0, holds = 0, rateLimitUntil = 0;
@@ -94,7 +90,7 @@ export function createChatWorkPolling<E>(deps: {
     const value = state(id);
     if (error instanceof WorkRequestDeferred) return;
     const count = phase === 'probe' ? ++value.probeFailures : ++value.actionFailures;
-    const after = Date.now() + chatWorkBackoffMs(count);
+    const after = Date.now() + Math.min(60_000, 2_000 * 2 ** Math.min(count - 1, 5));
     if (phase === 'probe') value.probeAfter = after;
     else value.actionAfter = after;
     deps.failed(error, phase);

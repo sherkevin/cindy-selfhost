@@ -9,7 +9,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isCindyMakeSource } from '@cindy/maker-shared/cindy-make-feature';
 import { projectDraftSessionTitle } from '@cindy/maker-shared/session-title';
 import { isOrcaWorkerSession } from '@/lib/orcaSessionIdentity';
-import { isOrdinaryViewedSessionSource } from '@/hooks/useSessionRunningStatus';
 import { BOT_GROUP_LANE_SESSION, findSessionNotificationSession, isBackgroundTaskNotificationTarget } from '@/lib/sessionEventNotification';
 import { isReviewSessionSource } from '../../../../shared/sessionSource';
 import {
@@ -53,8 +52,7 @@ const emitted = ts.transpileModule(
 const attentionStatements = expanded.body!.statements.filter(statement => {
   if (ts.isVariableStatement(statement)) {
     return statement.declarationList.declarations.some(declaration =>
-      ts.isIdentifier(declaration.name)
-        && ['handleSessionClick', 'viewingOrdinarySession'].includes(declaration.name.text),
+      ts.isIdentifier(declaration.name) && declaration.name.text === 'handleSessionClick',
     );
   }
   if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) return false;
@@ -63,9 +61,10 @@ const attentionStatements = expanded.body!.statements.filter(statement => {
   const dependencies = call.arguments[1];
   if (!dependencies || !ts.isArrayLiteralExpression(dependencies)) return false;
   const names = dependencies.elements.map(dependency => dependency.getText(source));
-  return names.includes('viewedSessionId') && names.includes('viewingOrdinarySession');
+  return names.includes('activeRemoteAttentionRev')
+    || names.length === 1 && names[0] === 'viewedSessionId';
 });
-if (attentionStatements.length !== 4) throw new Error('Missing production sidebar attention consumers');
+if (attentionStatements.length !== 3) throw new Error('Missing production sidebar attention consumers');
 const attentionCode = ts.transpileModule(
   attentionStatements.map(statement => statement.getText(source)).join('\n')
     .replaceAll('import.meta', 'importMeta'),
@@ -75,7 +74,7 @@ const attentionCode = ts.transpileModule(
 function attentionSidebar() {
   const clearAttention = vi.fn();
   const bindings = {
-    useCallback, useEffect, window, isOrdinaryViewedSessionSource,
+    useCallback, useEffect, window,
     activeSessionRemoteReceiptKey: undefined, activeRemoteAttentionRev: 0,
     markAutomationSessionRunsRead: vi.fn(), clearSystemSessionAttention: clearAttention,
     resolveSidebarSessionClickAction: ({ id }: { id: string }) => ({ kind: 'navigate', anchorId: id, clearSelection: false }),
@@ -88,27 +87,17 @@ function attentionSidebar() {
     selectionAnchorSessionIdRef: { current: null },
     selectedSessionIdsRef: { current: new Set<string>() }, setSelectedSessionIds: vi.fn(),
     setSelectionAnchorSessionId: vi.fn(), urgentSetRef: { current: new Set<string>() },
-    attentionKindsRef: { current: new Map() },
-    sessionsByIdRef: { current: new Map([
-      ['shown', { id: 'shown', source: 'desktop' }],
-      ['clicked', { id: 'clicked', source: 'desktop' }],
-      ['plugin-page', { id: 'plugin-page', source: 'plugin-page' }],
-    ]) },
-    getRemoteSessionActivity: () => undefined,
+    attentionKindsRef: { current: new Map() }, sessionsByIdRef: { current: new Map() },
     runningSessionIdsRef: { current: new Set() }, sidebarNotificationsRef: { current: new Set() },
     holdSidebarViewedPriority: vi.fn(), sidebarPriorityContext: (context: unknown) => context,
     clearNotification: vi.fn(), activeSessionIdRef: { current: 'shown' },
     navigate: vi.fn(), resolveSessionRoute: async () => '/cc-agent/clicked',
     importMeta: { env: { DEV: false } }, perfLog: { debug: vi.fn() },
   };
-  const consume = new Function(...Object.keys(bindings), 'viewedSessionId', 'viewedSessionSource',
+  const consume = new Function(...Object.keys(bindings), 'viewedSessionId',
     attentionCode + '\nreturn handleSessionClick;') as (...args: unknown[]) => (id: string) => void;
-  function SidebarAttention({ viewedSessionId, clickedSessionId = 'clicked', viewedSessionSource = 'desktop' }: {
-    viewedSessionId: string | null;
-    clickedSessionId?: string;
-    viewedSessionSource?: string;
-  }) {
-    const onSessionClick = consume(...Object.values(bindings), viewedSessionId, viewedSessionSource);
+  function SidebarAttention({ viewedSessionId, clickedSessionId = 'clicked' }: { viewedSessionId: string | null; clickedSessionId?: string }) {
+    const onSessionClick = consume(...Object.values(bindings), viewedSessionId);
     // The row is a DOM boundary adapter; its callback and both effects above are
     // the production ExpandedView code. Receipt payloads stay in helper tests.
     return createElement('button', { onClick: () => onSessionClick(clickedSessionId) }, 'Open task');
@@ -312,16 +301,6 @@ describe('sidebar system attention consumers', () => {
     clearAttention.mockClear();
     view.unmount();
     fireEvent(window, new Event('focus'));
-    expect(clearAttention).not.toHaveBeenCalled();
-  });
-
-  it('leaves plugin task attention for the page readiness handler', async () => {
-    const { Component, clearAttention } = attentionSidebar();
-    render(createElement(Component, {
-      viewedSessionId: 'plugin-page', viewedSessionSource: 'plugin-page', clickedSessionId: 'plugin-page',
-    }));
-    fireEvent(window, new Event('focus'));
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Open task' })));
     expect(clearAttention).not.toHaveBeenCalled();
   });
 

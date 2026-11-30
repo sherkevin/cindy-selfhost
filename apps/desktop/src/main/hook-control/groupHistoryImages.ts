@@ -1,9 +1,12 @@
 import type { TaskDispatchPayload } from '@cindy/slack-hook-protocol';
 
 import { getGroupHistoryImages } from '../im/shared/groupHistorySearch.js';
-import type { GroupHistoryImageReadArgs } from '../im/shared/groupHistoryImages.js';
+import { resolveGroupHistoryImageFile } from '../im/shared/groupHistoryImages.js';
 import type { GroupContextAssembly } from '../im/shared/groupWindowCore.js';
+import { createLogger } from '../logger.js';
 import { groupLaneOf } from './groupWindow.js';
+
+const log = createLogger('hook-group-history-images');
 
 export interface OfficialGroupHistoryImage {
   absPath: string;
@@ -21,10 +24,6 @@ const OFFICIAL_GROUP_HISTORY_MAX_IMAGES = 2;
  * Codex 侧对 cindy_group_history 的工具限制。失败静默降级，绝不阻断派发。
  */
 export async function collectOfficialGroupHistoryImages(
-  services: {
-    resolveGroupHistoryImageFile(args: GroupHistoryImageReadArgs): Promise<{ absPath: string; mimeType: string } | null>;
-    warn(message: string): void;
-  },
   payload: TaskDispatchPayload,
   assembly: Pick<GroupContextAssembly, 'imageMessages' | 'triggerAuthor' | 'triggerSentAt'>,
   isCurrent: () => boolean,
@@ -68,7 +67,7 @@ export async function collectOfficialGroupHistoryImages(
     for (const ref of row.imageRefs) {
       if (!isCurrent() || images.length >= OFFICIAL_GROUP_HISTORY_MAX_IMAGES) break;
       try {
-        const resolved = await services.resolveGroupHistoryImageFile({
+        const resolved = await resolveGroupHistoryImageFile({
           lane: msgLane,
           messageId: msg.messageId,
           ref,
@@ -87,7 +86,7 @@ export async function collectOfficialGroupHistoryImages(
         if (error instanceof Error && error.message === 'HISTORY_SCOPE_EXPIRED') {
           return { images: [], unavailable: [] };
         }
-        services.warn(
+        log.warn(
           `official group history image fetch skipped: ${error instanceof Error ? error.message : String(error)}`,
         );
       }

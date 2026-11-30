@@ -18,7 +18,6 @@ export const SESSION_SOURCES = [
   'side-chat',
   'shared',
   'plugin',
-  'plugin-page',
   'bot',
   'cindy-make',
   'cindy-make-merge',
@@ -96,7 +95,6 @@ export const DESKTOP_VISIBLE_SESSION_SOURCES: SessionSource[] = [
   'review',
   'shared',
   'plugin',
-  'plugin-page',
   ...(CINDY_MAKE_ENABLED ? (['cindy-make', 'cindy-make-merge'] as const) : []),
 ];
 
@@ -125,7 +123,6 @@ export function normalizeSessionSource(source: unknown): SessionSource {
     source === 'review' ||
     source === 'shared' ||
     source === 'plugin' ||
-    source === 'plugin-page' ||
     source === 'bot' ||
     source === 'cindy-make' ||
     source === 'cindy-make-merge'

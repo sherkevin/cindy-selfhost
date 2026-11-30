@@ -15,7 +15,6 @@ export type { MaterializedAttachmentPart } from './normalizeAttachments.js';
 export const {
   configureTempAttachmentOwner, tempAttachmentRootPath, writeTempFile, normalizeUserMessage,
   materializeQueuedOssAttachmentsDeferred, collectQueuedAttachmentRefs, materializeDirectSendOssAttachments,
-  restoreQueuedAttachmentParts,
   cleanupSessionTempAttachments, cleanupOrphanedTempAttachments,
 } = createAttachmentNormalizer({
   getTempDir: () => app.getPath('temp'),

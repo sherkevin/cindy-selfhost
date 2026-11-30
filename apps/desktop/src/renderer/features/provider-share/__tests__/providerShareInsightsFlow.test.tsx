@@ -31,8 +31,6 @@ vi.mock('electron', () => ({
 }));
 vi.mock('../../../../main/appSessionState.js', () => ({
   activeOwnerScopeKey: () => 'isolated-owner',
-  getDataOwnerLifetime: () => 0,
-  getActiveAppSession: () => null,
   isAppSessionBoundaryPending: () => false,
   ownerScopedUserDataPath: (file: string) => `${state.root}/${file}`,
 }));

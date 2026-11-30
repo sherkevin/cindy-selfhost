@@ -113,46 +113,25 @@ export async function flushLinkTraffic(): Promise<void> {
 }
 
 /** Each renderer reports cumulative bytes to the account which registered its top frame. */
-export function registerRtcTraffic(
-  host: DesktopCaptureWindow,
-  channels: { REGISTER: string; TRAFFIC: string; FINISH_TRAFFIC: string; AGENT_NET_TRAFFIC?: string },
-) {
-  const reporters = new WeakMap<
-    Electron.WebContents,
-    {
-      deviceLink: (sent: unknown, received: unknown) => void;
-      agentNet: (sent: unknown, received: unknown) => void;
-    }
-  >();
+export function registerRtcTraffic(host: DesktopCaptureWindow, channels: { REGISTER: string; TRAFFIC: string; FINISH_TRAFFIC: string }) {
+  const reporters = new WeakMap<Electron.WebContents, (sent: unknown, received: unknown) => void>();
   ipcMain.handle(channels.REGISTER, event => {
     host.registered(event);
     if (reporters.has(event.sender)) return;
     const meter = currentLinkTraffic();
-    const makeRecorder = (kind: 'device-link' | 'agent-net') => {
-      let lastSent = 0, lastReceived = 0;
-      return (sent: unknown, received: unknown) => {
-        if (typeof sent !== 'number' || typeof received !== 'number' || !Number.isSafeInteger(sent)
-          || !Number.isSafeInteger(received) || sent < lastSent || received < lastReceived) return;
-        meter.record(kind, sent - lastSent, received - lastReceived);
-        lastSent = sent;
-        lastReceived = received;
-      };
-    };
-    reporters.set(event.sender, {
-      deviceLink: makeRecorder('device-link'),
-      agentNet: makeRecorder('agent-net'),
+    let lastSent = 0, lastReceived = 0;
+    reporters.set(event.sender, (sent, received) => {
+      if (typeof sent !== 'number' || typeof received !== 'number' || !Number.isSafeInteger(sent)
+        || !Number.isSafeInteger(received) || sent < lastSent || received < lastReceived) return;
+      meter.record('device-link', sent - lastSent, received - lastReceived);
+      lastSent = sent;
+      lastReceived = received;
     });
   });
   ipcMain.handle(channels.TRAFFIC, (event, sent: unknown, received: unknown) => {
     host.assertSender(event);
-    reporters.get(event.sender)?.deviceLink(sent, received);
+    reporters.get(event.sender)?.(sent, received);
   });
-  if (channels.AGENT_NET_TRAFFIC) {
-    ipcMain.handle(channels.AGENT_NET_TRAFFIC, (event, sent: unknown, received: unknown) => {
-      host.assertSender(event);
-      reporters.get(event.sender)?.agentNet(sent, received);
-    });
-  }
   return (contents: Electron.WebContents, destroy: () => void) => {
     const record = reporters.get(contents);
     if (!record || contents.isDestroyed()) { destroy(); return; }
@@ -170,11 +149,7 @@ export function registerRtcTraffic(
       destroy();
     };
     const timeout = setTimeout(finish, 1000);
-    port1.once('message', ({ data }) => {
-      record.deviceLink(data?.sent, data?.received);
-      if (data?.agentNet) record.agentNet(data.agentNet.sent, data.agentNet.received);
-      finish();
-    });
+    port1.once('message', ({ data }) => { record(data?.sent, data?.received); finish(); });
     port1.start();
     try { contents.postMessage(channels.FINISH_TRAFFIC, null, [port2]); }
     catch { port2.close(); finish(); }

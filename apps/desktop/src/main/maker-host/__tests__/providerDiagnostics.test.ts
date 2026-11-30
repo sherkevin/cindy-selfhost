@@ -63,7 +63,6 @@ import {
   isOpenAiGroupAccountUnavailable,
   openAiGroupAccountResult,
   selectOpenAiGroupProbe,
-  setOpenAiGroupAccountChangedListener,
   testOpenAiGroupApiAccount,
 } from '../../provider-group/localOpenAiAccounts.js';
 import { setCustomProviderKeyReader } from '../provider-route.js';
@@ -754,8 +753,6 @@ it.each(['billing', 'auth'] as const)('requires fresh direct success or an expli
   setCustomProviders(connections);
   setCustomProviderKeyReader(keys);
   setDiagnosticsKeyReader(keys);
-  const accountChanged = vi.fn();
-  setOpenAiGroupAccountChangedListener(accountChanged);
   try {
     expect(captureOpenAiGroupDirectRecovery(id, 'codex', model.id)).toBeUndefined();
     await captureOpenAiGroupApiResponse(id, 'pi')!(decline);
@@ -793,9 +790,6 @@ it.each(['billing', 'auth'] as const)('requires fresh direct success or an expli
     await dispatched;
     const overlappingDirect = captureOpenAiGroupDirectRecovery(id, 'pi', model.id)!;
     await captureOpenAiGroupApiResponse(id, 'pi')!(decline);
-    // #13984 P3: the real hold writer must keep its recovery fence without
-    // invalidating every remote catalog on a repeated refusal.
-    expect(accountChanged.mock.calls.filter(([providerId]) => providerId === id)).toEqual([[id]]);
     finish(completed());
     await expect(pending).resolves.toEqual(decline);
     expect(await overlappingDirect()).toBe(false);
@@ -820,7 +814,6 @@ it.each(['billing', 'auth'] as const)('requires fresh direct success or an expli
     expect(restarted.isOpenAiGroupAccountUnavailable(id, 'codex')).toBe(false);
     expect(restarted.isOpenAiGroupAccountUnavailable(id, 'pi')).toBe(false);
   } finally {
-    setOpenAiGroupAccountChangedListener(() => {});
     encryption.mockRestore();
     setCustomProviderKeyReader(() => null);
   }

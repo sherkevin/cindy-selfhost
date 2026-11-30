@@ -19,8 +19,7 @@ const diagnosticLog = vi.hoisted(() => ({ debug: vi.fn(), info: vi.fn(), warn: v
 vi.mock('../logger', () => ({ createLogger: () => diagnosticLog }));
 vi.mock('electron', () => ({
   ipcMain: { handle: vi.fn(), removeHandler: vi.fn() },
-  app: { getVersion: () => '1.0.0', getPath: () => '/tmp/cindy-dispatch-test' },
-  nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
+  app: { getVersion: () => '1.0.0' },
 }));
 // Ordinary same-account dispatch has no delegated share lease. Keep the host account
 // boundary isolated; delegated guest admission is exercised in providerShareRuntime.test.ts.

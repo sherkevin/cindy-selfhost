@@ -4,12 +4,7 @@ import { alibabaSystemVoices } from './alibabaSpeechVoices.js';
 import { normalizeSpeechVoiceId, type SpeechVoice } from './voiceConversation.js';
 
 export const CINDY_REALTIME_MODEL_ID = 'cindy/realtime';
-export const CINDY_REALTIME_PRO_MODEL_ID = 'cindy/realtime-pro';
 export const CINDY_TRANSCRIPTION_MODEL_ID = 'cindy/transcription';
-
-export function isCindyRealtimeAlias(modelId: string): boolean {
-  return modelId === CINDY_REALTIME_MODEL_ID || modelId === CINDY_REALTIME_PRO_MODEL_ID;
-}
 export const COMPATIBLE_REALTIME_PROTOCOLS = ['openai-realtime', 'qwen-audio-realtime'] as const;
 const REALTIME_PROTOCOLS = [...COMPATIBLE_REALTIME_PROTOCOLS, 'glm-realtime'] as const;
 export type RealtimeProtocol = (typeof REALTIME_PROTOCOLS)[number];
@@ -39,9 +34,7 @@ export type RealtimeVoiceEvent =
   | { type: 'realtime-interrupt'; throughResponse: number }
   | { type: 'realtime-thinking' }
   | { type: 'realtime-input-start'; itemId: string }
-  | { type: 'realtime-utterance'; itemId: string; text: string; question: boolean }
-  | { type: 'realtime-reconnecting'; attempt: number; maxAttempts: number }
-  | { type: 'realtime-reconnected' };
+  | { type: 'realtime-utterance'; itemId: string; text: string; question: boolean };
 
 export function normalizeRealtimeVoiceSelection(
   value: unknown,

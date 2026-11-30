@@ -30,14 +30,12 @@ vi.mock('../botProfileFolder.js', () => ({
   },
 }));
 vi.mock('../botProjectMode.js', () => ({
+  prepareBotProjectWorkspace: async () => ({ workingDir: path.join(h.root, 'bots', 'import_ada', 'workspace'), skippedSkillLinks: [] }),
   ensureBotProjectAutomations: vi.fn(async () => true),
   moveTeammateMemoryIntoProject: h.moveMemory,
   ensureTeammateProjectIgnored: async () => 'ready',
   ensureTeammateTemplate: async () => false,
   ensureWorkspaceRepository: h.repository,
-}));
-vi.mock('../botProjectMode.desktop.js', () => ({
-  prepareBotProjectWorkspace: async () => ({ workingDir: path.join(h.root, 'bots', 'import_ada', 'workspace'), skippedSkillLinks: [] }),
   nameBotProject: async () => {},
 }));
 vi.mock('../botV1Routines.js', () => ({

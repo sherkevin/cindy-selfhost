@@ -102,7 +102,7 @@ export function usePendingOutboxActions({
 export function usePendingSendActions({
   waitingComputerName, reconnectComputer,
   beginQueueEdit, moveQueueItem, queueBusy, queueSelectedClientId,
-  removeQueueItem, removeOutboxItem, retryOutboxItem, mutateUnsent, sessionId,
+  removeQueueItem, removeOutboxItem, retryOutboxItem, sessionId,
   setQueueSelectedClientId, steerQueueItem,
 }: {
   waitingComputerName?: string;
@@ -114,7 +114,6 @@ export function usePendingSendActions({
   removeQueueItem: PendingSendBubbleActions['onRemove'];
   removeOutboxItem: PendingSendBubbleActions['onRemoveOutbox'];
   retryOutboxItem: PendingSendBubbleActions['onRetryOutbox'];
-  mutateUnsent?: PendingSendBubbleActions['onMutateUnsent'];
   sessionId: string;
   setQueueSelectedClientId: PendingSendBubbleActions['onSelect'];
   steerQueueItem(item: QueuedRemoteMessage): void;
@@ -144,8 +143,7 @@ export function usePendingSendActions({
       onMove: moveQueueItem,
       onRetryOutbox: retryOutboxItem,
       onRemoveOutbox: removeOutboxItem,
-      onMutateUnsent: mutateUnsent,
     }),
-    [waitingComputerName, reconnectComputer, beginQueueEdit, setQueueSelectedClientId, moveQueueItem, queueBusy, queueSelectedClientId, removeQueueItem, removeOutboxItem, retryOutboxItem, mutateUnsent, sessionId, steerQueueItem],
+    [waitingComputerName, reconnectComputer, beginQueueEdit, setQueueSelectedClientId, moveQueueItem, queueBusy, queueSelectedClientId, removeQueueItem, removeOutboxItem, retryOutboxItem, sessionId, steerQueueItem],
   );
 }

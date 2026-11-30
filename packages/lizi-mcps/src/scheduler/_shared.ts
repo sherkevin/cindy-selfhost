@@ -24,7 +24,6 @@ import {
   SCHEDULER_RUN_ID_VENDOR_OPTION,
   type Scheduler,
 } from '@cindy/maker-scheduler';
-import { formatScheduleUnsupportedMessage, parseScheduleUnsupportedReason } from '@cindy/maker-shared/schedule-errors';
 
 import type { SchedulerToolResult } from '../cindy_schedulerToolRegistry.js';
 import type { LiziMcpSessionContext, SchedulerMcpDeps } from '../types.js';
@@ -111,14 +110,18 @@ export async function withScheduler(
   deps: SchedulerMcpDeps,
   fn: (scheduler: Scheduler) => Promise<unknown>,
 ): Promise<SchedulerToolResult> {
+  let scheduler: Scheduler;
   try {
-    const data = await fn(deps.getScheduler());
+    scheduler = deps.getScheduler();
+  } catch (err) {
+    const { code, message } = classifySchedulerError(err);
+    return buildJsonResult({ ok: false, code, message }, true);
+  }
+  try {
+    const data = await fn(scheduler);
     return buildJsonResult({ ok: true, data });
   } catch (err) {
     const { code, message } = classifySchedulerError(err);
-    const reason = code === 'INVALID_PARAMS' ? parseScheduleUnsupportedReason(message) : undefined;
-    const detail = reason && deps.describeUnsupportedReason
-      ? formatScheduleUnsupportedMessage(reason, deps.describeUnsupportedReason(reason)) : message;
-    return buildJsonResult({ ok: false, code, message: detail }, true);
+    return buildJsonResult({ ok: false, code, message }, true);
   }
 }

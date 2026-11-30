@@ -50,7 +50,6 @@ import { formatRemoteError } from '@/device-link/remoteStatus';
 import { useMobileMakerTransport } from '@/device-link/useMobileMakerTransport';
 import { asyncQuestionNeedsSupplement, formatAsyncQuestionReplyDisplay, formatAsyncQuestionSupplement, withdrawnQuestionDraftText } from '@cindy/maker-shared/interaction';
 import { useAskCardVoice } from '@/session/useAskCardVoice';
-import { mobileVoiceCallStore, useMobileVoiceCallState } from '@/voice-call/mobileVoiceCallStore';
 import { PendingAnswerTrailingInsetContext } from '@/session/usePendingQuestionScroll';
 import { buildQueuedTextMessage } from '@/session/inputProjection';
 import {
@@ -699,7 +698,6 @@ function InteractionItem({
       <AskUserQuestionCard
         busy={busy}
         deviceId={deviceId}
-        sessionId={sessionId}
         item={item}
         onDecision={(decision) => void submitDecision(decision)}
         onStartAnswer={() => {
@@ -1063,7 +1061,6 @@ function PermissionEvidence({
 type AskUserQuestionCardProps = {
   busy: boolean;
   deviceId?: string;
-  sessionId: string;
   item: PendingInteraction;
   onDecision(decision: Record<string, unknown>): void;
   onStartAnswer(): void;
@@ -1101,7 +1098,6 @@ function AskUserQuestionCard(props: AskUserQuestionCardProps) {
 function AskUserQuestionForm({
   busy,
   deviceId,
-  sessionId,
   item,
   onDecision,
   onStartAnswer,
@@ -1115,7 +1111,6 @@ function AskUserQuestionForm({
   const { t, i18n: i18nInstance } = useTranslation();
   const companion = useContext(CompanionInteractionContext);
   const requestId = readRequestId(item) ?? '';
-  const voiceCallTarget = useMobileVoiceCallState().target;
   const draftCompletedRef = useRef(false);
   // 表单按 requestId + 问题内容挂载,草稿在首帧同步恢复,
   // 避免先渲染空状态再被同步 effect 覆盖。
@@ -1305,35 +1300,6 @@ function AskUserQuestionForm({
       setCurrentIndex((idx) => Math.min(idx + 1, questions.length - 1));
     }
   };
-
-  const receiveVoiceAnswerRef = useRef<(text: string) => void>(() => undefined);
-  receiveVoiceAnswerRef.current = (text) => {
-    if (busy || !current) return;
-    const spoken = text.trim();
-    if (!spoken) return;
-    const choices = askQuestionOptions(current);
-    if (choices.length === 0) {
-      onStartAnswer();
-      advance(spoken);
-      return;
-    }
-    const normalized = spoken.normalize('NFKC').toLocaleLowerCase().replace(/\s+/gu, '');
-    const choice = choices.find((option) => option.label.normalize('NFKC').toLocaleLowerCase().replace(/\s+/gu, '') === normalized);
-    const ordinal = /^(?:选|選|选择|選擇)?(?:第)?([一二三四五六七八九十]|\d+)(?:个|個|项|項)?$/u.exec(normalized);
-    const ordinalIndex = ordinal ? ({ 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 } as Record<string, number>)[ordinal[1]] ?? Number(ordinal[1]) : null;
-    const answer = choice?.label ?? (ordinalIndex !== null ? choices[ordinalIndex - 1]?.label : undefined);
-    if (answer) {
-      onStartAnswer();
-      advance(answer);
-    }
-  };
-  useEffect(() => {
-    if (!deviceId || voiceCallTarget?.deviceId !== deviceId || voiceCallTarget.sessionId !== sessionId) return;
-    mobileVoiceCallStore.setQuestionBridge(deviceId, sessionId, true, {
-      receive: (text) => receiveVoiceAnswerRef.current(text),
-    });
-    return () => mobileVoiceCallStore.setQuestionBridge(deviceId, sessionId, true, null);
-  }, [deviceId, sessionId, requestId, voiceCallTarget?.deviceId, voiceCallTarget?.sessionId]);
 
   const clearCurrentAnswer = () => {
     setAnswers((prev) => {

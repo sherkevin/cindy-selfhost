@@ -23,7 +23,7 @@ import {
   type RemoteActionDescriptor,
   type RemoteResourceBlock,
 } from '@cindy/device-link';
-import { BOT_GROUP_CHAT_PRIMITIVE, BOT_GROUP_READ_ONLY_PRIMITIVE, BOT_GROUP_REMOTE_COLLECTION_ID, type BotGroupMemberView } from '@cindy/maker-shared/botGroupChat';
+import { BOT_GROUP_CHAT_PRIMITIVE, type BotGroupMemberView } from '@cindy/maker-shared/botGroupChat';
 
 import { normalizeRemoteActions, normalizeRemoteBlocks } from './remoteResourceContent';
 import type { RemoteInvoke } from './mobileMakerTransport';
@@ -43,7 +43,6 @@ export const MOBILE_REMOTE_RESOURCE_PRIMITIVES = [
 const RICH_REMOTE_RESOURCE_PRIMITIVES: readonly string[] = [
   'form',
   BOT_GROUP_CHAT_PRIMITIVE,
-  BOT_GROUP_READ_ONLY_PRIMITIVE,
   'plugin-capabilities',
   'plugin-card-actions',
   'plugin-card-forms',
@@ -104,10 +103,10 @@ export function remoteResourceDiscoveryKey(
   return JSON.stringify(devices.map((device) => [device.deviceId, device.name, device.canOpen, device.state === 'offline']));
 }
 
-function clientDescriptor(locale?: string, groupReadOnly = false): RemoteResourceClientDescriptor {
+function clientDescriptor(locale?: string): RemoteResourceClientDescriptor {
   return {
     protocolVersion: REMOTE_RESOURCE_PROTOCOL_VERSION,
-    primitives: [...MOBILE_REMOTE_RESOURCE_PRIMITIVES, ...(groupReadOnly ? [BOT_GROUP_READ_ONLY_PRIMITIVE] : [])],
+    primitives: [...MOBILE_REMOTE_RESOURCE_PRIMITIVES],
     ...(locale ? { locale } : {}),
   };
 }
@@ -303,7 +302,7 @@ export async function loadRemoteResourceManifest(
 ): Promise<RemoteResourceManifestResponse | null> {
   try {
     const raw = await invoke(target.deviceId, REMOTE_RESOURCE_MANIFEST_CHANNEL, [{
-      client: clientDescriptor(locale, true),
+      client: clientDescriptor(locale),
     }]);
     return normalizeManifest(raw);
   } catch (error) {
@@ -421,7 +420,7 @@ export async function invokeRemoteResourceAction(
   assertMobileRemoteCollectionSupported(request.collectionId);
   if (request.resourceRef) assertMobileRemoteCollectionSupported(request.resourceRef.collectionId);
   return invoke<RemoteActionInvokeResponse>(target.deviceId, REMOTE_RESOURCE_INVOKE_CHANNEL, [{
-    client: clientDescriptor(locale, request.collectionId === BOT_GROUP_REMOTE_COLLECTION_ID),
+    client: clientDescriptor(locale),
     ...request,
   }]);
 }
@@ -564,7 +563,7 @@ export async function listRemoteCollection(
 ): Promise<RemoteCollectionListResponse> {
   assertMobileRemoteCollectionSupported(collectionId);
   return invoke<RemoteCollectionListResponse>(target.deviceId, REMOTE_RESOURCE_LIST_CHANNEL, [{
-    client: clientDescriptor(locale, collectionId === BOT_GROUP_REMOTE_COLLECTION_ID),
+    client: clientDescriptor(locale),
     collectionId,
     limit: 200,
     ...(query ? { query } : {}),

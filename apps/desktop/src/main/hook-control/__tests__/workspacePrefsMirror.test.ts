@@ -8,9 +8,8 @@ import type { HookWorkspacePrefs } from '../../../shared/hookControlIpc.js';
 
 const tmp = vi.hoisted(() => ({ dir: '' }));
 
-vi.mock('../../appSessionState.js', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../../appSessionState.js')>(),
-  ownerScopedUserDataPath: (...parts: string[]) => path.join(tmp.dir, ...parts),
+vi.mock('../../im/ownerScopedStorage.js', () => ({
+  ownerScopedImUserDataPath: (...parts: string[]) => path.join(tmp.dir, ...parts),
 }));
 
 import {

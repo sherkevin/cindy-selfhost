@@ -25,10 +25,7 @@ export interface WorkspacePrefsMirrorDeps {
     patch: HookPrefsPatch,
     teamId: string | null,
   ): Promise<unknown>;
-  onLocalPrefsChanged(channel: HookPrefsChannel, snapshot: {
-    before: HookWorkspacePrefs[];
-    server: HookWorkspacePrefs[];
-  }): void;
+  onLocalPrefsChanged(channel: HookPrefsChannel): void;
   onError(channel: HookPrefsChannel, error: unknown): void;
 }
 
@@ -86,8 +83,7 @@ export function createWorkspacePrefsMirror(
         const currentPrefs = remote.prefs.filter((row) =>
           deps.isMirrorTargetCurrent(channel, row.teamId ?? null),
         );
-        const before = listWorkspacePrefs(channel);
-        const preservedPrefs = before.filter(
+        const preservedPrefs = listWorkspacePrefs(channel).filter(
           (row) => !deps.isMirrorTargetCurrent(channel, row.teamId ?? null),
         );
         for (const candidate of reconcileWorkspacePrefsForMirror(channel, [
@@ -130,7 +126,7 @@ export function createWorkspacePrefsMirror(
         ) {
           continue;
         }
-        deps.onLocalPrefsChanged(channel, { before, server: remote.prefs });
+        deps.onLocalPrefsChanged(channel);
         // 回调里可能又写了这个渠道的行并要求再镜像一轮(共用配置投影、项目改名搬移);
         // 这一轮此刻还占着 flight, 那次请求只能由这里接着跑。
         if (requestedGeneration !== triggerGeneration(channel)) continue;

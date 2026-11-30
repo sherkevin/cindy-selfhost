@@ -78,7 +78,7 @@ vi.mock('../host.js', () => ({
   },
 }));
 vi.mock('../../cindy-media/chatAttachments.js', () => ({ ingestChatImageBuffer: async () => ({ url: 'cindy-media://blobs/preview' }) }));
-vi.mock('../../mcp-integrations/plugin-app-registry.js', () => ({ readPluginHostUi: () => state.plugin, runPluginSurfaceTool: vi.fn() }));
+vi.mock('../../mcp-integrations/plugin-app-registry.js', () => ({ readPluginHostUi: () => state.plugin }));
 vi.mock('../runtime.js', () => ({ setMcpAppsHost: vi.fn(), readAppServer: vi.fn(), replacePluginAppServers: vi.fn() }));
 vi.mock('../../secrets/providerSecretStore.js', () => ({ getMcpAppRevisionKey: state.revisionKey }));
 vi.mock('../sandboxProtocol.js', () => ({
@@ -576,20 +576,15 @@ describe('MCP App persistence and IPC wiring', () => {
     await state.deps!.authorizeTool('task', record.tool, {}, new AbortController().signal);
     expect(request).not.toHaveBeenCalled();
   });
-  it('checks a real local sender and keeps ordinary cards owner-only for shared-task guests', async () => {
+  it('checks a real local sender, refuses shared-task guests, and returns only public errors', async () => {
     await expect(
       state.handle!({ sender: { id: 1 } }, 'task', { op: 'unknown', secret: 'must-not-return' }),
     ).rejects.toThrow('[PRECONDITION_FAILED] MCP_APP_INVALID_REQUEST');
     expect(state.trusted).toHaveBeenCalledOnce();
-    state.remote = { controllerDeviceId: 'guest', sharedTask: {
-      author: { sessionId: 'task' },
-      isCurrent: () => true,
-      authorize: (operation: string) => operation === 'history.read',
-    } };
+    state.remote = { controllerDeviceId: 'guest', sharedTask: {} };
     await expect(state.handle!({}, 'task', { op: 'open', clientId: 'card' })).rejects.toThrow(
-      '[PERMISSION_DENIED] SharedTask task access denied',
+      'MCP_APP_OWNER_ONLY',
     );
-    expect(state.open).not.toHaveBeenCalled();
   });
   it('routes remote cards through the dedicated Main control boundary and forbids remote relay pivots', async () => {
     const event = { sender: { id: 1 } };

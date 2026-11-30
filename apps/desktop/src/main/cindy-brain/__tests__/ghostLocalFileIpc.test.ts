@@ -8,13 +8,11 @@ import {
   type GhostTrustInfo,
 } from '../../../shared/ghost.js';
 import type { PluginMarketInstallationRecord } from '../../plugin-market/ledger.js';
-import type { InstallRejection } from '../GhostManager.js';
 import {
   deliveryNamespaceFields,
   hasDeliveryNamespace,
   findInstalledGhostByInstanceId,
   findInstalledGhostForLocalUpdate,
-  installedGhostPhysicalRelId,
   installedGhostStoragePart,
   isGhostInstanceId,
   resolveInstalledGhost,
@@ -34,7 +32,7 @@ const callbackChannels = {
 const createCallbacks = createGhostProductionCallbacks<Record<keyof typeof callbackChannels, Handler>>({
   functions: [
     'readLocalGhostUpdateSource', 'stopGhostNodeRuntimeForUpdate', 'updateLocalGhostPackageLocked', 'rejectUnauthorizedTokenBroker',
-    'assertGhostRelocationIdle', 'findGhostForInstanceId', 'throwInstallError',
+    'assertGhostRelocationIdle', 'findGhostForInstanceId',
   ],
   variables: ['updateLocalFile'],
   callbacks: Object.fromEntries(Object.entries(callbackChannels).map(([name, channel]) =>
@@ -170,7 +168,6 @@ function harness(
   };
   const manager = {
     list: () => [...installed.values()],
-    startupUninstallRejection: vi.fn<(_: string) => InstallRejection | undefined>(),
     inspect: vi.fn(async (_path?: string, _source?: 'stored-release') => inspected),
     readApprovedInstallReceipt: vi.fn((id: string, revision: string) =>
       receipts.get(id)?.revision === revision ? receipts.get(id) : null,
@@ -234,6 +231,9 @@ function harness(
     throwIpcError: (code: string, message: string) => {
       throw Object.assign(new Error(message), { code });
     },
+    throwInstallError: (rejection: unknown) => {
+      throw new Error(JSON.stringify(rejection));
+    },
     rejectReservedGhostId: vi.fn(),
     rejectBrokerWithoutDeclaredRedirectPort: vi.fn(),
     ghostTokenBrokerInstallError: () => ({ code: 'PERMISSION_DENIED', reason: 'Broker denied' }),
@@ -255,7 +255,6 @@ function harness(
       ),
     findInstalledGhostForLocalUpdate,
     findInstalledGhostByInstanceId,
-    installedGhostPhysicalRelId,
     installedGhostStoragePart,
     resolveInstalledGhost,
     availableGhosts: () => Array.from(installed.values()),
@@ -330,23 +329,6 @@ function harness(
 }
 
 describe('local file recovery and source gates through production IPC callbacks', () => {
-  // Unit, plugin uninstall recovery. The update IPC can encounter a retained
-  // package before the manager's install path. One startup-pending instance
-  // must surface the same error and leave the existing runtime undisturbed.
-  it('blocks a file update while the selected instance is awaiting startup cleanup', async () => {
-    const target = harness({ approval: 'invalid' });
-    target.manager.startupUninstallRejection.mockReturnValue({
-      code: 'uninstall-startup-cleanup-pending',
-      reason: 'Fixture awaiting startup cleanup',
-    });
-    await expect(
-      target.callbacks['ghosts:update']({}, '/local.cindy', target.updateOptions),
-    ).rejects.toMatchObject({ code: 'GHOST_REINSTALL_STARTUP_CLEANUP_PENDING' });
-    expect(target.manager.startupUninstallRejection).toHaveBeenCalledWith(installedGhostPhysicalRelId(target.ghost));
-    expect(target.runtime.stop).not.toHaveBeenCalled();
-    expect(target.manager.update).not.toHaveBeenCalled();
-  });
-
   it.each(['invalid', 'legacy-unapproved'] as const)(
     'repairs %s receipt without inheriting source state',
     async (approval) => {

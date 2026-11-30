@@ -1,5 +1,3 @@
-import { matchesPluginSessionSource, parsePluginSessionSource } from '@cindy/maker-shared/mcp-apps';
-import { PLUGIN_SESSION_SOURCE_SQL } from './sessionQueries.js';
 import { normalizeTaskTags } from '@cindy/maker-shared';
 import { matchExplicitConversationSearchText, parseConversationSearchQuery } from '@cindy/maker-shared/conversation-search';
 import { and, count, desc, eq, gte, inArray, isNull, ne, or, sql } from 'drizzle-orm';
@@ -61,7 +59,6 @@ type SessionRow = Pick<typeof sessions.$inferSelect,
   | 'userSendAt' | 'updatedAt' | 'createdAt'
 > & {
   companionJson: string | null;
-  pluginSessionJson: string | null;
   companionId: string | null;
   companionName: string | null;
   companionStatus: string | null;
@@ -130,13 +127,7 @@ export async function searchConversations(
     // Same newest-first identity resolution as the mobile alias snapshot.
     if (!aliasesByPath.has(path)) aliasesByPath.set(path, row.alias.trim().toLowerCase());
   }
-  // The receipt projection is already included in the candidate SELECT.
-  // Limit both title and message search to these sources before rank/limit.
-  const pluginSource = filters.pluginSource;
-  const sourceCandidates = Array.isArray(pluginSource) ? candidates.filter(row =>
-    matchesPluginSessionSource({ source: row.source, pluginSession: readSearchPluginSource(row) }, pluginSource),
-  ) : candidates;
-  const sessionRows = applyWorkingDirFilter(sourceCandidates, filters.workingDirs);
+  const sessionRows = applyWorkingDirFilter(candidates, filters.workingDirs);
   if (sessionRows.length === 0) {
     return {
       query,
@@ -159,18 +150,10 @@ export async function searchConversations(
       // 文案,拿原始哨兵匹配会两头错位 —— 搜可见文案一条都搜不到,搜 "New Maker" 反而
       // 命中一堆不显示这个词的行,高亮下标也会落在别的字上(PR #1031 review P1)。
       // renderer 渲染时调同一个 conversationSearchTitle,两端逐字一致。
-      const displayTitle = row.source === 'plugin-page'
-        ? row.title
-        : conversationSearchTitle(row.title, request.unnamedLabel);
+      const title = conversationSearchTitle(row.title, request.unnamedLabel);
       let match = parsedQuery.explicit
-        ? matchExplicitConversationSearchText(displayTitle, parsedQuery)
-        : fuzzyTitleMatch(displayTitle, query);
-      const sourceName = sessionSummaries.get(row.id)?.pluginSession?.name;
-      if (!match && sourceName) {
-        const sourceMatch = parsedQuery.explicit
-          ? matchExplicitConversationSearchText(sourceName, parsedQuery) : fuzzyTitleMatch(sourceName, query);
-        if (sourceMatch) match = { score: sourceMatch.score, indices: [] };
-      }
+        ? matchExplicitConversationSearchText(title, parsedQuery)
+        : fuzzyTitleMatch(conversationSearchTitle(row.title, request.unnamedLabel), query);
       const taskProjectDir = parseHistoryCompanion(row.companionJson)?.taskProjectDir;
       const projectDir = taskProjectDir ?? row.projectDir ?? row.workingDir;
       if (!parsedQuery.explicit && !match && (taskProjectDir || row.workspaceKind === 'project') && !row.remoteHostId && projectDir
@@ -351,7 +334,6 @@ async function searchContentUntilUniqueSessions({
 }
 
 interface NormalizedConversationSearchFilters {
-  pluginSource: ConversationSearchFilters['pluginSource'];
   status: ConversationSearchStatusFilter;
   agentKind: ConversationSearchAgentFilter;
   lastActivity: ConversationSearchLastActivityFilter;
@@ -366,7 +348,7 @@ function normalizeFilters(request: ConversationSearchRequest): NormalizedConvers
   const lastActivity = normalizeLastActivity(input.lastActivity);
   const sessionIds = normalizeSessionIds(input.sessionIds);
   const workingDirs = normalizeWorkingDirs(input.workingDirs);
-  return { status, agentKind, lastActivity, sessionIds, workingDirs, pluginSource: input.pluginSource };
+  return { status, agentKind, lastActivity, sessionIds, workingDirs };
 }
 
 function normalizeStatusFilter(
@@ -443,9 +425,6 @@ async function listSearchableSessions(
   if (sessionSources != null && sessionSources.length === 0) return [];
   const db = getDbClient().drizzle;
   const statusCond = statusCondition(filters.status);
-  const sourceCond = filters.pluginSource === 'ordinary'
-    ? or(isNull(sessions.source), ne(sessions.source, 'plugin-page'))
-    : filters.pluginSource === undefined ? undefined : eq(sessions.source, 'plugin-page');
   const agentCond = filters.agentKind === 'all' ? undefined : eq(sessions.agentKind, filters.agentKind);
   const sessionIdsCond = filters.sessionIds ? inArray(sessions.id, filters.sessionIds) : undefined;
   const activityCutoff = cutoffForLastActivity(filters.lastActivity);
@@ -465,7 +444,6 @@ async function listSearchableSessions(
       agentKind: sessions.agentKind,
       status: sessions.status,
       source: sessions.source,
-      pluginSessionJson: PLUGIN_SESSION_SOURCE_SQL,
       orcaRole: sessions.orcaRole,
       parentSessionId: sessions.parentSessionId,
       userSendAt: sessions.userSendAt,
@@ -485,7 +463,6 @@ async function listSearchableSessions(
       sessionSources == null ? undefined : inArray(sessions.source, sessionSources),
       or(isNull(botProfiles.id), ne(botProfiles.status, 'deleting')),
       statusCond,
-      sourceCond,
       agentCond,
       sessionIdsCond,
       activityCond,
@@ -534,19 +511,13 @@ async function fetchHitMessages(messageIds: string[]): Promise<Map<string, { cli
   return new Map(rows.map((row) => [row.id, row]));
 }
 
-function readSearchPluginSource(row: SessionRow) {
-  return row.pluginSessionJson ? parsePluginSessionSource(JSON.parse(row.pluginSessionJson)) : undefined;
-}
-
 function sessionSummaryFromRow(
   row: SessionRow,
   messageCount: number,
 ): ConversationSearchSessionSummary {
   const taskProjectDir = parseHistoryCompanion(row.companionJson)?.taskProjectDir;
-  const pluginSession = readSearchPluginSource(row);
   return {
     id: row.id,
-    ...(pluginSession ? { pluginSession } : {}),
     title: row.title,
     workingDir: row.workingDir,
     projectDir: row.projectDir,

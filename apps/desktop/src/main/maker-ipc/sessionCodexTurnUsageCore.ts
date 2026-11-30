@@ -244,7 +244,6 @@ export function recordSessionCodexTurnUsage(
             sessionId: session.id,
             clientId: messageId,
             turnUsageDetails: messageDetails,
-            ...(event.turnOrigin?.kind === 'scheduler' ? { turnOrigin: event.turnOrigin } : {}),
           });
         };
         try {

@@ -36,10 +36,8 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import { TASK_IMAGE_MAX_BYTES } from '../cindy-media/taskImageDeliveryCore.js';
-import { readImRuntimePorts, type ImRuntimePorts } from '../im/shared/runtimePorts.js';
-import { getSessionRowSnapshot, getSessionRowSnapshotStrict } from '../localDb/sessionDispatchSnapshot.js';
-import { listMessagesForAgentHandoff } from '../localDb/agentHandoffHistory.js';
+import { app } from 'electron';
+import { materializeTaskImageTextResult, TASK_IMAGE_MAX_BYTES } from '../cindy-media/taskImageDelivery';
 import { isUnsafeLocalTaskImagePath, localTaskImagePath, rewriteTaskImageReferences } from '../cindy-media/taskImageMarkdown';
 import { stripInternalWebCitations } from '@cindy/maker-shared/internal-citation';
 import { MAIN_OWNED_SEND_CONTEXT } from '@cindy/maker-core';
@@ -61,9 +59,25 @@ import {
   visibleModelUnion,
 } from '@cindy/model-providers';
 
+import { emitSessionCreated } from '../localDb/ipc/sessionCreatedBroadcast.js';
 import { getModelGroupStartBridge } from '../model-groups/startBridge.js';
+import { getMaker } from '../maker-host/index.js';
 import { setSessionEffort, setSessionFastMode } from '../maker-host/session-effort-store.js';
+import { desktopSessionStorage } from '../maker-host/session-storage.js';
 import { resolveLenientRoute } from '../maker-host/model-route-guard.js';
+import { resolveLenientSessionRoute } from '../maker-host/model-route-guard-live.js';
+import {
+  acquirePendingAgentSwitchForDirectSend,
+  acquirePendingAgentSwitchForImSend,
+  beginTurnChangeSetAtDispatch,
+  canSwitchTaskAccount,
+  prepareUnhealthySessionForSend,
+  prepareBotSessionForImSend,
+  wireSessionToIpc,
+  isSessionInTurn,
+  noteSilentStopUserSend,
+  onSilentStopSettled,
+} from '../maker-ipc/register.js';
 import { CONTINUE_AFTER_ERROR_PROMPT } from '../../shared/interruptedTurn.js';
 import { clearPendingTurnChangeSets } from '../turn-change-set/store.js';
 import {
@@ -77,20 +91,38 @@ import {
   prependHandoffToUserMessage,
   prependNoteToWireUserMessage,
 } from '../maker-ipc/agentHandoff.js';
+import { agentHandoffPending } from '../maker-ipc/agentHandoffPendingSingleton.js';
 import { summarizeOpenPlan, buildPlanReconcileNote } from '../maker-ipc/planReconcile.js';
 import { peekGoalInactiveNote } from '../goal-host/inactiveNote.js';
+import { listMessagesForAgentHandoff } from '../localDb/ipc/messages.js';
+import { enqueueDurableWrite } from '../messagePersistBroadcaster.desktop.js';
 import { toDesktopSessionDispatchOutcome } from '../maker-host/send-outcome.js';
+import { createMessage } from '../localDb/ipc/messages.js';
+import {
+  getSessionRowSnapshot,
+  getSessionRowSnapshotStrict,
+  setSessionProviderIdInDb,
+  setSessionSourceInDb,
+  setWorktreePathInDb,
+  touchUserSendInDb,
+} from '../localDb/ipc/sessions.js';
 import {
   hydrateSessionProvider,
   setSessionProvider,
 } from '../maker-host/session-provider-store.js';
 
+import { resolveSafe as resolveXdtImage } from '../imageCacheStore.desktop.js';
+import { resolveSafe as resolveCindyMediaUrl } from '../cindy-media/blobStore.desktop.js';
+import { ingestMedia, supportedMime as isCindyMediaMime } from '../cindy-media/ingest.js';
+import { worktreeStore, WorktreeManager } from '../worktree/index.js';
+import { readImDefaultSettings } from '../im/defaultSettingsStore.js';
 import { isImDefaultPermissionMode } from '../../shared/imDefaultSettings.js';
 import {
   PLUGIN_ENGINE_DEFAULT_MODEL,
   isPluginEnginePermissionModeId,
   pluginEngineKeyFromProviderId,
 } from '../../shared/pluginEngines.js';
+import { readImRemoteAutomaticDefaults, readImRemotePermissionModes, readImRemoteProviderRoute } from '../im/remoteProviderRoute.js';
 import { resolveImAutomaticDefaults } from '../im/defaultSessionSettings.js';
 import { getWorkspaceProviderRoute } from './workspaceProviderSourceStore.js';
 import {
@@ -101,6 +133,8 @@ import {
   resolveWorkspacePrefOverrides,
   type HookPrefsChannel,
 } from './workspacePrefsStore.js';
+import { getDesktopProviderService } from '../maker-host/createDesktopProviderService.js';
+import { beginHeadlessGhostSetupTurn } from '../mcp-integrations/ghostSetupInteractionSurface.js';
 import { observeHookTurn, type HookTurnObserver } from './turnObserver.js';
 import { bindRuntimeRecoveryNotice } from '../im/shared/runtimeRecoveryNotice.js';
 
@@ -148,71 +182,9 @@ import {
 } from './interactions.js';
 import { collectOutboundAttachments, buildHookPromptNote, hasOutboundRefs, resolveRelativeImageRefs } from './outbound.js';
 import { compressInlineImage } from '../mcp-integrations/inlineImageCompressor.js';
-import { imText } from '../im/shared/imText.js';
-import { modernLocaleOf, type SupportedLocale } from '../../shared/locale.js';
-
-export interface HookSessionRunnerPorts {
-  attachmentRoot(): string;
-  prepareBotSessionForImSend?(sessionId: string): Promise<string | null>;
-  prepareNewSession?(options: Parameters<ImRuntimePorts['createSession']>[0]): Promise<void>;
-  createDraft: typeof import('../maker-host/session-storage.js').desktopSessionStorage.create;
-  createMessage: typeof import('../localDb/ipc/messages.js').createMessage;
-  emitSessionCreated(sessionId: string): void;
-  touchUserSendInDb: typeof import('../localDb/ipc/sessions.js').touchUserSendInDb;
-  setSessionProviderIdInDb: typeof import('../localDb/ipc/sessions.js').setSessionProviderIdInDb;
-  setSessionSourceInDb: typeof import('../localDb/ipc/sessions.js').setSessionSourceInDb;
-  setWorktreePathInDb: typeof import('../localDb/ipc/sessions.js').setWorktreePathInDb;
-  getWorktree: typeof import('../worktree/worktreeStoreCore.js').get;
-  removeWorktree: typeof import('../worktree/WorktreeManager.js').removeWorktreeForSession;
-  beginHeadlessGhostSetupTurn: typeof import('../mcp-integrations/ghostSetupInteractionSurface.js').beginHeadlessGhostSetupTurn;
-  readImRemoteAutomaticDefaults: typeof import('../im/remoteProviderRoute.js').readImRemoteAutomaticDefaults;
-  readImRemotePermissionModes: typeof import('../im/remoteProviderRoute.js').readImRemotePermissionModes;
-  readImRemoteProviderRoute: typeof import('../im/remoteProviderRoute.js').readImRemoteProviderRoute;
-  resolveCindyMediaUrl: ReturnType<typeof import('../cindy-media/blobStore.js').createBlobStore>['resolveSafe'];
-  ingestMedia: ReturnType<typeof import('../cindy-media/ingestCore.js').createMediaIngest>['ingestMedia'];
-  isCindyMediaMime(mimeType: string): boolean;
-  materializeTaskImageTextResult: ReturnType<typeof import('../cindy-media/taskImageDeliveryCore.js').createTaskImageDelivery>['materializeTaskImageTextResult'];
-  locale(): SupportedLocale;
-  assertCurrent?(): void;
-  translate: ImRuntimePorts['translate'];
-}
-
-type HookRoutePorts = Pick<HookSessionRunnerPorts, 'readImRemoteAutomaticDefaults' | 'readImRemotePermissionModes' | 'readImRemoteProviderRoute'>;
-
-type HookSession = NonNullable<ReturnType<ReturnType<ImRuntimePorts['maker']>['getSession']>>;
-
-/** A Host turn reservation is provisional until maker-core accepts dispatch. */
-async function sendHookTurn(
-  session: HookSession,
-  message: UserMessage,
-  connectionId: string,
-  options: NonNullable<Parameters<HookSession['send']>[1]>,
-) {
-  const prepare = readImRuntimePorts().prepareDirectTurn;
-  const provisional: { abandon?: () => Promise<void> } = {};
-  const sendOptions: typeof options = prepare ? {
-    ...options,
-    async beforeProviderStart(...args) {
-      await options.beforeProviderStart?.(...args);
-      const abandon = await prepare(session.id);
-      if (abandon) provisional.abandon = abandon;
-    },
-  } : options;
-  let dispatched = false;
-  try {
-    const result = await session.send(message, sendOptions);
-    const outcome = toDesktopSessionDispatchOutcome(result, {
-      source: 'hook-dispatcher',
-      context: `hook:${connectionId}`,
-    });
-    dispatched = outcome.dispatched;
-    return outcome;
-  } finally {
-    // A throw means maker-core did not accept dispatch. The reservation
-    // cleanup compares the exact session and generation before clearing it.
-    if (!dispatched) await provisional.abandon?.();
-  }
-}
+import { getResolvedMainLocale, t } from '../i18n.desktop.js';
+import { imText } from '../im/shared/imText.desktop.js';
+import { modernLocaleOf } from '../../shared/locale.js';
 
 type MainOwnedImChannel = Extract<TurnPermissionOrigin, { kind: 'im' }>['channel'];
 
@@ -316,7 +288,7 @@ function hookDefaultInputs(
   // 官方机器人与个人 Bot 是两个独立入口。个人 Bot 各用自己渠道的那份(如 channel='telegram');
   // 官方机器人(含 Slack)统一读 global —— 没单独配置过的项目在哪个官方机器人里都按同一份
   // 默认跑, 也避免任一个人 Bot 的设置卡静默改写官方入口的新任务路由。
-  const imDefaults = readImRuntimePorts().readDefaults();
+  const imDefaults = readImDefaultSettings();
   return { channel: prefsChannel, mergedOverrides, workdirProviderId, workdirRoute, imDefaults };
 }
 
@@ -349,13 +321,12 @@ export function sharedImProjectDefaultsFingerprint(alias: string): string {
 
 /** `providerSnapshot`: 一次解析多个项目时共用同一份供应商目录(缺省现取)。 */
 export function resolveSharedImProjectConfig(
-  ports: HookRoutePorts,
   alias: string,
   log: { warn(msg: string): void },
   providerSnapshot?: ProviderView[],
   options?: { dryRun?: boolean },
 ) {
-  return resolveNewSessionConfig(ports, { agentKind: null, model: null, effort: null, permissionMode: null },
+  return resolveNewSessionConfig({ agentKind: null, model: null, effort: null, permissionMode: null },
     log, 'slack', { alias, teamId: null }, providerSnapshot, true, options);
 }
 
@@ -367,7 +338,6 @@ export function resolveSharedImProjectConfig(
  * 数据源, 取代旧版的硬编码兜底模型。
  */
 async function resolveNewSessionConfig(
-  ports: HookRoutePorts,
   overrides: HookDispatchOverrides,
   log: { warn(msg: string): void },
   sourceIm?: string | null,
@@ -380,7 +350,7 @@ async function resolveNewSessionConfig(
   const fingerprint = hookDefaultsFingerprint(inputs);
   let providers: ProviderView[] | null = null;
   try {
-    providers = providerSnapshot ?? await readImRuntimePorts().listProviders(true);
+    providers = providerSnapshot ?? await getDesktopProviderService().listProviders({ allowSideEffects: true });
   } catch (err) {
     log.warn(
       `hook provider catalog unavailable; falling back to maker capabilities: ${err instanceof Error ? err.message : String(err)}`,
@@ -440,7 +410,7 @@ async function resolveNewSessionConfig(
       let permissionMode: PermissionMode = 'bypassPermissions';
       if (route.agentDeviceId) {
         const permissionModes = requestedPermissionMode !== null
-          ? await ports.readImRemotePermissionModes(route.agentDeviceId, agentKind)
+          ? await readImRemotePermissionModes(route.agentDeviceId, agentKind)
           : [];
         // 与具体远端路由一致：不把远端首项当作最严档，显式权限不被支持时直接拒绝，避免静默放宽或降级。
         if (requestedPermissionMode !== null && (
@@ -453,7 +423,7 @@ async function resolveNewSessionConfig(
           permissionMode = requestedPermissionMode as PermissionMode;
         }
       } else if (requestedPermissionMode !== null) {
-        const supported = readImRuntimePorts().maker().getCapabilities(agentKind).permissionModes.map((pm) => pm.id);
+        const supported = getMaker().getCapabilities(agentKind).permissionModes.map((pm) => pm.id);
         if (isImDefaultPermissionMode(requestedPermissionMode) && supported.includes(requestedPermissionMode)) {
           permissionMode = requestedPermissionMode as PermissionMode;
         } else if (supported.length > 0) {
@@ -530,7 +500,7 @@ async function resolveNewSessionConfig(
     const automaticAgent = selectedBuiltinAgent ?? undefined;
     const remoteDeviceId = workdirRoute?.agentDeviceId ?? imDefaults.agents[selectedDefaultAgent].agentDeviceId;
     const resolved = remoteDeviceId
-      ? await ports.readImRemoteAutomaticDefaults(imDefaults, {
+      ? await readImRemoteAutomaticDefaults(imDefaults, {
           agentDeviceId: remoteDeviceId, agentKind: automaticAgent,
           providerId: workdirRoute?.providerId ?? imDefaults.agents[selectedDefaultAgent].providerId,
         })
@@ -554,9 +524,9 @@ async function resolveNewSessionConfig(
   if (agentDeviceId) {
     const providerId = workdirRoute?.providerId ?? defaultRoute.providerId;
     const requestedModel = mergedOverrides.model ?? defaultRoute.model;
-    const { model } = await ports.readImRemoteProviderRoute({ agentDeviceId, agentKind: requestedAgent, providerId, model: requestedModel });
+    const { model } = await readImRemoteProviderRoute({ agentDeviceId, agentKind: requestedAgent, providerId, model: requestedModel });
     const permissionModes = mergedOverrides.permissionMode !== null
-      ? await ports.readImRemotePermissionModes(agentDeviceId, requestedAgent) : [];
+      ? await readImRemotePermissionModes(agentDeviceId, requestedAgent) : [];
     // 远端能力只用于确认支持，不是权限强弱的权威。不能把对方的首项当作“最严档”，
     // 也不能让未知档位进入本机执行器；显式选择必须原样保留，否则拒绝启动。
     const requestedPermissionMode = mergedOverrides.permissionMode;
@@ -586,9 +556,9 @@ async function resolveNewSessionConfig(
       getModels: (agentKind) =>
         providers
           ? visibleModelUnion(providers, agentKind, () => true)
-          : readImRuntimePorts().maker().getCapabilities(agentKind).availableModels,
+          : getMaker().getCapabilities(agentKind).availableModels,
       getPermissionModes: (agentKind) =>
-        readImRuntimePorts().maker()
+        getMaker()
           .getCapabilities(agentKind)
           .permissionModes.map((pm) => pm.id),
       log,
@@ -638,7 +608,7 @@ async function resolveNewSessionConfig(
   // 命中即逐级丢弃;模型判死抛错交给 hook 既有失败路径。
   const lenient = providers
     ? resolveLenientRoute(providers, resolved.agentKind, resolved.model, providerId ?? null)
-    : await readImRuntimePorts().resolveLenientSessionRoute(resolved.agentKind, resolved.model, providerId ?? null);
+    : await resolveLenientSessionRoute(resolved.agentKind, resolved.model, providerId ?? null);
   if (preferredProviderId && lenient.providerId !== preferredProviderId) {
     throw new Error(
       `${HOOK_ROUTE_UNAVAILABLE_PREFIX} selected provider "${preferredProviderId}" is unavailable${routeReselectHint()}`,
@@ -660,6 +630,10 @@ async function resolveNewSessionConfig(
  * 广播「新会话已建」给所有窗口 + device-link tap —— renderer sessionsStore
  * 收到即重拉列表, 新 hook 会话实时出现在侧边栏(不广播的话要等手动刷新)。
  */
+function broadcastSessionCreated(sessionId: string): void {
+  emitSessionCreated(sessionId);
+}
+
 // ── turn 时长策略: hook 侧**不设任何**上限(2026-08-01 定) ────────────────────
 //
 // 与桌面端自己跑 turn 的规则一致: 普通会话没有任何"一轮跑太久就砍"的机制 ——
@@ -764,7 +738,7 @@ export function extractToolResultMediaUrls(toolResultText: string, provider?: st
 
 /** 按协议解出图片 absPath(与 IM turnRunner 同语义)。 */
 function resolveRenderableImageUrl(url: string): { absPath: string } {
-  return { absPath: readImRuntimePorts().resolveImageUrl(url) };
+  return url.startsWith('cindy-media://') ? resolveCindyMediaUrl(url) : resolveXdtImage(url);
 }
 
 /**
@@ -852,12 +826,12 @@ function shrinkOutboundImage(bytes: Buffer, mimeType: string, maxBytes: number) 
 }
 
 /** 附件未发出提示跟随界面语言, 并点名没发出的附件。 */
-function formatHookIncompleteNotice(ports: HookSessionRunnerPorts, skippedNames: string[]): string {
-  const locale = ports.locale();
+function formatHookIncompleteNotice(skippedNames: string[]): string {
+  const locale = getResolvedMainLocale();
   const modern = modernLocaleOf(locale);
   const separator = modern === 'zh-CN' || modern === 'zh-TW' || modern === 'ja' ? '、' : ', ';
-  const names = skippedNames.map((name) => name || ports.translate('imBot.unnamedAttachment'));
-  return ports.translate('imBot.outboundAttachmentsIncomplete')
+  const names = skippedNames.map((name) => name || t('imBot.unnamedAttachment', locale));
+  return t('imBot.outboundAttachmentsIncomplete', locale)
     .replace('{{count}}', String(skippedNames.length))
     .replace('{{names}}', names.join(separator));
 }
@@ -872,7 +846,6 @@ function formatHookIncompleteNotice(ports: HookSessionRunnerPorts, skippedNames:
  * 贴在被折叠工作过程里的图和文件会随着正文投影一起被丢掉(PR #1272 review)。
  */
 async function collectOutboundForFinalText(
-  ports: HookSessionRunnerPorts,
   sessionId: string,
   texts: HookTurnTexts,
   extraImageAbsPaths: string[],
@@ -897,7 +870,7 @@ async function collectOutboundForFinalText(
     : new Map<string, string>();
   const scanText = rewriteTaskImageReferences(sourceScanText, relativeImages);
   const materialized = canReadLocal
-    ? await ports.materializeTaskImageTextResult(sessionId, scanText, log)
+    ? await materializeTaskImageTextResult(sessionId, scanText, log)
     : { text: scanText, replacements: new Map<string, string>() };
   const wholeTurn = materialized.text;
   // 没导入成功的本机图片里, 哪些是因为超过导入上限: 提示里要写明上限, 而不是只说「未能发送」。
@@ -927,12 +900,12 @@ async function collectOutboundForFinalText(
       provider,
       ...(canReadLocal && relayXVideo ? { relayVideo: relayXVideo } : {}),
       ...(wholeTurn !== publicText ? { refScanText: wholeTurn } : {}),
-      formatIncompleteNotice: names => formatHookIncompleteNotice(ports, names),
+      formatIncompleteNotice: formatHookIncompleteNotice,
       // 超过单图上限的图片在本机压一份再发; 远程任务读不到本机文件, 不涉及。
       ...(canReadLocal ? { shrinkImage: shrinkOutboundImage } : {}),
       localImageOverLimitMiB: (absPath) => oversizedLocalImages.has(absPath)
         ? Math.floor(TASK_IMAGE_MAX_BYTES / (1024 * 1024)) : undefined,
-      formatOverLimitName: (name, limitMiB) => ports.translate('imBot.outboundAttachmentOverLimit')
+      formatOverLimitName: (name, limitMiB) => t('imBot.outboundAttachmentOverLimit', getResolvedMainLocale())
         .replace('{{name}}', name)
         .replace('{{limit}}', String(limitMiB)),
       log,
@@ -961,17 +934,17 @@ function refineHookTaskTitle(req: HookRunRequest, subject: string): void {
   });
 }
 
-export function createMakerHookSessionRunner(
-  ports: HookSessionRunnerPorts & { log: { info(msg: string): void; warn(msg: string): void } },
-): HookSessionRunner {
-  const { log } = ports;
+export function createMakerHookSessionRunner(deps: {
+  log: { info(msg: string): void; warn(msg: string): void };
+}): HookSessionRunner {
+  const { log } = deps;
 
   const runner = {
-    isBusy: (sessionId) => readImRuntimePorts().sessionControl.isSessionInTurn(sessionId),
+    isBusy: (sessionId) => isSessionInTurn(sessionId),
 
     async inspect(sessionId, checkArchivedDir) {
       const [meta, row] = await Promise.all([
-        readImRuntimePorts().maker().getSessionMeta(sessionId),
+        getMaker().getSessionMeta(sessionId),
         getSessionRowSnapshotStrict(sessionId),
       ]);
       if (!meta && !row) return null;
@@ -993,20 +966,10 @@ export function createMakerHookSessionRunner(
 
     async run(req: HookRunRequest, releaseSendLock = (): void => {}) {
       const startedAt = Date.now();
-      const runtime = readImRuntimePorts();
-      const maker = runtime.maker();
+      const maker = getMaker();
       // 新任务的账号代次从读取偏好 / 默认配置之前算起(与个人 IM 同一判据): 中途换账号时
       // 不拿旧账号读到的配置去新账号的库里建任务。
-      const captured = req.isNew || req.companionBotId || ports.assertCurrent ? captureChannelAccount() : undefined;
-      const assertAccount = captured ? () => { ports.assertCurrent?.(); captured(); } : undefined;
-      assertAccount?.();
-      const startSession: ImRuntimePorts['createSession'] = async options => {
-        if (req.isNew && ports.prepareNewSession) {
-          await ports.prepareNewSession(options);
-          assertAccount?.();
-        }
-        return runtime.createSession(options);
-      };
+      const assertAccount = req.isNew || req.companionBotId ? captureChannelAccount() : undefined;
       /** 新任务建行后的补写(来源、发送时间、worktree)同样只写入口账号的库。 */
       const accountStillCurrent = (): boolean => {
         try {
@@ -1020,7 +983,6 @@ export function createMakerHookSessionRunner(
       // 新建: 按「偏好 > 草稿默认」合成; 复用/接管: session meta 权威, 下方覆盖
       const resolved = req.isNew
         ? await resolveNewSessionConfig(
-            ports,
             {
               agentKind: req.agentKind,
               model: req.model,
@@ -1148,7 +1110,6 @@ export function createMakerHookSessionRunner(
           ? PLUGIN_ENGINE_DEFAULT_MODEL
           : (
               await resolveNewSessionConfig(
-                ports,
                 { agentKind: effectiveAgentKind, model: null, effort: null, permissionMode: null },
                 log,
                 req.source?.im,
@@ -1161,8 +1122,8 @@ export function createMakerHookSessionRunner(
       //     不带上它 agent 首轮凭证形态会按默认 fallback 判断)。
       const providerId = req.isNew ? (resolved?.providerId ?? null) : rowProviderId;
 
-      let session: Awaited<ReturnType<ReturnType<ImRuntimePorts['maker']>['createSession']>>;
-      const createOpts: Parameters<ReturnType<ImRuntimePorts['maker']>['createSession']>[0] = {
+      let session: Awaited<ReturnType<ReturnType<typeof getMaker>['createSession']>>;
+      const createOpts: Parameters<ReturnType<typeof getMaker>['createSession']>[0] = {
         id: req.sessionId,
         agentKind: effectiveAgentKind,
         workingDir,
@@ -1236,7 +1197,7 @@ export function createMakerHookSessionRunner(
             req.sessionId,
             newSessionRoute,
             async (admitted) => {
-              await ports.createDraft({
+              await desktopSessionStorage.create({
                 id: req.sessionId,
                 agentKind: effectiveAgentKind,
                 workDir: workingDir,
@@ -1256,28 +1217,28 @@ export function createMakerHookSessionRunner(
           if (admittedProviderId) {
             assertAccount?.();
             if (effectiveAgentKind !== 'acp') setSessionProvider(req.sessionId, admittedProviderId);
-            await ports.setSessionProviderIdInDb(req.sessionId, admittedProviderId);
+            await setSessionProviderIdInDb(req.sessionId, admittedProviderId);
           }
           const createOnlySessionSource = hookSessionSource(req.source?.im);
           if (createOnlySessionSource !== null) {
             assertAccount?.();
-            await ports.setSessionSourceInDb(req.sessionId, createOnlySessionSource);
+            await setSessionSourceInDb(req.sessionId, createOnlySessionSource);
           }
           assertAccount?.();
           await recordNewTaskDefaultRoute(req.sessionId);
           assertAccount?.();
-          await ports.touchUserSendInDb(req.sessionId).catch((err) => {
+          await touchUserSendInDb(req.sessionId).catch((err) => {
             log.warn(
               `hook create-only touchUserSend failed: ${err instanceof Error ? err.message : String(err)}`,
             );
           });
-          const wtMeta = ports.getWorktree(req.sessionId);
+          const wtMeta = worktreeStore.get(req.sessionId);
           if (wtMeta) {
             assertAccount?.();
-            await ports.setWorktreePathInDb(req.sessionId, wtMeta.path);
+            await setWorktreePathInDb(req.sessionId, wtMeta.path);
           }
           assertAccount?.();
-          ports.emitSessionCreated(req.sessionId);
+          broadcastSessionCreated(req.sessionId);
           refineHookTaskTitle(req, '');
           return {
             status: 'ok',
@@ -1286,14 +1247,14 @@ export function createMakerHookSessionRunner(
             durationMs: Date.now() - startedAt,
           };
         } catch (err) {
-          if (ports.getWorktree(req.sessionId)) {
-            void ports.removeWorktree(req.sessionId).catch(() => undefined);
+          if (worktreeStore.get(req.sessionId)) {
+            void WorktreeManager.removeWorktreeForSession(req.sessionId).catch(() => undefined);
           }
           return fail(err instanceof Error ? err.message : String(err));
         }
       }
       try {
-        if (await readImRuntimePorts().sessionControl.prepareUnhealthySessionForSend(req.sessionId)) {
+        if (await prepareUnhealthySessionForSend(req.sessionId)) {
           // Recovery retained the context but retired the original native id.
           createOpts.resumeSessionId = undefined;
           const recovered = await getSessionRowSnapshotStrict(req.sessionId);
@@ -1317,19 +1278,19 @@ export function createMakerHookSessionRunner(
               createOpts.model = admitted.model;
               if (admitted.providerId !== null) createOpts.providerId = admitted.providerId;
               if (admitted.effort !== undefined) createOpts.effort = admitted.effort || undefined;
-              return startSession({
+              return maker.createSession({
                 ...createOpts,
                 model: admitted.model,
                 ...(admitted.providerId !== null ? { providerId: admitted.providerId } : {}),
                 ...(admitted.effort ? { effort: admitted.effort } : {}),
               });
             }, assertAccount)
-          : await startSession(createOpts);
+          : await maker.createSession(createOpts);
       } catch (err) {
         // session 未建成: 若有预建 worktree 则回收(同 maker-ipc/register.ts
         // 的 shouldRecycleHandoffWorktreeOnFailure 判据), 防孤儿泄漏
-        if (req.isNew && ports.getWorktree(req.sessionId)) {
-          void ports.removeWorktree(req.sessionId).catch(() => undefined);
+        if (req.isNew && worktreeStore.get(req.sessionId)) {
+          void WorktreeManager.removeWorktreeForSession(req.sessionId).catch(() => undefined);
         }
         return fail(err instanceof Error ? err.message : String(err));
       }
@@ -1355,18 +1316,18 @@ export function createMakerHookSessionRunner(
           session = req.isNew
             ? await openChannelSession(req.sessionId, newSessionRoute, (admitted) => {
                 sessionProviderId = admitted.providerId;
-                return startSession({
+                return maker.createSession({
                   ...createOpts,
                   model: admitted.model,
                   ...(admitted.providerId !== null ? { providerId: admitted.providerId } : {}),
                   ...(admitted.effort !== undefined ? { effort: admitted.effort || undefined } : {}),
                 });
               }, assertAccount)
-            : await startSession(createOpts);
+            : await maker.createSession(createOpts);
         } catch (err) {
           // session 未建成: 预建 worktree 同步回收(同上方新建失败路径), 防孤儿泄漏
-          if (req.isNew && ports.getWorktree(req.sessionId)) {
-            void ports.removeWorktree(req.sessionId).catch(() => undefined);
+          if (req.isNew && worktreeStore.get(req.sessionId)) {
+            void WorktreeManager.removeWorktreeForSession(req.sessionId).catch(() => undefined);
           }
           return fail(err instanceof Error ? err.message : String(err));
         }
@@ -1436,7 +1397,7 @@ export function createMakerHookSessionRunner(
       }
 
       // renderer 可见性: 不 wire 则消息不落库、UI 空白(scheduler Phase 6 老坑)
-      readImRuntimePorts().sessionControl.wireSessionToIpcExternal(session);
+      wireSessionToIpc(session);
 
       // hook 是无人值守 turn,交互必须走来源渠道卡片 + 有界超时。Session
       // listener 由中央 InteractionRouter 持有;这里只准备本 turn 的 handler,
@@ -1457,7 +1418,7 @@ export function createMakerHookSessionRunner(
         // A failed/cancelled send may still report a late accept. Never
         // acquire a marker after the hook run has already finalized.
         if (headlessTurn.closed || headlessTurn.release) return;
-        headlessTurn.release = ports.beginHeadlessGhostSetupTurn(session.id);
+        headlessTurn.release = beginHeadlessGhostSetupTurn(session.id);
       };
       // 前向引用: 交互回调只在 turn 跑起来之后才可能被调用, 那时 observer 已就位。
       // 用它给过程区挂「等待授权」, 不新增任何渠道消息。
@@ -1560,7 +1521,7 @@ export function createMakerHookSessionRunner(
         // 广播前先落 userSendAt, 否则 renderer 重拉到 userSendAt=null && 0 消息的行
         // 会被 projectGrouping 草稿规则误判进「未分类」, 且之后没有事件再触发重归组。
         // 失败不阻断(onAccepted 还会 bump 一次兜底)。
-        await ports.touchUserSendInDb(session.id).catch((err) => {
+        await touchUserSendInDb(session.id).catch((err) => {
           log.warn(
             `hook touchUserSend failed: ${err instanceof Error ? err.message : String(err)}`,
           );
@@ -1570,22 +1531,22 @@ export function createMakerHookSessionRunner(
         // (issue #854)。失败仅 warn(helper 内部吞错), 运行时路由不受影响。
         // 每个 await 之后都可能换了账号: 每次补写与广播前就地复核, 账号变了就停下。
         if (sessionProviderId && accountStillCurrent()) {
-          await ports.setSessionProviderIdInDb(session.id, sessionProviderId);
+          await setSessionProviderIdInDb(session.id, sessionProviderId);
         }
         const newSessionSource = hookSessionSource(req.source?.im);
         if (newSessionSource !== null && accountStillCurrent()) {
-          await ports.setSessionSourceInDb(session.id, newSessionSource);
+          await setSessionSourceInDb(session.id, newSessionSource);
         }
         if (accountStillCurrent()) await recordNewTaskDefaultRoute(session.id);
-        if (accountStillCurrent()) ports.emitSessionCreated(session.id);
+        if (accountStillCurrent()) broadcastSessionCreated(session.id);
       }
       // worktree 场景补写 sessions.worktree_path(同 send_to_session 做法):
       // prepareHandoffWorktree 时 session 行不存在, worktreeStore.set 的 DB
       // 同步落空; session 行建好后补一次, 失败非致命(store 是 source of truth)。
       if (req.isNew && accountStillCurrent()) {
-        const wtMeta = ports.getWorktree(session.id);
+        const wtMeta = worktreeStore.get(session.id);
         if (wtMeta) {
-          void ports.setWorktreePathInDb(session.id, wtMeta.path);
+          void setWorktreePathInDb(session.id, wtMeta.path);
         }
       }
 
@@ -1625,7 +1586,7 @@ export function createMakerHookSessionRunner(
           onToolResult: (fullText) => {
             if (allowedFileRoots.length > 0) collectOutboundMedia(fullText, extraImageAbsPaths, log, req.source?.im);
           },
-          onSilentStopSettled: (...args) => readImRuntimePorts().sessionControl.onSilentStopSettled(...args),
+          onSilentStopSettled,
           log,
         });
       let observer = attachAttemptObserver(session);
@@ -1664,7 +1625,7 @@ export function createMakerHookSessionRunner(
       const imageRefs: Array<{ url: string; mimeType: string; originalName: string }> = [];
       for (const img of decoded.images) {
         try {
-          const { url } = await ports.ingestMedia({
+          const { url } = await ingestMedia({
             buffer: img.bytes,
             mimeType: img.mimeType,
             refs: [
@@ -1676,7 +1637,7 @@ export function createMakerHookSessionRunner(
               },
             ],
           });
-          const { absPath } = ports.resolveCindyMediaUrl(url);
+          const { absPath } = resolveCindyMediaUrl(url);
           imageBlocks.push({ type: 'image', path: absPath, mimeType: img.mimeType });
           readOnlyAttachmentPaths.push(absPath);
           imageRefs.push({
@@ -1696,7 +1657,7 @@ export function createMakerHookSessionRunner(
       const plainFiles: typeof decoded.files = [];
       for (const file of decoded.files) {
         const mimeType = file.mimeType.trim().toLowerCase().split(';', 1)[0] ?? '';
-        if (!ports.isCindyMediaMime(mimeType)) {
+        if (!isCindyMediaMime(mimeType)) {
           if (/^(?:image|audio|video|model)\//.test(mimeType)) {
             // Recognizable media may only be persisted through cindy-media.
             // Unsupported formats must fail explicitly, never fall through to
@@ -1709,7 +1670,7 @@ export function createMakerHookSessionRunner(
           continue;
         }
         try {
-          const { url } = await ports.ingestMedia({
+          const { url } = await ingestMedia({
             buffer: file.bytes,
             mimeType,
             refs: [
@@ -1721,7 +1682,7 @@ export function createMakerHookSessionRunner(
               },
             ],
           });
-          const { absPath } = ports.resolveCindyMediaUrl(url);
+          const { absPath } = resolveCindyMediaUrl(url);
           fileBlocks.push({ type: 'file', path: absPath, mimeType });
           readOnlyAttachmentPaths.push(absPath);
           const safeName = sanitizeAttachmentName(file.name);
@@ -1735,7 +1696,7 @@ export function createMakerHookSessionRunner(
         }
       }
       if (plainFiles.length > 0) {
-        const attachRoot = ports.attachmentRoot();
+        const attachRoot = path.join(app.getPath('userData'), 'hook-attachments');
         const attachDir = path.join(attachRoot, session.id);
         if (!attachDir.startsWith(attachRoot + path.sep)) {
           inboundAttachmentFailures += plainFiles.length;
@@ -1784,8 +1745,7 @@ export function createMakerHookSessionRunner(
       let replacementHandoff: string | null = null;
       if (req.isNew && req.replacementOfSessionId && req.source?.im === 'slack') {
         try {
-          const previousMessages = await readImRuntimePorts().enqueueDurableWrite(
-            session.id,
+          const previousMessages = await enqueueDurableWrite(
             `hook-replacement-handoff:${req.replacementOfSessionId}`,
             () => listMessagesForAgentHandoff(req.replacementOfSessionId!, 400),
           );
@@ -1895,12 +1855,12 @@ export function createMakerHookSessionRunner(
         : undefined;
       const bindAttemptProviderHooks = (): void => {
         if (req.onRuntimeRecovery) bindRuntimeRecoveryNotice(session, async (text) => {
-          if (readImRuntimePorts().maker().getSession(session.id) !== session) return false;
+          if (getMaker().getSession(session.id) !== session) return false;
           return req.onRuntimeRecovery!(text);
         }, log);
         // 代输入: the same independent channel send carries the fixed pointer.
         if (req.onRuntimeRecovery) bindInputHandoffChannelNotice(session, async (text) => {
-          if (readImRuntimePorts().maker().getSession(session.id) !== session) return false;
+          if (getMaker().getSession(session.id) !== session) return false;
           return req.onRuntimeRecovery!(text);
         });
         if (req.groupHistoryAccess) {
@@ -1971,7 +1931,7 @@ export function createMakerHookSessionRunner(
 
       try {
         try {
-          const pendingHandoff = await readImRuntimePorts().pendingHandoff.peek(session.id);
+          const pendingHandoff = await agentHandoffPending.peek(session.id);
           const withHandoff: UserMessage = pendingHandoff
             ? (prependHandoffToUserMessage(
                 { type: 'user', content: sendContent },
@@ -1980,7 +1940,7 @@ export function createMakerHookSessionRunner(
             : { type: 'user', content: sendContent };
           const planReconcileNote = req.source?.im ? await (async () => {
             try {
-              const rows = await readImRuntimePorts().enqueueDurableWrite(session.id, `plan-reconcile-read:${session.id}`, () =>
+              const rows = await enqueueDurableWrite(`plan-reconcile-read:${session.id}`, () =>
                 listMessagesForAgentHandoff(session.id, 1000),
               );
               const summary = summarizeOpenPlan(rows);
@@ -1993,7 +1953,7 @@ export function createMakerHookSessionRunner(
             ? (prependNoteToWireUserMessage(withHandoff, planReconcileNote) as UserMessage)
             : withHandoff;
           // 目标状态说明:与 makerSendTransaction 同语义,读库失败静默跳过。
-          const goalInactiveNote = await readImRuntimePorts().enqueueDurableWrite(session.id, `goal-inactive-read:${session.id}`, () =>
+          const goalInactiveNote = await enqueueDurableWrite(`goal-inactive-read:${session.id}`, () =>
             peekGoalInactiveNote(session.id),
           ).catch(() => null);
           const outgoingMessage: UserMessage = goalInactiveNote
@@ -2003,11 +1963,7 @@ export function createMakerHookSessionRunner(
           // 派发(下面的 catch 统一收尾并回失败), 不让迟到的 send 在 teardown 之后重新启动
           // 旧账号的请求。
           assertAccount?.();
-          if (req.isNew && readImRuntimePorts().prepareDirectTurn) {
-            releaseSendLock = await readImRuntimePorts().sessionControl.acquirePendingAgentSwitchForDirectSend(session.id);
-            assertAccount?.();
-          }
-          const outcome = await sendHookTurn(session, outgoingMessage, req.origin.connectionId, {
+          const sendResult = await session.send(outgoingMessage, {
             origin,
             planMode: false,
             ...(trustedChannelOrigin
@@ -2046,8 +2002,8 @@ export function createMakerHookSessionRunner(
               // content 落 {text, images} 形态: 有图时 images 为 xdt-image:// URL
               // (桌面端聊天记录据此渲染出图片; parseUserContent 只认这种形态,
               // 裸 path 的 image block 会被忽略), 无图为纯文本 string。
-              readImRuntimePorts().sessionControl.noteSilentStopUserSend(session.id);
-              await ports.createMessage(session.id, {
+              noteSilentStopUserSend(session.id);
+              await createMessage(session.id, {
                 clientId: turnChangeAnchorClientId,
                 role: 'user',
                 content: userMessageContent,
@@ -2067,18 +2023,22 @@ export function createMakerHookSessionRunner(
                 },
               });
               getModelGroupStartBridge()?.dispatched(session.id, turnChangeAnchorClientId);
-              await readImRuntimePorts().sessionControl.beginTurnChangeSetAtDispatch(session, turnChangeAnchorClientId);
+              await beginTurnChangeSetAtDispatch(session, turnChangeAnchorClientId);
               turnChangeSetStarted = true;
               // 每次被接受的 IM 消息都是一次用户发送: bump userSendAt 让排序
               // 时间轴与桌面端 sendMessage 口径一致, sessions:patched 广播顺带把
               // 复用/接管会话即时重排序(新建路径已在广播前落过, 这里更新为实际
               // 发送时刻)。失败不影响 turn 本身。
-              void ports.touchUserSendInDb(session.id).catch(() => undefined);
+              void touchUserSendInDb(session.id).catch(() => undefined);
             },
           });
-          if (pendingHandoff && outcome.dispatched) {
-            readImRuntimePorts().pendingHandoff.consume(session.id);
+          if (pendingHandoff && sendResult.accepted) {
+            agentHandoffPending.consume(session.id);
           }
+          const outcome = toDesktopSessionDispatchOutcome(sendResult, {
+            source: 'hook-dispatcher',
+            context: `hook:${req.origin.connectionId}`,
+          });
           if (!outcome.dispatched) {
             if (turnChangeSetStarted) clearPendingTurnChangeSets(session.id);
             observer.stop();
@@ -2118,7 +2078,7 @@ export function createMakerHookSessionRunner(
             observer.stop();
             hadAnyOutput = hadAnyOutput || observer.hasOutput;
             const canSwitch = !req.isCancelRequested?.() && accountStillCurrent()
-              ? await readImRuntimePorts().sessionControl.canSwitchTaskAccount(req.sessionId).catch(() => false)
+              ? await canSwitchTaskAccount(req.sessionId).catch(() => false)
               : false;
             const canRetry = !req.isCancelRequested?.()
               && accountStillCurrent()
@@ -2134,7 +2094,6 @@ export function createMakerHookSessionRunner(
               notifyTurnTerminalOnce();
               const collected = observer.errorReason === 'output-limit'
                 ? await collectOutboundForFinalText(
-                  ports,
                   session.id, turnTextsFor(observer), extraImageAbsPaths, allowedFileRoots, log, req.source?.im, req.relayXVideo,
                 )
                 : { finalText: '' };
@@ -2198,7 +2157,7 @@ export function createMakerHookSessionRunner(
             let releaseRetryLock = (): void => {};
             let retryTurnChangeSetStarted = false;
             try {
-              releaseRetryLock = await readImRuntimePorts().sessionControl.acquirePendingAgentSwitchForDirectSend(req.sessionId);
+              releaseRetryLock = await acquirePendingAgentSwitchForDirectSend(req.sessionId);
               let retryHandoff: string | undefined;
               const retryOption = !hadAnyOutput
                 ? {
@@ -2206,7 +2165,7 @@ export function createMakerHookSessionRunner(
                     onHandoff: (_full: string, forRetry: string) => { retryHandoff = forRetry; },
                   }
                 : undefined;
-              if (await readImRuntimePorts().sessionControl.prepareUnhealthySessionForSend(req.sessionId, retryOption)) {
+              if (await prepareUnhealthySessionForSend(req.sessionId, retryOption)) {
                 createOpts.resumeSessionId = undefined;
                 const recovered = await getSessionRowSnapshotStrict(req.sessionId);
                 assertAccount?.();
@@ -2225,7 +2184,7 @@ export function createMakerHookSessionRunner(
                 notifyTurnTerminalOnce();
                 return fail(imText('imBot.text.hook.run.cancelledBeforeRun'), '', observer.errorReason);
               }
-              session = await startSession(createOpts);
+              session = await maker.createSession(createOpts);
               hydrateSessionProvider(session.id, sessionProviderId);
               if (!req.isNew && req.isDirAuthorized && !req.isDirAuthorized(session.workDir)) {
                 log.warn(
@@ -2234,11 +2193,11 @@ export function createMakerHookSessionRunner(
                 notifyTurnTerminalOnce();
                 return fail(imText('imBot.text.hook.run.liveSessionDirUnmapped'));
               }
-              readImRuntimePorts().sessionControl.wireSessionToIpcExternal(session);
+              wireSessionToIpc(session);
               observer = attachAttemptObserver(session);
               activeObserver = observer;
 
-              const retryPendingHandoff = await readImRuntimePorts().pendingHandoff.peek(session.id);
+              const retryPendingHandoff = await agentHandoffPending.peek(session.id);
               const effectiveHandoff = retryHandoff ?? retryPendingHandoff;
               const retryBaseContent = hadAnyOutput ? CONTINUE_AFTER_ERROR_PROMPT : sendContent;
               const retryMessage: UserMessage = effectiveHandoff
@@ -2249,7 +2208,7 @@ export function createMakerHookSessionRunner(
                 : { type: 'user', content: retryBaseContent };
               assertAccount?.();
               const retryClientId = randomUUID();
-              const retryOutcome = await sendHookTurn(session, retryMessage, req.origin.connectionId, {
+              const retrySendResult = await session.send(retryMessage, {
                 origin,
                 planMode: false,
                 ...(trustedChannelOrigin
@@ -2271,23 +2230,27 @@ export function createMakerHookSessionRunner(
                   markHeadlessTurnDispatched();
                   assertAccount?.();
                   if (hadAnyOutput) {
-                    await ports.createMessage(session.id, {
+                    await createMessage(session.id, {
                       clientId: retryClientId,
                       role: 'user',
                       content: CONTINUE_AFTER_ERROR_PROMPT,
                       agentMeta: { origin, autoResume: true },
                     });
                   }
-                  await readImRuntimePorts().sessionControl.beginTurnChangeSetAtDispatch(
+                  await beginTurnChangeSetAtDispatch(
                     session,
                     hadAnyOutput ? retryClientId : turnChangeAnchorClientId,
                   );
                   retryTurnChangeSetStarted = true;
                 },
               });
-              if (retryPendingHandoff && retryOutcome.dispatched) {
-                readImRuntimePorts().pendingHandoff.consume(session.id);
+              if (retryPendingHandoff && retrySendResult.accepted) {
+                agentHandoffPending.consume(session.id);
               }
+              const retryOutcome = toDesktopSessionDispatchOutcome(retrySendResult, {
+                source: 'hook-dispatcher',
+                context: `hook:${req.origin.connectionId}`,
+              });
               if (!retryOutcome.dispatched) {
                 if (retryTurnChangeSetStarted) clearPendingTurnChangeSets(session.id);
                 observer.stop();
@@ -2316,7 +2279,6 @@ export function createMakerHookSessionRunner(
       // 出站附件: 文本引用 / 旁路图存在时才收集(读盘 + base64 只在需要时
       // 发生); 收集失败不拖垮收口 —— 附件是回帖增强, 文本永远要发出去
       const collected = await collectOutboundForFinalText(
-        ports,
         session.id,
         turnTextsFor(observer),
         extraImageAbsPaths,
@@ -2350,7 +2312,7 @@ export function createMakerHookSessionRunner(
       // 归属已由 dispatcher 用 clientId 确认(见 uiContinuationSignal), 且本调用发生在
       // vendor dispatch **之前** —— live session 必然已就绪, 不需要等它出现, 也不需要
       // 靠"首个事件"猜这一轮是不是目标轮。
-      const session = readImRuntimePorts().maker().getSession(req.sessionId);
+      const session = getMaker().getSession(req.sessionId);
       if (!session) {
         // 理论上不该发生(马上就要 dispatch)。保守放弃, 让 dispatcher 把记账还回去。
         log.warn(
@@ -2359,7 +2321,7 @@ export function createMakerHookSessionRunner(
         req.onAbandon();
         return () => undefined;
       }
-      return beginContinuationWatch(ports, session, req, log);
+      return beginContinuationWatch(session, req, log);
     },
   } satisfies HookSessionRunner;
 
@@ -2368,7 +2330,7 @@ export function createMakerHookSessionRunner(
     async run(req) {
       if (req.isNew) return runner.run(req);
       if (req.companionBotId) {
-        const blocked = await ports.prepareBotSessionForImSend?.(req.sessionId);
+        const blocked = await prepareBotSessionForImSend(req.sessionId);
         if (blocked) return { status: 'error' as const, finalText: '', errorMessage: blocked, durationMs: 0 };
       }
       // 切换可能重建引擎，必须先应用选择，再读 meta、建会话和挂观察器。
@@ -2384,13 +2346,13 @@ export function createMakerHookSessionRunner(
         ownsRow: (row) => workspace.alias !== undefined && isHookDefaultRouteRow(row),
         fingerprint: () => hookDefaultsFingerprint(hookDefaultInputs(overrides, req.source?.im, workspace)),
         resolveTarget: async (providers, _row, options) => {
-          const resolved = await resolveNewSessionConfig(ports, overrides, log, req.source?.im, workspace, providers, false, options);
+          const resolved = await resolveNewSessionConfig(overrides, log, req.source?.im, workspace, providers, false, options);
           return { ...resolved, effort: resolved.effort ?? null };
         },
         // 新任务配置解析已校验来源和模型可用性。
         isRouteUsable: async () => true,
       });
-      let release: (() => void) | undefined = await readImRuntimePorts().sessionControl.acquirePendingAgentSwitchForImSend(
+      let release: (() => void) | undefined = await acquirePendingAgentSwitchForImSend(
         req.sessionId, () => follower.syncUnderLock(req.sessionId),
       );
       const releaseOnce = (): void => {
@@ -2415,8 +2377,7 @@ export function createMakerHookSessionRunner(
  * 一份实现(见 turnObserver.ts)。
  */
 function beginContinuationWatch(
-  ports: HookSessionRunnerPorts,
-  session: HookSession,
+  session: NonNullable<ReturnType<ReturnType<typeof getMaker>['getSession']>>,
   req: HookContinuationWatchRequest,
   log: { info(msg: string): void; warn(msg: string): void },
 ): () => void {
@@ -2449,7 +2410,7 @@ function beginContinuationWatch(
     onToolResult: (fullText) => {
       if (allowedFileRoots.length > 0) collectOutboundMedia(fullText, extraImageAbsPaths, log, req.source?.im);
     },
-    onSilentStopSettled: (...args) => readImRuntimePorts().sessionControl.onSilentStopSettled(...args),
+    onSilentStopSettled,
     log,
   });
 
@@ -2487,7 +2448,6 @@ function beginContinuationWatch(
       // workDir 以 live session 为权威(会话可能被移动过), 与 run() 里
       // isDirAuthorized 用 session.workDir 复核同理。
       const collected = await collectOutboundForFinalText(
-        ports,
         session.id,
         turnTextsFor(observer),
         extraImageAbsPaths,

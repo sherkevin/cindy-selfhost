@@ -10,7 +10,7 @@ import { isRemoteAgentLimitsPatch } from '../../shared/remoteAgentLimits.js';
 import { supportsSubscriptionFastPolicy, unifiedModelKeyId, type AgentKind } from '@cindy/model-providers';
 import { providerFastPolicy } from '../maker-host/provider-fast-policy-store.js';
 import { notifySubscriptionFastPolicyChanged } from '../maker-host/subscription-fast-policy.js';
-import { invalidateSharedProviderCatalogCache, notifyProviderShareCatalogChanged } from './dispatch.desktop.js';
+import { notifyProviderShareCatalogChanged } from './dispatch.desktop.js';
 import { DEVICE_LINK_PUSH } from '../../shared/deviceLinkIpc.js';
 import { readRemoteAgentLimitsState, saveRemoteAgentLimits } from '../remote-agent/host/limitsStore.js';
 import { remoteAgentLimitUsage, revalidateRemoteModelAccess } from './dispatch.desktop.js';
@@ -410,16 +410,9 @@ export function startProviderShareRuntime(broadcast: Broadcast, options: { invok
     }
   };
   syncSharedPluginCatalogs({ notify: false });
-  const stopGroup = onProviderGroupChanged(() => {
-    invalidateSharedProviderCatalogCache();
-    queueAvailabilityPublish();
-  });
-  const stopModels = remoteModelAccess.subscribe(() => {
-    invalidateSharedProviderCatalogCache();
-    queueAvailabilityPublish();
-  });
+  const stopGroup = onProviderGroupChanged(queueAvailabilityPublish);
+  const stopModels = remoteModelAccess.subscribe(queueAvailabilityPublish);
   const stopAccess = onRemoteProviderAccessChanged(() => {
-    invalidateSharedProviderCatalogCache();
     queueAvailabilityPublish();
     syncSharedPluginCatalogs();
   });
@@ -587,7 +580,6 @@ export function startProviderShareRuntime(broadcast: Broadcast, options: { invok
 export function stopProviderShareRuntime(): void {
   stopAvailabilityPublisher?.();
   stopAvailabilityPublisher = undefined;
-  invalidateSharedProviderCatalogCache();
   invalidateProviderShareGuestPrefsCache();
   running = false;
   directForgetEpoch += 1;
@@ -1595,7 +1587,6 @@ export function registerProviderShareIpc(): void {
     agentNetLink: handleProviderShareAgentNetLink,
     guestAccess: providerShareGuestAccess,
     catalogGuestAccess: ownedProviderShareGuestAccess,
-    revision: providerShareAccessRevision,
     ensureKnown: ensureProviderSharePeerKnown,
     hasShares: () => getProviderShareHostSnapshot().length > 0,
     denial: providerShareGuestDenial,

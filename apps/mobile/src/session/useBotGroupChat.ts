@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { botGroupViewTopic, type RemoteActionInvokeResponse, type RemoteResource } from '@cindy/device-link';
+import type { RemoteActionInvokeResponse, RemoteResource } from '@cindy/device-link';
 import { getMobileAuthOwner, isMobileAuthOwnerCurrent } from '@/auth/authOwnerGeneration';
 import { useRevokedDevices } from '@/device-link/revokedDevicesStore';
 import { clearHistoryDisk, historyDiskAuthority, readConversationDisk, writeConversationDisk } from './remoteHistoryDiskCache';
@@ -157,20 +157,13 @@ export function useBotGroupChat(host: RemoteResourceHostTarget, groupId: string,
     });
     // The change push rides the account-level `sessions` topic.
     const offTopic = startFocusedTopicSubscription({ deviceId: host.deviceId, owner: `bot-group:${groupId}`, topic: 'sessions', subscribe, unsubscribe });
-    let offView: (() => void) | undefined;
-    const foreground = () => {
-      offView ??= startFocusedTopicSubscription({ deviceId: host.deviceId, owner: `bot-group-view:${groupId}`,
-        topic: botGroupViewTopic(groupId), subscribe, unsubscribe });
-      reload();
-    };
     const appState = AppState.addEventListener('change', (value) => {
       control.clear();
-      if (value === 'active') foreground();
-      else { offView?.(); offView = undefined; }
+      if (value === 'active') reload();
     });
-    if (AppState.currentState === 'active') foreground();
+    if (AppState.currentState === 'active') reload();
     return () => {
-      offPush(); offTopic(); offView?.(); appState.remove(); if (timer) clearTimeout(timer); control.clear();
+      offPush(); offTopic(); appState.remove(); if (timer) clearTimeout(timer); control.clear();
       if (recoveryControl.current === control) recoveryControl.current = null;
     };
   }, [connectionEpoch, groupId, host.deviceId, identity, onRemoteResourceChanged, reload, status, subscribe, unsubscribe]));
@@ -229,10 +222,6 @@ export function useBotGroupChat(host: RemoteResourceHostTarget, groupId: string,
   void presenceVersion;
   // Unknown presence still allows actions; the host answers or the link reports offline.
   const online = status === 'online' && !!host.deviceId && getPresenceAvailability(host.deviceId) !== false;
-  // Before G2 the Host projects media references. The signed-in phone resolves each
-  // attachment through the existing room-authorized Chat Server path, after a verified read.
-  const serverMedia = online && state.verified && value.kind === 'ready' && value.group.serverBacked
-    && value.group.supportsGroupExecution === false ? server.media : undefined;
-  return !host.deviceId ? { ...server, server: true } : { state: value, reload, act, online, verified: value.kind === 'ready' && state.verified === true, server: false, listHidden: server.listHidden, loadOlder: undefined, loadingOlder: false, media: serverMedia, markRead,
-    uploadAttachment: undefined, pending: NO_PENDING, pendingAction: undefined, canQueue: false, threadMeta: undefined, followThread: undefined, shareToMain: undefined, react: undefined, reactors: undefined, backfillThreads: undefined, threadsSyncing: false };
+  return !host.deviceId ? { ...server, server: true } : { state: value, reload, act, online, verified: value.kind === 'ready' && state.verified === true, server: false, listHidden: server.listHidden, loadOlder: undefined, loadingOlder: false, media: undefined, markRead,
+    uploadAttachment: undefined, pending: NO_PENDING, pendingAction: undefined, canQueue: false, threadMeta: undefined, followThread: undefined, shareToMain: undefined, react: undefined, backfillThreads: undefined, threadsSyncing: false };
 }

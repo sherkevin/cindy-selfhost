@@ -1,5 +1,4 @@
 import type { Server } from 'node:http';
-import { generate } from 'selfsigned';
 import { Agent, fetch as undiciFetch } from 'undici';
 
 const LOOPBACK_LISTEN_MAX_ATTEMPTS = 32;
@@ -83,17 +82,4 @@ export async function listenOnAvailableLoopbackPort(server: Server): Promise<num
     `test loopback server failed to bind after ${LOOPBACK_LISTEN_MAX_ATTEMPTS} attempts` +
       (lastRetryableError === null ? '' : `; last error ${lastRetryableError.message}`),
   );
-}
-
-/** A fresh, test-only CA/server certificate for the named loopback endpoints. */
-export async function createLoopbackCertificate(hostnames: readonly string[]): Promise<{ key: string; cert: string }> {
-  const pems = await generate([{ name: 'commonName', value: hostnames[0] }], {
-    keySize: 2048,
-    algorithm: 'sha256',
-    extensions: [
-      { name: 'basicConstraints', cA: true },
-      { name: 'subjectAltName', altNames: hostnames.map(value => ({ type: 2, value })) },
-    ],
-  });
-  return { key: pems.private, cert: pems.cert };
 }

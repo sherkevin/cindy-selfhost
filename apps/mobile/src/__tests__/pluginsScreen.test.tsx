@@ -36,8 +36,6 @@ const fixture = vi.hoisted(() => ({
   devicesFailed: false,
   devicesAbsent: false,
   listHasRows: true,
-  listError: null as string | null,
-  listFailedDeviceIds: null as string[] | null,
   platform: "ios",
   width: 390,
   storage: new Map<string, string>(),
@@ -134,11 +132,7 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("@/utils/backGuard", () => ({ goBackGuarded: vi.fn() }));
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({
-    t: (key: string, options?: { device?: string }) =>
-      key === "plugins.updateComputer" && options?.device ? `${key}: ${options.device}` : key,
-    i18n: { language: "en" },
-  }),
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
 }));
 vi.mock("lucide-react-native", () =>
   Object.fromEntries(
@@ -213,9 +207,7 @@ vi.mock("@/session/useRemoteResourceList", () => ({
       fixture.devicesFailed || fixture.devicesAbsent || !fixture.listHasRows
         ? []
         : [...fixture.extraRows, row()],
-    error: fixture.listError ?? (fixture.devicesFailed || fixture.devicesAbsent ? "noHosts" : null),
-    errorForDevice: (id: string) => fixture.listError && (fixture.listFailedDeviceIds === null || fixture.listFailedDeviceIds.includes(id))
-      ? fixture.listError : null,
+    error: fixture.devicesFailed || fixture.devicesAbsent ? "noHosts" : null,
     loading: false,
     isOnline: () => fixture.online,
     refresh: fixture.refresh,
@@ -314,8 +306,6 @@ beforeEach(() => {
   fixture.devicesFailed = false;
   fixture.devicesAbsent = false;
   fixture.listHasRows = true;
-  fixture.listError = null;
-  fixture.listFailedDeviceIds = null;
   fixture.push.mockClear();
   fixture.enabled = true;
   fixture.online = true;
@@ -782,30 +772,6 @@ it("shows a failed computer lookup as an error, suppressing misleading sort noti
     loading: false,
   });
 });
-// Regression: a legacy computer's missing collection hid an empty, healthy US Host.
-// Unit: real PluginsScreen entry; three targets, one failed old peer and one empty healthy peer.
-// The old-peer notice must name the selected computer without offering a retry.
-it("shows the selected computer's empty plugin list despite another computer's unsupported channel", async () => {
-  fixture.extraDevices = [
-    { deviceId: "cloud", name: "Cloud", platform: "linux", remoteControlEnabled: true },
-    { deviceId: "old", name: "Old", platform: "linux", remoteControlEnabled: true },
-  ];
-  fixture.listHasRows = false;
-  fixture.listError = "[CHANNEL_NOT_ALLOWED] channel 'maker:remote-resources:list' not allowed remotely";
-  fixture.listFailedDeviceIds = ["old"];
-  await act(async () => root.render(createElement(PluginsScreen)));
-  expect(fixture.props.get("directory")).toMatchObject({ error: true, errorMessage: "plugins.partialListUnavailable" });
-  await act(async () => fixture.props.get("directory").onDeviceChange("cloud"));
-  expect(fixture.props.get("directory")).toMatchObject({ deviceId: "cloud", items: [], error: false });
-  await act(async () => fixture.props.get("directory").onDeviceChange("old"));
-  expect(fixture.props.get("directory")).toMatchObject({
-    error: true, errorMessage: "plugins.updateComputer: Old", retryable: false,
-  });
-  fixture.platform = "android";
-  await act(async () => root.render(createElement(PluginsScreen)));
-  expect(element.textContent).toContain("plugins.updateComputer: Old");
-  expect(element.textContent).not.toContain("plugins.detail.action.retry");
-});
 it("keeps the shared no-host message as an empty state when the computer lookup succeeds", async () => {
   fixture.devicesAbsent = true;
   await act(async () => root.render(createElement(PluginsScreen)));
@@ -1196,16 +1162,10 @@ it("silently reads uncertain configuration once without clearing the detail or r
 });
 
 
-// A failed managed install arrives as a receipt. Keep the existing one-time alert
-// and give only the two recognized uninstall states the matching recovery copy.
-it.each([
-  [null, []],
-  ["GHOST_REINSTALL_CLEANUP_PENDING", ["plugins.reinstallCleanupPending"]],
-  ["GHOST_REINSTALL_STARTUP_CLEANUP_PENDING", ["plugins.reinstallStartupCleanupPending"]],
-] as const)("reports a failed operation with %s once", async (errorCode, details) => {
-  fixture.management = { state: { outcome: "failed", operationId: "failed-once", busy: false, capability: "supported", online: true, snapshot: null, errorCode }, controller: null };
+it("reports a failed management operation once without a permanent refresh card", async () => {
+  fixture.management = { state: { outcome: "failed", operationId: "failed-once", busy: false, capability: "supported", online: true, snapshot: null }, controller: null };
   await openDetail();
-  expect(fixture.alert).toHaveBeenCalledWith("plugins.notice.title.managementFailed", ...details);
+  expect(fixture.alert).toHaveBeenCalledWith("plugins.notice.title.managementFailed");
   await act(async () => root.render(createElement(PluginsScreen)));
   expect(fixture.alert).toHaveBeenCalledTimes(1);
   expect(fixture.invoke).not.toHaveBeenCalled();

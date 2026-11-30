@@ -1,0 +1,155 @@
+"""Durable, text-only execution delivery. The caller owns the SQLite transaction."""
+import time
+
+from store import check, now, string, uid
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS group_work (
+    id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms(id),
+    bot TEXT NOT NULL REFERENCES actors(id), source TEXT NOT NULL REFERENCES messages(id),
+    requested_by TEXT NOT NULL REFERENCES actors(id), lane TEXT NOT NULL, seq INTEGER NOT NULL,
+    depth INTEGER NOT NULL, status TEXT NOT NULL, epoch INTEGER NOT NULL DEFAULT 0,
+    executor TEXT, expires REAL, created TEXT NOT NULL, updated TEXT NOT NULL,
+    UNIQUE (bot,source)
+);
+CREATE INDEX IF NOT EXISTS work_lane ON group_work(bot,room,lane,status,seq);
+CREATE INDEX IF NOT EXISTS work_claim ON group_work(bot,status,expires);
+CREATE TABLE IF NOT EXISTS work_claims (
+    bot TEXT NOT NULL, op TEXT NOT NULL, executor TEXT NOT NULL, target TEXT,
+    work TEXT NOT NULL REFERENCES group_work(id), epoch INTEGER NOT NULL, PRIMARY KEY (bot,op)
+);
+CREATE TABLE IF NOT EXISTS work_chain (
+    work TEXT PRIMARY KEY REFERENCES group_work(id), origin TEXT NOT NULL REFERENCES messages(id)
+);
+CREATE INDEX IF NOT EXISTS work_by_origin ON work_chain(origin);
+"""
+
+LEASE_SECONDS = 90
+MAX_HANDOFFS = 12
+MAX_JOBS_PER_ORIGIN = 64
+
+
+def view(row):
+    return {"id": row["id"], "conversation_id": row["room"], "bot_id": row["bot"],
+            "source_message_id": row["source"], "requester_id": row["requested_by"],
+            "context_seq": str(row["seq"]), "epoch": row["epoch"], "status": row["status"],
+            "access_mode": "chat", "access_revision": 1,
+            "created_at": row["created"], "updated_at": row["updated"]}
+
+
+class GroupWork:
+    def __init__(self, store, clock=time.time):
+        self.store = store
+        self.db = store.db
+        self.clock = clock
+        self.db.executescript(SCHEMA)
+
+    def notify(self, room, bot, work, status):
+        self.store.emit("conversation:"+room, "execution.changed", work,
+                        {"status": status, "botId": bot, "conversationId": room})
+
+    def enqueue(self, room, message, depth=0, origin=None):
+        if depth > MAX_HANDOFFS or not message["mentions"]:
+            return
+        origin = origin or message["id"]
+        queued = self.db.execute("SELECT COUNT(*) FROM work_chain WHERE origin=?", (origin,)).fetchone()[0]
+        for target in message["mentions"]:
+            if queued >= MAX_JOBS_PER_ORIGIN:
+                break
+            if target == message["authorId"] or self.store.actor(target)["kind"] != "bot":
+                continue
+            work, stamp = uid(), now()
+            self.db.execute("""INSERT INTO group_work
+                (id,room,bot,source,requested_by,lane,seq,depth,status,created,updated)
+                VALUES(?,?,?,?,?,?,?,?,'queued',?,?)""",
+                (work, room, target, message["id"], message["authorId"],
+                 message["threadRootId"] or "", int(message["seq"]), depth, stamp, stamp))
+            self.db.execute("INSERT INTO work_chain VALUES(?,?)", (work,origin))
+            queued += 1
+            self.notify(room, target, work, "queued")
+
+    def revoke(self, room, target):
+        rows = self.db.execute("""SELECT id,bot FROM group_work
+            WHERE room=? AND (bot=? OR requested_by=?) AND status IN ('queued','running')""",
+            (room, target, target)).fetchall()
+        for row in rows:
+            self.finish(room, row["bot"], row["id"], "cancelled")
+
+    def finish(self, room, bot, work, status):
+        self.db.execute("UPDATE group_work SET status=?,expires=NULL,updated=? WHERE id=?",
+                        (status, now(), work))
+        self.notify(room, bot, work, status)
+
+    def next_job(self, bot, target=None):
+        # One active turn per bot and conversation/topic; other rooms can run concurrently.
+        return self.db.execute("""SELECT w.* FROM group_work w
+            JOIN members m ON m.room=w.room AND m.actor=w.bot
+            WHERE w.bot=? AND (w.status='queued' OR (w.status='running' AND w.expires<=?))
+            AND (? IS NULL OR w.id=?) AND NOT EXISTS (
+               SELECT 1 FROM group_work prior WHERE prior.bot=w.bot AND prior.room=w.room
+               AND prior.lane=w.lane AND prior.seq<w.seq AND prior.status IN ('queued','running')
+            ) ORDER BY w.rowid LIMIT 1""", (bot, self.clock(), target, target)).fetchone()
+
+    def claim(self, bot, body):
+        executor = string(body.get("executorId"), 256)
+        operation = string(body.get("operationId"), 200)
+        check(self.store.actor(bot)["kind"] == "bot", "BOT_REQUIRED", 403)
+        target = body.get("executionId")
+        if target is not None:
+            string(target, 100)
+        # A lost response may replay the same live claim, never a superseded lease.
+        receipt = self.db.execute("SELECT * FROM work_claims WHERE bot=? AND op=?", (bot,operation)).fetchone()
+        if receipt is not None:
+            check(receipt["executor"] == executor and target == receipt["target"], "OPERATION_CONFLICT", 409)
+            old = self.db.execute("SELECT * FROM group_work WHERE id=?", (receipt["work"],)).fetchone()
+            self.store.role(old["room"], bot)
+            check(old["epoch"] == receipt["epoch"] and old["status"] == "running"
+                  and old["expires"] > self.clock(), "STALE_EXECUTOR", 409)
+            return {"execution": view(old)}
+        row = self.next_job(bot, target)
+        if row is None:
+            return {"execution": None}
+        self.db.execute("""UPDATE group_work SET status='running',epoch=epoch+1,executor=?,
+            expires=?,updated=? WHERE id=?""", (executor, self.clock()+LEASE_SECONDS, now(), row["id"]))
+        self.db.execute("INSERT INTO work_claims VALUES(?,?,?,?,?,?)",
+                        (bot,operation,executor,target,row["id"],row["epoch"]+1))
+        self.notify(row["room"], bot, row["id"], "running")
+        return {"execution": view(self.db.execute("SELECT * FROM group_work WHERE id=?", (row["id"],)).fetchone())}
+
+    def availability(self, user, body):
+        ids = body.get("botIds")
+        check(isinstance(ids, list) and len(ids) <= 128 and all(isinstance(x,str) for x in ids))
+        check(len(ids) == len(set(ids)))
+        items = []
+        for bot in ids:
+            self.store.owned_bot(user, bot)
+            items.append({"botId":bot, "pending":self.next_job(bot) is not None, "enabled":True})
+        return {"items":items}
+
+    def list_room(self, room):
+        return [view(r) for r in self.db.execute("""SELECT * FROM group_work WHERE room=?
+            ORDER BY (status IN ('running','queued')) DESC, rowid DESC LIMIT 100""", (room,))]
+
+    def update(self, room, bot, work, body):
+        row = self.db.execute("SELECT * FROM group_work WHERE id=? AND room=? AND bot=?",
+                              (work,room,bot)).fetchone()
+        check(row, "EXECUTION_NOT_FOUND", 404)
+        check(type(body.get("epoch")) is int and body["epoch"] == row["epoch"]
+              and body.get("executorId") == row["executor"] and row["status"] == "running"
+              and row["expires"] > self.clock(), "STALE_EXECUTOR", 409)
+        action = body.get("action")
+        if action == "heartbeat":
+            self.db.execute("UPDATE group_work SET expires=?,updated=? WHERE id=?",
+                            (self.clock()+LEASE_SECONDS, now(), work))
+            return {}
+        endings = {"complete":"completed", "fail":"failed", "cancel":"cancelled"}
+        check(isinstance(action,str) and action in endings, "UNSUPPORTED_ACTION")
+        if action == "complete" and body.get("content"):
+            message = {"content":body["content"], "mentions":body.get("mentions",[])}
+            if row["lane"]:
+                message["threadRootId"] = row["lane"]
+            origin = self.db.execute("SELECT origin FROM work_chain WHERE work=?", (work,)).fetchone()[0]
+            self.store.post(room, bot, message, depth=row["depth"]+1, origin=origin)
+        self.finish(room, bot, work, endings[action])
+        return {}

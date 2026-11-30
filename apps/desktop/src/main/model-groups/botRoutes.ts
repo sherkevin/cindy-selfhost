@@ -34,8 +34,7 @@ export function modelGroupCandidateRoute(
 
 const members = (route: ModelGroupRoute | undefined, groupId: string) =>
   (route?.candidates ?? []).filter((candidate) => !candidate.off)
-    // 来源自己配了推理强度时用它，否则跟随路由(model-groups.md §推理强度)。
-    .map((candidate) => modelGroupCandidateRoute(candidate, groupId, candidate.effort ?? route?.effort));
+    .map((candidate) => modelGroupCandidateRoute(candidate, groupId, route?.effort));
 
 /** 从这些组出发，经时段例外能走到的组 id(含自身，按先后)。 */
 function reachableGroupIds(start: readonly string[], config: ModelGroupsConfig): string[] {

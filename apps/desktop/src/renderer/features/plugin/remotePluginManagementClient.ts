@@ -10,7 +10,6 @@ import {
   type RemoteText,
   type RemoteActionInvokeResponse,
 } from '@cindy/device-link';
-import { isPluginRecommendationSource } from '@cindy/plugin-protocol';
 import { validateNormalizedGhostManifest } from '../../../shared/ghost';
 import { createIpcError, isIpcErrorCode } from '../../../shared/ipc-errors';
 import { contributionPreflight } from '../../../shared/pluginContributionContract';
@@ -117,8 +116,7 @@ export function parsePluginManagementRecommendations(value: unknown): PluginMark
   const snapshot = parsePluginManagementSnapshot({ version: 1, ghosts: [], market: {
     items: value, unavailableReason: null, customSourceNames: [], unavailableCustomSourceNames: [],
   } });
-  if (snapshot.market.items.length > 12 || snapshot.market.items.some(item =>
-    item.sourceType !== 'server' || !isPluginRecommendationSource(item.scope, item.publisherKind, 'public'))
+  if (snapshot.market.items.length > 12 || snapshot.market.items.some(item => item.scope !== 'public' || item.publisherKind !== 'official')
     || new Set(snapshot.market.items.map(item => item.pluginId)).size !== snapshot.market.items.length)
     throw new Error('INVALID_RESPONSE');
   return snapshot.market.items;
@@ -142,7 +140,6 @@ export function parsePluginManagementSnapshot(value: unknown): PluginManagementS
     (data.projectBrowse !== undefined && data.projectBrowse !== true) ||
     (data.communityPublication !== undefined && data.communityPublication !== true) ||
     (data.localShares !== undefined && data.localShares !== true) ||
-    (data.installFile !== undefined && typeof data.installFile !== 'boolean') ||
     (data.uiCapabilityApproval !== undefined && data.uiCapabilityApproval !== true) ||
     !data.ghosts.every(
       (g) =>

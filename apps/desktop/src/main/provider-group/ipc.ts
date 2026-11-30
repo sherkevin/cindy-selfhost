@@ -654,9 +654,8 @@ export function createProviderGroupCommandDeps(
         if (supportsSubscriptionFastPolicy(getActiveCatalog().providers.find(provider => provider.id === providerId))) {
           broadcast(MAKER_PUSH.PROVIDER_CHANGED, {});
         }
-        // A group edit changes the provider list summary. Older controllers use
-        // the generic refresh signal; controls that know the group signal get it once.
-        tapWindowBroadcast(PROVIDER_GROUP_IPC.CHANGED, { refreshProviders: true });
+        // 同账号其他电脑的模型列表按本机目录里的组摘要收起组内电脑：组变化后让它们重读目录。
+        tapWindowBroadcast(MAKER_PUSH.PROVIDER_CHANGED, {});
       } catch (error) {
         log.warn('provider group broadcast failed', { error: String(error) });
       }
@@ -667,10 +666,7 @@ export function createProviderGroupCommandDeps(
 
 export function registerProviderGroupIpc(options: { reshare?: ProviderGroupIpcReshare } = {}): void {
   const deps = createProviderGroupCommandDeps(options);
-  setOpenAiGroupAccountChangedListener(providerId => {
-    broadcast(PROVIDER_GROUP_IPC.CHANGED, { providerId });
-    tapWindowBroadcast(PROVIDER_GROUP_IPC.CHANGED, {});
-  });
+  setOpenAiGroupAccountChangedListener(providerId => broadcast(PROVIDER_GROUP_IPC.CHANGED, { providerId }));
 
   ipcMain.handle(PROVIDER_GROUP_IPC.COMMAND, async (event, raw: unknown) => {
     if (getDeviceLinkInvokeContext()) throwIpcError('PERMISSION_DENIED', 'Provider groups are local only');

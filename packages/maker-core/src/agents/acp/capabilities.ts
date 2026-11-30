@@ -143,18 +143,7 @@ export function describeAcpModels(options: readonly AcpConfigOption[]): ModelDes
   });
 }
 
-/**
- * The agent's own slash command that compacts its context. Advertised through
- * `available_commands_update`; AcpSession.compactSession sends it as a host turn.
- */
-export const ACP_COMPACT_COMMAND = 'compact';
-
-/** `agentCommands`: lower-case names from the agent's latest `available_commands_update`. */
-export function buildAcpCapabilities(
-  init: AcpInitializeResult,
-  options: readonly AcpConfigOption[],
-  agentCommands: ReadonlySet<string> = new Set(),
-): Capabilities {
+export function buildAcpCapabilities(init: AcpInitializeResult, options: readonly AcpConfigOption[]): Capabilities {
   const modelOption = findModelOption(options);
   const effortLevels: EffortDescriptor[] = mapEffortValues(findEffortOption(options))
     .map((mapped) => ({ id: mapped.effort, displayName: mapped.name }));
@@ -189,9 +178,7 @@ export function buildAcpCapabilities(
     extraDirs: SUPPORTED,
     writableDirs: SUPPORTED,
     sessionHtmlExport: SDK_MISSING,
-    // Only an agent that advertises its own `/compact` compacts in the same session.
-    // Without it the host keeps its handoff rebuild (Desktop compactSessionFromHost).
-    manualCompact: agentCommands.has(ACP_COMPACT_COMMAND) ? SUPPORTED : SDK_MISSING,
+    manualCompact: SDK_MISSING,
     // Host turn policies (IM groups, personal WeChat) need an agent that asks before every tool
     // call of such a turn (`_meta.permissionGate`). Full access would approve those requests.
     turnPermissionPolicy: {

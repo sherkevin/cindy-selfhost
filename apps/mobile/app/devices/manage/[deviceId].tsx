@@ -1,5 +1,4 @@
 import { ErrorNotice } from '@/components/ErrorNotice';
-import { REMOTE_RESOURCE_INVOKE_CHANNEL, REMOTE_RESOURCE_PROTOCOL_VERSION } from '@cindy/device-link';
 import { Host, List, ListItem, Text as NativeText } from '@expo/ui';
 import { List as SwiftUIList } from '@expo/ui/swift-ui';
 import { scrollContentBackground } from '@expo/ui/swift-ui/modifiers';
@@ -17,7 +16,6 @@ import { DeviceInformationFields } from '@/device-link/DeviceInformationFields';
 import { platformLabel, toDeviceListItem } from '@/device-link/devices';
 import { useRevokedDevices } from '@/device-link/revokedDevicesStore';
 import { useDeviceManagement } from '@/device-link/useDeviceManagement';
-import { useRemoteCompanionQuery } from '@/session/useRemoteCompanionQuery';
 import {
   SimpleStackHeader,
   simpleScreenSafeAreaEdges,
@@ -29,14 +27,6 @@ import { Monitor } from 'lucide-react-native';
 import { fontWeight, lineHeight, spacing, typeScale } from '@/theme/tokens';
 
 const DeviceInformationList = Platform.OS === 'ios' ? SwiftUIList : List;
-type TelegramCapability = {
-  result?: { value?: { officialTelegram?: {
-    status: string;
-    bindingState: string;
-    available: boolean;
-    managementLabel: string;
-  } } };
-};
 
 export default function DeviceInformationScreen() {
   const { accountGeneration } = useAuth();
@@ -53,7 +43,7 @@ function DeviceInformationContent({ deviceId }: { deviceId: string }) {
   const { apiFetch } = useAuth();
   const manager = useDeviceManagement(apiFetch, useIsFocused());
   const revoked = useRevokedDevices();
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { mode, colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const router = useRouter();
@@ -63,12 +53,6 @@ function DeviceInformationContent({ deviceId }: { deviceId: string }) {
   const presentation = device
     ? toDeviceListItem(device, Date.now(), revoked)
     : null;
-  const channels = useRemoteCompanionQuery<TelegramCapability>(deviceId, REMOTE_RESOURCE_INVOKE_CHANNEL, [{
-    client: { protocolVersion: REMOTE_RESOURCE_PROTOCOL_VERSION, primitives: [], locale: i18n.language },
-    collectionId: 'teammates', actionId: 'management:settings', input: { v: 1, op: 'caps' },
-  }], { enabled: presentation?.canOpen === true });
-  const officialTelegram = channels.online && !channels.error
-    ? channels.value?.result?.value?.officialTelegram : undefined;
   const unknown = t('devices.management.unknown');
   const fields = device
     ? [
@@ -100,15 +84,6 @@ function DeviceInformationContent({ deviceId }: { deviceId: string }) {
         ['deviceId', device.deviceId],
       ]
     : [];
-  if (officialTelegram) {
-    const state = officialTelegram.status === 'connecting' ? t('devices.resources.loading')
-      : officialTelegram.status === 'error' ? unknown
-      : officialTelegram.bindingState !== 'confirmed' ? t('plugins.notConnected')
-      : officialTelegram.status === 'connected' && officialTelegram.available
-        ? t('devices.management.currentlyOnline') : t('devices.resources.hostOffline');
-    fields.push(['officialTelegram', `${officialTelegram.managementLabel} · ${state}`,
-      t('devices.companionProfile.channelPlatforms.telegram')]);
-  }
   const busy = manager.loading || manager.renameSaving || manager.deleteSaving;
   return (
     <SafeAreaView

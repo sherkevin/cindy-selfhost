@@ -201,7 +201,7 @@ const antigravityEngines: PluginEngineView[] = [
   },
 ];
 
-function AntigravityQuotaPicker({ quick = false }: { quick?: boolean }) {
+function AntigravityQuotaPicker() {
   const [active, setActive] = useState<PluginEngineSelection | null>({
     providerId: antigravityEngines[0]!.providerId,
     modelId: 'gemini-4-neon',
@@ -221,38 +221,8 @@ function AntigravityQuotaPicker({ quick = false }: { quick?: boolean }) {
           onUnifiedSelect={() => {}}
           pluginEngines={{ engines: antigravityEngines, active, onSelect: setActive }}
           remoteAgent={undefined}
-          {...(quick ? { quickConfig: {} } : {})}
         />
       </div>
-    </main>
-  );
-}
-
-/** 输入框入口里一个跑在 Antigravity 上的任务:面板与统一面板同宽,底栏滑杆调这个模型的档位。 */
-function AntigravityTask() {
-  const [state, setState] = useState<{ modelId: string; effort: string }>({ modelId: 'gemini-4-neon', effort: 'high' });
-  return (
-    <main className="flex w-full justify-end p-3 pt-[360px]">
-      <ModelSelector
-        modelId={state.modelId}
-        effort={state.effort}
-        onModelChange={() => {}}
-        onEffortChange={() => {}}
-        actualRoute
-        remoteAgent={undefined}
-        quickConfig={{}}
-        pluginEngineSession={{
-          providerId: antigravityEngines[0]!.providerId,
-          engine: antigravityEngines[0]!,
-          engineName: 'Antigravity',
-          modelId: state.modelId,
-          effort: state.effort,
-          onSelectModel: async (modelId, effort) => {
-            setState({ modelId, effort: effort ?? state.effort });
-            return true;
-          },
-        }}
-      />
     </main>
   );
 }
@@ -296,10 +266,6 @@ void mountPage({
   render: (ctx) =>
     ctx.case === 'antigravity-quota'
       ? <AntigravityQuotaPicker />
-      : ctx.case === 'quick-draft'
-      ? <AntigravityQuotaPicker quick />
-      : ctx.case === 'quick-task'
-      ? <AntigravityTask />
       : ctx.case === 'task-icons'
       ? <TaskIcons />
       : ctx.case === 'agent-modes'

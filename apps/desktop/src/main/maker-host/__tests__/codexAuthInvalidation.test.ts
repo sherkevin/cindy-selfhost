@@ -1091,7 +1091,7 @@ describe('Codex system credential suppression marker', () => {
 
     await expect(adapter.getState({ credentialMode: 'oauth-bearer' })).resolves.toEqual({
       authenticated: false,
-      errorReason: CODEX_USER_DISCONNECT_REASON,
+      errorReason: 'no_oauth',
     });
     await expect(adapter.getAccessToken()).resolves.toBeNull();
     await expect(adapter.getAccountId()).resolves.toBeNull();
@@ -1164,7 +1164,7 @@ describe('Codex system credential suppression marker', () => {
     expect(onLogoutSuccess).toHaveBeenCalledTimes(1);
     await expect(adapter.getState({ credentialMode: 'oauth-bearer' })).resolves.toEqual({
       authenticated: false,
-      errorReason: CODEX_USER_DISCONNECT_REASON,
+      errorReason: 'no_oauth',
     });
     expect(readCodexOneShotCreds()).toBeNull();
     expect(fs.existsSync(localAuth)).toBe(true);
@@ -1232,7 +1232,7 @@ describe('Codex system credential suppression marker', () => {
     await expect(adapter.logout()).resolves.toBeUndefined();
     await expect(adapter.getState({ credentialMode: 'oauth-bearer' })).resolves.toEqual({
       authenticated: false,
-      errorReason: CODEX_USER_DISCONNECT_REASON,
+      errorReason: 'no_oauth',
     });
   });
 
@@ -3272,7 +3272,6 @@ describe('deferred Codex OAuth dispatch proof', () => {
 // Unit tier: assert child launch/refusal and native bytes, without real waits.
 it.each([
   'missing',
-  'disconnected',
   'hardlink',
   'hardlink-without-account',
   'file',
@@ -3319,16 +3318,8 @@ it.each([
       );
       const copy = vi.spyOn(fs.promises, 'copyFile');
       const { DesktopCodexAuthAdapter } = await import('../auth-adapters.js');
-      if (initial === 'disconnected') {
-        expect(writeInvalidatedSystemCodexAuthMarker(
-          path.dirname(localAuth), systemAuth, CODEX_USER_DISCONNECT_REASON, localAuth,
-        )).toBe(true);
-      }
       const adapter = new DesktopCodexAuthAdapter();
-      const state = await adapter.getState({ credentialMode: 'oauth-bearer' });
-      if (initial === 'disconnected') {
-        expect(state).toMatchObject({ authenticated: false, errorReason: CODEX_USER_DISCONNECT_REASON });
-      }
+      await adapter.getState({ credentialMode: 'oauth-bearer' });
       if (initial === 'file')
         expect(fs.readFileSync(localAuth, 'utf8')).toBe('existing-independent-credential');
       else expect(fs.existsSync(localAuth)).toBe(initial === 'hardlink-locked');
@@ -3373,9 +3364,6 @@ it.each([
       await expect(adapter.triggerLogin({ mode: 'local' })).resolves.toMatchObject({
         authenticated: true,
         credentialScope: 'instance-isolated',
-      });
-      await expect(adapter.getState({ credentialMode: 'oauth-bearer' })).resolves.toMatchObject({
-        authenticated: true, authSource: 'oauth',
       });
       expect(spawn).toHaveBeenCalledWith(
         binaryPath,
@@ -3586,7 +3574,7 @@ describe('Codex 系统凭证备份与旧硬链接 (#9316 review)', () => {
       ).toBe(true);
       await expect(
         new DesktopCodexAuthAdapter().getState({ credentialMode: 'oauth-bearer' }),
-      ).resolves.toMatchObject({ authenticated: false, errorReason: CODEX_USER_DISCONNECT_REASON });
+      ).resolves.toMatchObject({ authenticated: false, errorReason: 'no_oauth' });
       expect(fs.existsSync(disconnectedAuth)).toBe(false);
       expect(fs.statSync(systemAuth, { bigint: true }).nlink).toBe(1n);
 

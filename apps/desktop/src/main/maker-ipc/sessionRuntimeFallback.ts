@@ -1,5 +1,4 @@
 import { and, eq } from 'drizzle-orm';
-import { parseAgentErrorCode } from '@cindy/maker-shared/error-redaction';
 import { effectiveSourceIdForModel } from '@cindy/model-providers';
 import { getDbClient } from '../localDb/client/current.js';
 import { sessions } from '../localDb/schema.js';
@@ -64,7 +63,7 @@ export interface SessionRuntimeFallbackPorts<RuntimeSession extends { agentKind:
   maker: { getSession(sessionId: string): RuntimeSession | undefined; closeSession(sessionId: string): Promise<void> };
   readSessionRuntimeProfiles(sessionId: string): Promise<{
     effective: SessionRuntimeProfile;
-    control: { pending: unknown; generation: number; visitedRoutes: FallbackPick['visitedRoutes']; coolingRoutes?: readonly string[]; fallbackHop: number };
+    control: { pending: unknown; generation: number; visitedRoutes: FallbackPick['visitedRoutes']; fallbackHop: number };
   } | null>;
   canApplyAutomaticRuntimeSelection(sessionId: string, generation: number): boolean;
   readBotFallbackCandidate(sessionId: string, current: FallbackRouteProfile): Promise<{
@@ -130,7 +129,7 @@ export function createSessionRuntimeFallback<RuntimeSession extends { agentKind:
     try {
       let profiles: {
         effective: FallbackRouteProfile;
-        control: { pending: unknown; generation: number; visitedRoutes: FallbackPick['visitedRoutes']; coolingRoutes?: readonly string[]; fallbackHop: number };
+        control: { pending: unknown; generation: number; visitedRoutes: FallbackPick['visitedRoutes']; fallbackHop: number };
       } | null = await readSessionRuntimeProfiles(sessionId);
       if (!profiles) {
         const [pluginRow] = await getDbClient()
@@ -174,28 +173,13 @@ export function createSessionRuntimeFallback<RuntimeSession extends { agentKind:
       // guesser. Ordinary Sessions keep their existing second-attempt behavior.
       const botFallback = await readBotFallbackCandidate(sessionId, profiles.effective);
       if (!isCurrent()) return { session: null, outcome: 'superseded' };
-      let expectedGeneration = profiles.control.generation;
       let currentForFallback: FallbackRouteProfile = profiles.effective;
       let candidate: FallbackRouteProfile | null = botFallback.candidate;
       // 智能路由接替优先于静态伙伴链：当伙伴配置了智能路由或在对话中间切入了智能路由，先按智能路由实时配额与策略接替，
       // 只有整个智能路由耗尽后才回落到伙伴兜底模型(2026-11-27 全面接替；含插件引擎任务)。
-      // Pass cooldown separately so the group can evaluate image capability across all eligible sources.
-      // A banner click names its source and ignores both lists.
-      const readGroupCandidate = (
-        current: FallbackRouteProfile,
-        control: { generation: number; visitedRoutes: readonly string[]; coolingRoutes?: readonly string[] },
-        recovery: ModelGroupRecovery,
-      ) => {
-        return readModelGroupFallbackCandidate?.(
-          sessionId,
-          current,
-          recovery.manual ? [] : control.visitedRoutes,
-          recovery.manual ? recovery : { ...recovery, coolingRoutes: control.coolingRoutes },
-          control.generation,
-        );
-      };
       const group = groupRecovery
-        ? await readGroupCandidate(profiles.effective, profiles.control, groupRecovery)
+        ? await readModelGroupFallbackCandidate?.(sessionId, profiles.effective,
+          groupRecovery.manual ? [] : profiles.control.visitedRoutes, groupRecovery, profiles.control.generation)
         : null;
       if (!isCurrent()) return { session: null, outcome: 'superseded' };
       if (groupRecovery?.manualOffer && !group?.candidate) return { session: null, outcome: 'exhausted' };
@@ -264,7 +248,7 @@ export function createSessionRuntimeFallback<RuntimeSession extends { agentKind:
             if (runtimeStatus?.status !== 'active') return;
             recorded = recordFailedSessionRuntimeFallbackCandidate(
               sessionId,
-              expectedGeneration,
+              profiles.control.generation,
               failed,
             );
           });
@@ -285,10 +269,13 @@ export function createSessionRuntimeFallback<RuntimeSession extends { agentKind:
         if (groupRecovery?.manualOffer) return false;
         if (!await recordFailedCandidate(failed) || !isCurrent()) return false;
         if (group && groupRecovery) {
-          const latestControl = getSessionRuntimeControlSnapshot(sessionId);
-          if (latestControl.pending || latestControl.generation !== expectedGeneration ||
+          const latestControl = currentForFallback.agentKind === 'acp'
+            ? getSessionRuntimeControlSnapshot(sessionId)
+            : (await readSessionRuntimeProfiles(sessionId))?.control ?? null;
+          if (!latestControl || latestControl.pending || latestControl.generation !== profiles.control.generation ||
               !canApplyAutomaticRuntimeSelection(sessionId, latestControl.generation)) return false;
-          const next = await readGroupCandidate(currentForFallback, latestControl, groupRecovery);
+          const next = await readModelGroupFallbackCandidate?.(sessionId, currentForFallback,
+            latestControl.visitedRoutes, groupRecovery, latestControl.generation);
           candidate = next?.candidate ?? null;
           groupLabels = next?.labels;
           groupStep = next ?? null;
@@ -314,7 +301,7 @@ export function createSessionRuntimeFallback<RuntimeSession extends { agentKind:
         const step = groupStep;
         const applyCandidate = () => withSendToSessionLock(sessionId, async () => {
           if (!isCurrent() || !sessionRuntimeControlOwnerEpochMatches(runtimeOwnerEpoch) ||
-              !canApplyAutomaticRuntimeSelection(sessionId, expectedGeneration)) {
+              !canApplyAutomaticRuntimeSelection(sessionId, profiles.control.generation)) {
             return { deferred: false, superseded: true };
           }
           const result = await applySessionRuntimeSelection(
@@ -325,7 +312,7 @@ export function createSessionRuntimeFallback<RuntimeSession extends { agentKind:
             {
               source: 'fallback',
               sessionLockHeld: true,
-              expectedGeneration,
+              expectedGeneration: profiles.control.generation,
               previousProfile: currentForFallback,
               effortExplicit: false,
               fastExplicit: false,
@@ -359,11 +346,10 @@ export function createSessionRuntimeFallback<RuntimeSession extends { agentKind:
         if (selected.agentKind !== currentForFallback.agentKind || pluginEngineChanges
           || (selected.agentDeviceId ?? null) !== (currentForFallback.agentDeviceId ?? null)
           || step?.localAccount?.changes === true) {
-          let committedGeneration: number | undefined;
           try {
             const result = await withSendToSessionLock(sessionId, async () => {
               if (!isCurrent() || !sessionRuntimeControlOwnerEpochMatches(runtimeOwnerEpoch) ||
-                  !canApplyAutomaticRuntimeSelection(sessionId, expectedGeneration)) return null;
+                  !canApplyAutomaticRuntimeSelection(sessionId, profiles.control.generation)) return null;
               const localAccount = step?.localAccount;
               const switched = await performSessionAgentSwitch(agentSwitchDeps, {
                 sessionId,
@@ -390,7 +376,7 @@ export function createSessionRuntimeFallback<RuntimeSession extends { agentKind:
               });
               if (switched.switched && sessionRuntimeControlOwnerEpochMatches(runtimeOwnerEpoch)) {
                 if (!localAccount) step?.bindCommittedRoute?.(selected);
-                committedGeneration = acceptSessionRuntimeMutation({
+                acceptSessionRuntimeMutation({
                   sessionId,
                   source: 'fallback',
                   profile: selected,
@@ -405,29 +391,12 @@ export function createSessionRuntimeFallback<RuntimeSession extends { agentKind:
               if (await advanceConfiguredRoute(selected)) continue;
               return { session: runtimeSession, outcome: 'exhausted' };
             }
-            if (!result.engineReady) {
-              // Bootstrap runs inside a committed switch. Only a definite quota refusal permits
-              // another configured hop, and only while we still own that switch's generation.
-              const code = result.bootstrapError && parseAgentErrorCode(result.bootstrapError)?.code;
-              const poolLimited = code === 'REMOTE_AGENT_GROUP_USAGE_LIMIT';
-              if (committedGeneration === undefined || result.retryPending || groupRecovery?.manual ||
-                  (!poolLimited && code !== 'SUBSCRIPTION_ACCOUNT_LIMITED' && code !== 'SUBSCRIPTION_POOL_MODEL_LIMITED')) {
-                return { session: runtimeSession, outcome: 'failed' };
-              }
-              expectedGeneration = committedGeneration;
-              currentForFallback = selected;
-              if (groupRecovery) {
-                groupRecovery = { ...groupRecovery, accountUnavailable: true, providerGroupExhausted: poolLimited || undefined };
-              }
-              if (!isCurrent() || !sessionRuntimeControlOwnerEpochMatches(runtimeOwnerEpoch) ||
-                  !canApplyAutomaticRuntimeSelection(sessionId, expectedGeneration)) {
-                return { session: runtimeSession, outcome: 'superseded' };
-              }
-              if (await advanceConfiguredRoute(selected)) continue;
-              return { session: runtimeSession, outcome: 'exhausted' };
-            }
+            // The route transaction has already committed, including a new
+            // generation. Its failed bootstrap must not resume input or advance
+            // candidates using the pre-switch profile/generation captured above.
+            if (!result.engineReady) return { session: runtimeSession, outcome: 'failed' };
           } catch (error) {
-            if (committedGeneration === undefined && await advanceConfiguredRoute(selected)) continue;
+            if (await advanceConfiguredRoute(selected)) continue;
             throw error;
           }
           log.info('automatic Bot runtime fallback switched harness', {

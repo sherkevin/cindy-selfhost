@@ -156,8 +156,6 @@ import { isTaskListBotLane, restoreArchivedTaskForSend } from '../archivedTaskRe
 import { applyAgentSwitchResumeFallbackAtomicallyWithPorts, applyAgentSwitchToSessionRowWithPorts, readLatestAgentSwitchAttribution, type AgentSwitchRowPatch } from '../agentSwitchRows.js';
 import { clearSessionRuntimeRouteChange } from '../../maker-ipc/sessionRuntimeControl.js';
 import { cleanupSessionRuntimeForTerminalStatus } from '../sessionRuntimeCleanup.js';
-import { readRemoteSessionDeletionStatus } from '../remoteSessionDeletionStatus.js';
-import { SESSION_DELETE_STATUS_CHANNEL } from '@cindy/device-link';
 import { requestSessionArchiveSync } from '../sessionArchiveSync.js';
 import { cindyMakeManager } from '../../cindy-make/manager.js';
 import { recycleCindyMakeTask } from '../../cindy-make/taskManagement.js';
@@ -1338,7 +1336,7 @@ export function registerSessionIpc(
         status === 'active' || status === 'archived' ? status : null;
       const loadRows = async () => {
         if (ids?.length === 0) return [];
-        const rows = await selectOrdinarySessionListRows(db, { cap, statusFilter, includePinned, before, ids, includePluginSession: true });
+        const rows = await selectOrdinarySessionListRows(db, { cap, statusFilter, includePinned, before, ids });
         scheduleSessionListProjectionBackfill(rows);
         return rows.map((row) =>
           projectSessionReadResult(flattenSessionReadRow(row), opts.resolveContextWindow),
@@ -1552,7 +1550,7 @@ export function registerSessionIpc(
     if (!ids.length) return [];
     const db = getDbClient().drizzle;
     const [rows, attachedIds] = await Promise.all([
-      selectSessionsByIds(db, ids, true),
+      selectSessionsByIds(db, ids),
       selectImAttachedSessionIds(db, ids),
     ]);
     return rows.map((row) => {
@@ -1573,7 +1571,7 @@ export function registerSessionIpc(
     const sid = requireString(id, 'id');
     const dbClient = getDbClient();
     const [row, imAttached] = await Promise.all([
-      selectSessionWithCount(dbClient.drizzle, sid, true),
+      selectSessionWithCount(dbClient.drizzle, sid),
       isSessionImAttachedInDb(dbClient.drizzle, sid),
     ]);
     if (!row) throwIpcError('NOT_FOUND', 'Session 不存在');
@@ -1738,7 +1736,6 @@ export function registerSessionIpc(
     return patchSessionMetaInDb(requireString(id, 'id'), { status: 'deleted' }, { unusedOnly: true });
   });
 
-  ipcMain.handle(SESSION_DELETE_STATUS_CHANNEL, (_e, ...args: unknown[]) => readRemoteSessionDeletionStatus(args));
   ipcMain.handle('local-db:sessions:patch-meta', async (_e, id: unknown, patch: unknown) => {
     const sid = requireString(id, 'id');
     const p = requireObject(patch, 'patch');
@@ -2173,7 +2170,7 @@ export async function updateSessionInDb(
 /** Sending continues an ordinary archived task (archivedTaskRestore.ts), through this status writer. */
 export async function restoreArchivedSessionForSend(
   sessionId: string,
-  options: { routeLockHeld?: boolean; signal?: AbortSignal; beforeWrite?: () => void } = {},
+  options: { routeLockHeld?: boolean; signal?: AbortSignal } = {},
 ): Promise<void> {
   await restoreArchivedTaskForSend(sessionId, options, { patchSessionMetaInDb, captureOwnerScope, isOwnerScopeCurrent });
 }

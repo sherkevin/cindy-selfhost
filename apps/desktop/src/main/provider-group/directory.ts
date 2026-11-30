@@ -494,8 +494,7 @@ export function createProviderGroupDirectory(deps: ProviderGroupDirectoryDeps): 
       const deviceReads = deviceList.filter(isControllable).map(async (device) => {
         const views = await candidateCatalog(device.deviceId);
         for (const view of views) {
-          // Merged connection IDs remain in the catalog for existing group members and shares.
-          if (!view.connected || view.suspended || view.subscriptionPoolAlias || !isSameProvider(local, view)) continue;
+          if (!view.connected || view.suspended || !isSameProvider(local, view)) continue;
           const key = providerGroupMemberKey(device.deviceId, view.id);
           candidates.push({
             key,

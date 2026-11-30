@@ -47,8 +47,7 @@ export function peerLinksStructureKey(snapshot: DeviceLinkPeerLinksSnapshot): st
         ? `|${route.pathPreference ?? 'auto'}|${route.directRttMs != null ? 1 : 0}|${route.relayRttMs != null ? 1 : 0}`
         : '';
       const peerLeg = route.peerRelayVia ? `|${route.peerRelayVia}` : '';
-      const directLeg = route.directTransport ? `|${route.directTransport}` : '';
-      return `${route.deviceId}|${route.path}${extras}${peerLeg}${directLeg}`;
+      return `${route.deviceId}|${route.path}${extras}${peerLeg}`;
     })
     .sort()
     .join('\n');

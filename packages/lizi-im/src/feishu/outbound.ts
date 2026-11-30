@@ -25,8 +25,7 @@ import { open as openFile, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import * as Lark from '@larksuiteoapi/node-sdk';
 
-import { getLog, getScope, scopeSlot } from './moduleScope.js';
-import { createRedactedFeishuRestHttp } from './restHttp.js';
+import { getLog, scopeSlot } from './moduleScope.js';
 import { buildInteractiveCardV1, buildMarkdownCardV2 } from './cards.js';
 import { decodeLaneUserId } from './codec.js';
 import * as ownerGuard from './ownerGuard.js';
@@ -416,10 +415,6 @@ export function bindClient(c: BotCredentials): void {
     appId: c.appId,
     appSecret: c.appSecret,
     domain: c.service === 'lark' ? Lark.Domain.Lark : Lark.Domain.Feishu,
-    ...(getScope().redactRestErrors && {
-      httpInstance: createRedactedFeishuRestHttp(Lark.defaultHttpInstance),
-      logger: getLog(),
-    }),
   });
 }
 

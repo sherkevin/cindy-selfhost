@@ -85,8 +85,6 @@ function worktreeRecycleDescriptionKey(reason: WorktreeRecycleStatus['reason']):
   switch (reason) {
     case 'conflict':
       return 'ccAgent.sidebar.inbox.health.worktreeRecycleConflictDesc';
-    case 'submodule':
-      return 'ccAgent.sidebar.inbox.health.worktreeRecycleSubmoduleDesc';
     case 'identity':
       return 'ccAgent.sidebar.inbox.health.worktreeRecycleIdentityDesc';
     case 'storage':

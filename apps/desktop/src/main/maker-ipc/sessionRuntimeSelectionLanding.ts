@@ -18,7 +18,6 @@ import { hasBuiltinAgentKind } from '../maker-host/engineKind.js';
 import { getDbClient } from '../localDb/client/current.js';
 import { sessions } from '../localDb/schema.js';
 import { getActiveCatalog } from '../maker-host/active-catalog.js';
-import { readProvidersForSessionModelRecovery } from '../maker-host/provider-service.js';
 import { getSessionEffort, getSessionFastMode } from '../maker-host/session-effort-store.js';
 import { getSessionProvider, hasSessionProvider } from '../maker-host/session-provider-store.js';
 import type { Logger } from '../logger.js';
@@ -155,10 +154,9 @@ export function createRecoverRenamedSessionModelOnSend(ports: {
   getDesktopProviderService: () => Pick<ReturnType<typeof import('../maker-host/createDesktopProviderService.js').getDesktopProviderService>, 'listProviders'>;
   readSessionRuntimeProfiles: ReturnType<typeof createReadSessionRuntimeProfiles>;
   handleSetModel: ReturnType<typeof createHandleSetModel>;
-}): (sessionId: string, assertCurrent?: () => void) => Promise<void> {
+}): (sessionId: string) => Promise<void> {
   const { agentSwitchPending, getDesktopProviderService, readSessionRuntimeProfiles, handleSetModel } = ports;
-  return async (sessionId, assertCurrent) => {
-    assertCurrent?.();
+  return async (sessionId) => {
     if (agentSwitchPending.get(sessionId)) return;
     const [row] = await getDbClient().drizzle.select({
       status: sessions.status,
@@ -172,13 +170,11 @@ export function createRecoverRenamedSessionModelOnSend(ports: {
     }).from(sessions).where(eq(sessions.id, sessionId)).limit(1);
     if (!row || row.status !== 'active' || !row.providerId ||
         row.remoteHostId || row.agentDeviceId || isPluginEngineKind(row.agentKind)) return;
-    assertCurrent?.();
-    const providers = await readProvidersForSessionModelRecovery(
-      getDesktopProviderService(), getActiveCatalog, row.providerId, dbToMakerAgentKind(row.agentKind),
-    );
-    assertCurrent?.();
+    const providers = await getDesktopProviderService().listProviders({
+      allowSideEffects: false,
+      catalog: getActiveCatalog(),
+    });
     const profiles = await readSessionRuntimeProfiles(sessionId);
-    assertCurrent?.();
     await recoverRenamedSessionModelBeforeSend({
       route: { ...row, agentKind: dbToMakerAgentKind(row.agentKind) },
       effectiveRoute: profiles?.effective ?? null,
@@ -190,7 +186,6 @@ export function createRecoverRenamedSessionModelOnSend(ports: {
         {
           source: 'agent', sessionLockHeld: true, applyingUserSelectionOnSend: true,
           persistRenamedSessionModel: true,
-          assertSelectionCurrent: assertCurrent,
           expectedGeneration: getSessionRuntimeControlSnapshot(sessionId).generation,
         },
       ),

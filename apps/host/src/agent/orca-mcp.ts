@@ -22,13 +22,11 @@ import { buildLocalProviderRoutingContext, localAvailableModels } from '../../..
 import { pluginEngineDescriptors } from '../../../desktop/src/main/maker-ipc/pluginEnginesIpc.js';
 import { markKnownOrcaWorkerSession } from '../../../desktop/src/main/maker-ipc/orcaManualInterrupt.js';
 import { getSessionRuntimeControlSnapshot } from '../../../desktop/src/main/maker-ipc/sessionRuntimeControl.js';
-import type { OrcaWorkerApprovalContext } from '../../../desktop/src/main/maker-ipc/orcaWorkerApprovalContext.js';
 import type { HostOrca } from './orca.js';
 import type { createHostRuntimeSelection } from './runtime-selection.js';
 
 interface OrcaMcpPorts {
   orca: HostOrca;
-  approval?: OrcaWorkerApprovalContext;
   getMaker(): Maker;
   readProviderViews(): Promise<ProviderView[]>;
   selection: Pick<ReturnType<typeof createHostRuntimeSelection>, 'setOrcaWorkerRuntime'>;
@@ -125,7 +123,7 @@ export function createHostOrcaMcp(ports: OrcaMcpPorts) {
         if (await orca.remoteWorkers.isRemoteWorker(found.sessionId))
           return { ok: false as const, errorCode: 'REMOTE_WORKER_NOT_SUPPORTED' as const,
             message: 'This Worker runs on another computer; change its model on that computer.' };
-        await orca.assertOrcaTaskExecution(found.sessionId, row);
+        await orca.assertLocalExecution(found.sessionId, row);
         if (row.agentKind === 'acp') return { ok: false as const, errorCode: 'UNSUPPORTED_CAPABILITY' as const,
           message: "Change the plugin engine's model in the Worker's own task" };
         orca.assertWorkerOptions(patch);
@@ -162,8 +160,10 @@ export function createHostOrcaMcp(ports: OrcaMcpPorts) {
               context.availability[kind], context.resolveDefaultProviderIdForModel, kind)])),
         };
       }),
-    getWorkspaceInfo: ({ leadSessionId }) => fromLead(leadSessionId,
-      () => getOrcaWorkspaceInfoReadOnly(diagnostics, leadSessionId, orca.remoteWorkers.listExecutionDirectory)),
+    getWorkspaceInfo: ({ leadSessionId }) => fromLead(leadSessionId, async () => {
+      const result = await getOrcaWorkspaceInfoReadOnly(diagnostics, leadSessionId, orca.remoteWorkers.listExecutionDevices);
+      return result.ok ? result : { ...result, errorCode: 'INTERNAL' as const };
+    }),
     getWorkerStatus: ({ leadSessionId, workerId }) =>
       fromLead(leadSessionId, () => getOrcaWorkerDiagnosticStatusReadOnly(diagnostics, leadSessionId, workerId)),
     readWorker: ({ leadSessionId, workerId }) =>
@@ -203,5 +203,5 @@ export function createHostOrcaMcp(ports: OrcaMcpPorts) {
     },
   });
   orca.bindRestoredReportAcceptance(bridge.prepareLeadReportAcceptance);
-  return { deps: { ...deps, ...ports.approval?.catalogLookups(deps) }, bridge };
+  return { deps, bridge };
 }

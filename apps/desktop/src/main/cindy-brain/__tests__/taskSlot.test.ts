@@ -84,8 +84,7 @@ describe('plugin task pipe', () => {
     }
     expect(await handlePluginTaskRequest('p', { type: 'tasks-request', kind: 'capabilities' }, deps))
       // runPreview is the feature flag plugins check before reading getRun().preview (2026-11-17).
-      // imProjectRestore advertises archived IM task restoration via followImProject (2026-11-30).
-      .toMatchObject({ ok: true, data: { remoteRoutes: true, runPreview: true, imProjectRestore: true } });
+      .toMatchObject({ ok: true, data: { remoteRoutes: true, runPreview: true } });
   });
   it('round-trips collapsed context with screenshots while model history retains the full material', () => {
     const message = buildPluginMessage('Look here', 'Window text and pointer coordinates', 'Attached context');

@@ -306,12 +306,8 @@ export function OwnRemoteProviderDetail({ entry, pendingShareRequests = 0, onMan
                 ? 'settings.providers.pill.hidden'
                 : 'settings.providers.remote.statusReady')}
           </span>
-          {onManage && (
-            <ProviderShareEntryButton
-              groupSize={entry.group ? entry.group.members.length : null}
-              pendingCount={pendingShareRequests}
-              onOpen={onManage}
-            />
+          {entry.group && onManage && (
+            <ProviderShareEntryButton groupSize={entry.group.members.length} pendingCount={pendingShareRequests} onOpen={onManage} />
           )}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>

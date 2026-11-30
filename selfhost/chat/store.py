@@ -1,0 +1,295 @@
+"""Independent implementation of the public Cindy desktop/mobile group chat contract."""
+import hashlib
+import json
+import secrets
+import sqlite3
+import uuid
+from contextlib import contextmanager
+from datetime import datetime, timezone
+
+
+class ApiError(Exception):
+    def __init__(self, status, code):
+        super().__init__(code)
+        self.status, self.code = status, code
+
+
+def check(condition, code="INVALID_PARAMS", status=400):
+    if not condition:
+        raise ApiError(status, code)
+
+
+def string(value, length, strip=False):
+    check(isinstance(value, str))
+    value = value.strip() if strip else value
+    check(0 < len(value) <= length)
+    return value
+
+
+def natural(value, maximum=2**63 - 1):
+    raw = str(value)
+    check(len(raw) <= 19 and raw.isascii() and raw.isdecimal())
+    result = int(raw)
+    check(result <= maximum)
+    return result
+
+
+def uid():
+    return str(uuid.uuid4())
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def encode(value):
+    return json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
+
+
+def digest(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS actors (
+    id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES actors(id), kind TEXT NOT NULL,
+    name TEXT NOT NULL, external TEXT, UNIQUE(owner,external)
+);
+CREATE TABLE IF NOT EXISTS credentials (
+    hash TEXT PRIMARY KEY, actor TEXT NOT NULL REFERENCES actors(id)
+);
+CREATE TABLE IF NOT EXISTS rooms (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 1, seq INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS members (
+    room TEXT NOT NULL REFERENCES rooms(id), actor TEXT NOT NULL REFERENCES actors(id),
+    role TEXT NOT NULL, PRIMARY KEY(room,actor)
+);
+CREATE TABLE IF NOT EXISTS messages (
+    room TEXT NOT NULL REFERENCES rooms(id), id TEXT PRIMARY KEY, seq INTEGER NOT NULL,
+    root TEXT REFERENCES messages(id), body TEXT NOT NULL, UNIQUE(room,seq)
+);
+CREATE INDEX IF NOT EXISTS thread_page ON messages(room,root,seq);
+CREATE TABLE IF NOT EXISTS reads (
+    room TEXT NOT NULL, actor TEXT NOT NULL, thread TEXT NOT NULL, seq INTEGER NOT NULL,
+    PRIMARY KEY(room,actor,thread)
+);
+CREATE TABLE IF NOT EXISTS events (
+    scope TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(scope,seq)
+);
+CREATE TABLE IF NOT EXISTS receipts (
+    actor TEXT NOT NULL,path TEXT NOT NULL,op TEXT NOT NULL,hash TEXT NOT NULL,result TEXT NOT NULL,
+    PRIMARY KEY(actor,path,op)
+);
+"""
+
+
+class Store:
+    def __init__(self, path):
+        self.db = sqlite3.connect(path, isolation_level=None, timeout=5)
+        self.db.row_factory = sqlite3.Row
+        self.db.execute("PRAGMA foreign_keys=ON")
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.executescript(SCHEMA)
+        from work_queue import GroupWork
+        self.work = GroupWork(self)
+
+    @contextmanager
+    def transaction(self, write=False):
+        self.db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+        try:
+            yield
+            self.db.commit()
+        except BaseException:
+            self.db.rollback()
+            raise
+
+    def create_user(self, name):
+        name = string(name, 100, strip=True)
+        actor, token = uid(), secrets.token_urlsafe(32)
+        with self.transaction(True):
+            self.db.execute("INSERT INTO actors VALUES(?,?,'human',?,NULL)", (actor, actor, name))
+            self.db.execute("INSERT INTO credentials VALUES(?,?)", (digest(token), actor))
+        return {"actorId": actor, "token": token}
+
+    def authenticate(self, token):
+        check(isinstance(token, str) and 0 < len(token) <= 4096, "INVALID_TOKEN", 401)
+        row = self.db.execute("SELECT actor FROM credentials WHERE hash=?", (digest(token),)).fetchone()
+        check(row, "INVALID_TOKEN", 401)
+        return row[0]
+
+    def actor(self, actor):
+        row = self.db.execute("SELECT * FROM actors WHERE id=?", (actor,)).fetchone()
+        check(row, "ACTOR_NOT_FOUND", 404)
+        return row
+
+    @staticmethod
+    def actor_view(a):
+        return {"id": a["id"], "kind": a["kind"], "name": a["name"], "externalId": a["external"],
+                "avatar": None}
+
+    def role(self, room, actor):
+        row = self.db.execute("SELECT role FROM members WHERE room=? AND actor=?", (room, actor)).fetchone()
+        check(row, "NOT_MEMBER", 403)
+        return row[0]
+
+    def room_view(self, row):
+        return {"id": row["id"], "name": row["name"], "kind": "group", "state": "joined",
+                "topic": "", "description": "", "response_mode": "mentioned", "speaking_mode": "auto",
+                "created_at": row["created"], "updated_at": row["updated"], "revision": row["revision"],
+                "head": str(row["seq"]), "archived": False, "assistant": False}
+
+    def members(self, room):
+        rows = self.db.execute("""SELECT a.*,m.role,o.name AS owner_name FROM members m
+            JOIN actors a ON a.id=m.actor JOIN actors o ON o.id=a.owner WHERE m.room=?
+            ORDER BY m.rowid""", (room,))
+        return [dict(self.actor_view(a), state="joined", role=a["role"], displayName=a["name"],
+                     ownerActorId=a["owner"], ownerName=a["owner_name"], nickname=None,
+                     guestAccess="none", accessRevision=1) for a in rows]
+
+    def owned_bot(self, user, actor):
+        a = self.actor(string(actor, 100))
+        check(a["owner"] == user and a["kind"] == "bot", "ACTOR_NOT_OWNED", 403)
+        return a
+
+    def emit(self, scope, kind, entity, data=None):
+        event = {"type": kind, "entityId": entity, "data": data or {}}
+        self.db.execute("""INSERT INTO events(scope,seq,data)
+            SELECT ?,COALESCE(MAX(seq),0)+1,? FROM events WHERE scope=?""", (scope, encode(event), scope))
+
+    def cursor(self, scope):
+        return self.db.execute("SELECT COALESCE(MAX(seq),0) FROM events WHERE scope=?", (scope,)).fetchone()[0]
+
+    def changes(self, user, scope, after, limit=100):
+        after = natural(after)
+        check(isinstance(scope, str) and len(scope) <= 128)
+        section, _, key = scope.partition(":")
+        if section == "conversation":
+            self.role(key, user)
+        else:
+            check(section == "actor" and key == user, "FORBIDDEN", 403)
+        check(after <= self.cursor(scope), "INVALID_CURSOR", 400)
+        rows = list(self.db.execute("""SELECT seq,data FROM events WHERE scope=? AND seq>?
+            ORDER BY seq LIMIT ?""", (scope, after, limit+1)))
+        result = rows[:limit]
+        return {"changes": [json.loads(r["data"]) for r in result],
+                "cursor": str(result[-1]["seq"] if result else after), "hasMore": len(rows) > limit}
+
+    def register_bot(self, user, body):
+        check(body.get("kind") == "bot")
+        external, name = string(body.get("externalId"), 256), string(body.get("name"), 100, True)
+        self.db.execute("""INSERT INTO actors VALUES(?,?,'bot',?,?)
+            ON CONFLICT(owner,external) DO NOTHING""", (uid(), user, name, external))
+        a = self.db.execute("SELECT * FROM actors WHERE owner=? AND external=?", (user, external)).fetchone()
+        return self.actor_view(a)
+
+    def create_room(self, user, body):
+        check(body.get("kind") == "group")
+        name = string(body.get("name"), 40, True)
+        participants = body.get("participants", [])
+        check(isinstance(participants, list) and len(participants) <= 6)
+        ids = {self.owned_bot(user, actor)["id"] for actor in participants}
+        room, created = uid(), now()
+        self.db.execute("INSERT INTO rooms(id,name,created,updated) VALUES(?,?,?,?)",
+                        (room, name, created, created))
+        self.db.execute("INSERT INTO members VALUES(?,?,'owner')", (room, user))
+        self.db.executemany("INSERT INTO members VALUES(?,?,'member')", [(room, a) for a in ids])
+        self.emit("actor:"+user, "membership.changed", room)
+        self.emit("conversation:"+room, "conversation.updated", room)
+        return {"id": room}
+
+    def change_member(self, room, user, actor, role, body):
+        target = string(body.get("actorId"), 100)
+        action = body.get("action")
+        if action == "leave":
+            check(target == actor and role != "owner", "FORBIDDEN", 403)
+        else:
+            check(role == "owner", "FORBIDDEN", 403)
+            check(action in ("invite", "remove"), "UNSUPPORTED_CAPABILITY", 400)
+            self.owned_bot(user, target)
+        if action == "invite":
+            self.db.execute("INSERT OR IGNORE INTO members VALUES(?,?,'member')", (room, target))
+        else:
+            self.db.execute("DELETE FROM members WHERE room=? AND actor=?", (room, target))
+            self.work.revoke(room, target)
+        self.db.execute("UPDATE rooms SET revision=revision+1, updated=? WHERE id=?", (now(),room))
+        self.emit("conversation:"+room, "membership.changed", target)
+        self.emit("actor:"+user, "membership.changed", room)
+        return {}
+
+    def message(self, room, message_id):
+        row = self.db.execute("SELECT body FROM messages WHERE room=? AND id=?", (room, message_id)).fetchone()
+        check(row, "MESSAGE_NOT_FOUND", 404)
+        return json.loads(row[0])
+
+    def post(self, room, actor, body, *, depth=0, origin=None):
+        allowed = {"operationId", "content", "mentions", "threadRootId", "deferExecution"}
+        check(not (set(body)-allowed) and not body.get("deferExecution"), "UNSUPPORTED_CAPABILITY", 400)
+        blocks = body.get("content")
+        check(isinstance(blocks, list) and 0 < len(blocks) <= 32)
+        a = self.actor(actor)
+        text_limit = 16000 if a["kind"] == "bot" else 8000
+        for block in blocks:
+            # The stock host retries without its optional work-record locator on INVALID_PARAMS.
+            check(isinstance(block, dict) and set(block) == {"type","text"} and block["type"] == "text",
+                  "INVALID_PARAMS", 400)
+            string(block["text"], text_limit)
+        check(sum(len(b["text"]) for b in blocks) <= text_limit)
+        mentions = body.get("mentions", [])
+        check(isinstance(mentions, list) and len(mentions) <= 100)
+        for mentioned in mentions:
+            self.role(room, string(mentioned,100))
+        root = body.get("threadRootId")
+        if root is not None:
+            original = self.message(room, string(root, 100))
+            check(original["threadRootId"] is None, "INVALID_THREAD")
+        stamp, mid = now(), uid()
+        self.db.execute("UPDATE rooms SET seq=seq+1,updated=? WHERE id=?", (stamp,room))
+        seq = self.db.execute("SELECT seq FROM rooms WHERE id=?", (room,)).fetchone()[0]
+        result = {"id": mid, "seq": str(seq), "authorId": actor,
+                  "author": {"kind": a["kind"], "name": a["name"]}, "content": blocks,
+                  "createdAt": stamp, "deleted": False, "revision": 1, "threadRootId": root,
+                  "mentions": list(dict.fromkeys(mentions)), "reactions": [], "replyCount": 0}
+        self.db.execute("INSERT INTO messages VALUES(?,?,?,?,?)", (room,mid,seq,root,encode(result)))
+        if root:
+            original["replyCount"] += 1
+            self.db.execute("UPDATE messages SET body=? WHERE room=? AND id=?", (encode(original),room,root))
+            self.emit("conversation:"+room, "message.updated", root, {"message": original})
+        self.emit("conversation:"+room, "message.created", mid, {"message": result})
+        self.work.enqueue(room, result, depth, origin)
+        return result
+
+    def page(self, room, query):
+        size = natural(query.get("limit", 100), 100)
+        check(size > 0)
+        before = natural(query.get("before", 2**63-1))
+        filters, params = ["room=?", "seq<?"], [room,before]
+        if query.get("all") != "true":
+            filters.append("root IS ?")
+            params.append(query.get("threadRootId") or None)
+        sql = "SELECT body FROM messages WHERE "+" AND ".join(filters)+" ORDER BY seq DESC LIMIT ?"
+        return [json.loads(r[0]) for r in self.db.execute(sql, (*params,size))]
+
+    def snapshot(self, room, actor):
+        row = self.db.execute("SELECT * FROM rooms WHERE id=?", (room,)).fetchone()
+        reads = self.db.execute("SELECT thread,seq FROM reads WHERE room=? AND actor=?", (room,actor))
+        return {"room": self.room_view(row), "members": self.members(room),
+                "messages": self.page(room, {}), "cursor": str(self.cursor("conversation:"+room)),
+                "reads": [{"thread_key": r[0], "read_seq": str(r[1])} for r in reads]}
+
+    def read(self, room, actor, body):
+        check(not set(body)-{"operationId","readSeq","threadRootId"}, "UNSUPPORTED_CAPABILITY", 400)
+        thread = body.get("threadRootId")
+        if thread is not None:
+            check(self.message(room, string(thread,100))["threadRootId"] is None, "INVALID_THREAD")
+        seq = natural(body.get("readSeq"))
+        head = self.db.execute("SELECT seq FROM rooms WHERE id=?", (room,)).fetchone()[0]
+        check(seq <= head)
+        self.db.execute("""INSERT INTO reads VALUES(?,?,?,?) ON CONFLICT(room,actor,thread)
+            DO UPDATE SET seq=max(seq,excluded.seq)""", (room,actor,thread or "main",seq))
+        read = self.db.execute("SELECT seq FROM reads WHERE room=? AND actor=? AND thread=?",
+                               (room,actor,thread or "main")).fetchone()[0]
+        result = {"readSeq": str(read), "threadRootId": thread}
+        self.emit("actor:"+actor,"read.changed",room,result)
+        return result

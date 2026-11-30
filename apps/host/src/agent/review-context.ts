@@ -1,6 +1,5 @@
 import type { AutoReviewDelegate } from '@cindy/maker-core';
 import { createPluginTaskReviewResolver } from '../../../desktop/src/main/maker-ipc/pluginTaskReviewContext.js';
-import type { OrcaWorkerApprovalContext } from '../../../desktop/src/main/maker-ipc/orcaWorkerApprovalContext.js';
 
 /** The client id prefix of plugin target inputs (cindy-brain/pluginTargetSlot.ts). */
 const PLUGIN_TARGET_CLIENT_ID_PREFIX = 'plugin-target:';
@@ -17,13 +16,11 @@ export const HOST_PLUGIN_DELEGATION_UNAVAILABLE = 'Plugin-delegated tasks are no
  */
 export function createHostReviewContextResolver(options: {
   acceptedInput(sessionId: string): { clientId: string } | null | undefined;
-  orcaWorkerApproval?: OrcaWorkerApprovalContext;
 }): NonNullable<AutoReviewDelegate['prepareRequest']> {
-  const resolve = createPluginTaskReviewResolver(async sessionId => {
+  return createPluginTaskReviewResolver(async sessionId => {
     if (options.acceptedInput(sessionId)?.clientId.startsWith(PLUGIN_TARGET_CLIENT_ID_PREFIX)) {
       throw new Error(HOST_PLUGIN_DELEGATION_UNAVAILABLE);
     }
     return null;
   });
-  return options.orcaWorkerApproval?.reviewContext(resolve) ?? resolve;
 }

@@ -1,0 +1,1 @@
+The application and its libraries use upstream v0.1.150 (49da5e4). The fork retains the GitHub Actions workflows already present on its default branch at df34e7e. The authors of this release tested the selfhost subtree separately.

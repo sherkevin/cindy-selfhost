@@ -26,9 +26,6 @@
 
 import type { IMErrorCode, IMStatus } from '@cindy/im';
 
-import type { OfficialTelegramStatus } from '../../shared/hookControlIpc.js';
-import { pickOfficialTelegramStatus } from '../hook-control/officialTelegramStatus.js';
-
 import { createLogger } from '../logger.js';
 import { throwIpcError } from '../utils/ipcValidate.js';
 
@@ -44,14 +41,6 @@ export interface TelegramRemoteSource {
 }
 
 let source: TelegramRemoteSource | null = null;
-let readOfficialStatus: (() => OfficialTelegramStatus | undefined) | null = null;
-
-export function setOfficialTelegramRemoteStatus(next: () => OfficialTelegramStatus | undefined): void {
-  readOfficialStatus = next;
-}
-export function readOfficialTelegramRemoteStatus(): OfficialTelegramStatus | undefined {
-  return readOfficialStatus?.();
-}
 
 /**
  * 由 bootstrap 在 IM 接线期注入 —— **刻意不静态 import im/host**:
@@ -78,8 +67,6 @@ export interface TelegramRemoteStatus {
   reason: string | null;
   /** 稳定错误分类;控制端按它取本地化文案, 不直接显示 reason。 */
   code: IMErrorCode | null;
-  /** When absent, the target did not declare official Telegram status. */
-  official?: OfficialTelegramStatus;
 }
 
 const NOT_CONFIGURED: TelegramRemoteStatus = { kind: 'idle', appId: null, reason: null, code: null };
@@ -150,22 +137,13 @@ async function requestOffline(
   return projected;
 }
 
-export function createTelegramRemoteControl(
-  readSource: () => TelegramRemoteSource | null,
-  getOfficial?: () => OfficialTelegramStatus | undefined,
-) {
-  function withOfficial(personal: TelegramRemoteStatus): TelegramRemoteStatus {
-    const official = getOfficial?.();
-    return official ? { ...personal, official: pickOfficialTelegramStatus(official) } : personal;
-  }
+export function createTelegramRemoteControl(readSource: () => TelegramRemoteSource | null) {
   return {
-    readTelegramRemoteStatus: () => withOfficial(projectStatus(readSource())),
-    async setTelegramRemoteOnline(arg: unknown, assertAllowed?: () => void) {
-      return withOfficial(await requestOffline(readSource, arg, assertAllowed));
-    },
+    readTelegramRemoteStatus: () => projectStatus(readSource()),
+    setTelegramRemoteOnline: (arg: unknown, assertAllowed?: () => void) => requestOffline(readSource, arg, assertAllowed),
   };
 }
 
-const desktop = createTelegramRemoteControl(() => source, () => readOfficialStatus?.());
+const desktop = createTelegramRemoteControl(() => source);
 export const readTelegramRemoteStatus = desktop.readTelegramRemoteStatus;
 export const setTelegramRemoteOnline = (arg: unknown) => desktop.setTelegramRemoteOnline(arg);

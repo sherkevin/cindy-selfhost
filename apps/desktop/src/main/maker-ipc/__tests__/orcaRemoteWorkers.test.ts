@@ -58,7 +58,6 @@ const fail = (code: string, message: string): InvokeResultPayload =>
 function setup(opts: {
   getOwnerToken?: () => unknown;
   devices?: DeviceLinkDeviceView[];
-  directoryState?: { stale?: boolean; partial?: boolean };
   handle?: (deviceId: string, channel: string, args: unknown[]) => InvokeResultPayload | undefined | Promise<InvokeResultPayload | undefined>;
   getTeamService?: () => OrcaTeamService | null;
 } = {}) {
@@ -102,7 +101,7 @@ function setup(opts: {
   const workers = createOrcaRemoteWorkers({
     getOwnerToken: opts.getOwnerToken,
     remoteInvoke,
-    listDevices: async () => ({ devices, ...opts.directoryState }),
+    listDevices: async () => ({ devices }),
     getTeamService: opts.getTeamService ?? (() => null),
     notifyBlockedInput: vi.fn(),
     broadcastOrcaWorkerChanged: vi.fn(),
@@ -227,20 +226,6 @@ describe('execution devices', () => {
       'b',
       'old-pc',
     ]);
-  });
-
-  // A usable display row from a degraded directory must not prove membership to Auto review.
-  it.each([
-    [{}, true],
-    [{ stale: true }, false],
-    [{ partial: true }, false],
-  ] as const)('keeps lookup provenance for directory state %j', async (directoryState, authoritative) => {
-    const { workers, remoteInvoke } = setup({ directoryState });
-    await expect(workers.listExecutionDirectory()).resolves.toEqual({
-      authoritative,
-      devices: [{ deviceId: 'mac-mini', name: 'Mac mini', platform: 'darwin', supported: true }],
-    });
-    expect(remoteInvoke).toHaveBeenCalledExactlyOnceWith('mac-mini', 'maker:orca:remote-worker:caps', []);
   });
 });
 

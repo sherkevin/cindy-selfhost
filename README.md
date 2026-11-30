@@ -1,8 +1,8 @@
 # Cindy Selfhost
 
-An independent community fork of Cindy v0.1.150, with an Apache-2.0 self-hosted text group service, a durable mention queue and reproducible compatibility tests. The first release has passed HTTPS and WebSocket tests with the original mobile client modules. Native app login, real cross-machine agent execution and full offline operation are still under development.
+An independent community fork of Cindy v0.1.150. You can host text groups, a durable mention queue and personal email-code sign-in on your own server. The upstream auth client and mobile chat modules work with these services in isolated tests. The upstream same-account device relay also passed its signed pairing and reconnection tests. Full native apps, cross-host model execution and independence from all Cindy services still need acceptance testing.
 
-[Self-hosted edition and quick start](selfhost/README.md) · [Compatibility evidence](selfhost/tests/UPSTREAM-MOBILE.zh-CN.md) · [Open-source scope and roadmap](selfhost/docs/UPSTREAM.zh-CN.md)
+[Self-hosted edition and quick start](selfhost/README.md) · [Feature matrix](selfhost/docs/PARITY.zh-CN.md) · [Email login](selfhost/tests/UPSTREAM-AUTH.zh-CN.md) · [Device relay](selfhost/tests/DEVICE-LINK.zh-CN.md)
 
 ## Upstream Cindy documentation
 

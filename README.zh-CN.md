@@ -1,8 +1,8 @@
 # Cindy Selfhost 社区自托管版
 
-本仓以 Cindy v0.1.150 完整源码为基础，新增自建文本群聊、持久化点名队列和可复跑的兼容测试。首版已通过真实移动端协议模块的 HTTPS 和 WebSocket 测试。原生客户端自建登录、真实跨机智能体协作及整套产品去云仍在建设中。
+本仓基于 Cindy v0.1.150 的公开源码。你可以自建文字群聊、点名任务队列和个人邮箱登录服务。原版登录组件、移动聊天模块和同账号设备中转已通过隔离测试。原生客户端完整操作、真实智能体跨机协作及整个产品独立于官方云的情况，将逐项验收。
 
-[自托管版使用说明](selfhost/README.md) · [实测结果](selfhost/tests/UPSTREAM-MOBILE.zh-CN.md) · [工具与源码核查](selfhost/docs/TOOLS.zh-CN.md) · [功能差距](selfhost/docs/UPSTREAM.zh-CN.md)
+[自托管版使用说明](selfhost/README.md) · [功能矩阵](selfhost/docs/PARITY.zh-CN.md) · [邮箱登录实测](selfhost/tests/UPSTREAM-AUTH.zh-CN.md) · [设备中转实测](selfhost/tests/DEVICE-LINK.zh-CN.md)
 
 ## 上游 Cindy 项目说明
 

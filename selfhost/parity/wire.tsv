@@ -1,0 +1,528 @@
+subsystem	signal	method	shape	path_or_discriminator	source	line
+chat-desktop	HTTP	GET	expression	route	apps/desktop/src/main/maker-ipc/chatServer.ts	529
+chat-desktop	HTTP	POST	template	`/conversations/${roomId}/messages/${sourceId}/cancel-planning`	apps/desktop/src/main/maker-ipc/chatServer.ts	661
+chat-desktop	HTTP	GET	template	`/conversations/${groupId}/messages/${messageId}`	apps/desktop/src/main/maker-ipc/chatServer.ts	798
+chat-desktop	HTTP	GET	template	`/conversations/${groupId}/snapshot`	apps/desktop/src/main/maker-ipc/chatServer.ts	802
+chat-desktop	HTTP	GET	template	`/conversations/${groupId}/media/${block.mediaId}`	apps/desktop/src/main/maker-ipc/chatServer.ts	822
+chat-desktop	HTTP	GET	template	`/conversations/${groupId}/messages/${messageId}`	apps/desktop/src/main/maker-ipc/chatServer.ts	827
+chat-desktop	HTTP	GET	template	`/conversations/${roomId}/messages?threadRootId=${rootId}&limit=${limit}${before ? `&before=${before}` : ''}`	apps/desktop/src/main/maker-ipc/chatServer.ts	989
+chat-desktop	HTTP	GET	template	`/conversations/${roomId}/messages?${query}`	apps/desktop/src/main/maker-ipc/chatServer.ts	1056
+chat-desktop	HTTP	PATCH	template	`/conversations/${room}`	apps/desktop/src/main/maker-ipc/chatServer.ts	1107
+chat-desktop	HTTP	GET	template	`/conversations/${room}/import/plan-source?sourceId=${source}&planId=${plan.id}`	apps/desktop/src/main/maker-ipc/chatServer.ts	1112
+chat-desktop	HTTP	POST	template	`/conversations/${room}/plans`	apps/desktop/src/main/maker-ipc/chatServer.ts	1114
+chat-desktop	HTTP	POST	literal	/actors	apps/desktop/src/main/maker-ipc/chatServer.ts	1157
+chat-desktop	HTTP	GET	template	`/conversations/${roomId}/snapshot`	apps/desktop/src/main/maker-ipc/chatServer.ts	1514
+chat-desktop	HTTP	GET	template	`/conversations/${roomId}/snapshot`	apps/desktop/src/main/maker-ipc/chatServer.ts	1769
+chat-desktop	HTTP	GET	template	`/conversations/${roomId}/messages/${messageId}`	apps/desktop/src/main/maker-ipc/chatServer.ts	2167
+chat-desktop	HTTP	POST	template	`/conversations/${roomId}/read`	apps/desktop/src/main/maker-ipc/chatServer.ts	2431
+chat-desktop	HTTP	GET	template	`/conversations/${i.groupId}/members`	apps/desktop/src/main/maker-ipc/chatServer.ts	2502
+chat-desktop	HTTP	GET	template	`/conversations/${i.groupId}/messages/${i.rootId}`	apps/desktop/src/main/maker-ipc/chatServer.ts	2503
+chat-desktop	HTTP	GET	template	`/conversations/${i.groupId}/messages?${query}`	apps/desktop/src/main/maker-ipc/chatServer.ts	2504
+chat-desktop	HTTP	GET	template	`/conversations/${roomId}/messages?${query}`	apps/desktop/src/main/maker-ipc/chatServer.ts	2577
+chat-desktop	HTTP	GET	template	`/conversations/${room}/plans?ids=${i.planId}`	apps/desktop/src/main/maker-ipc/chatServer.ts	2802
+chat-desktop	HTTP	POST	template	`/conversations/${room}/plans/${plan.id}`	apps/desktop/src/main/maker-ipc/chatServer.ts	2817
+chat-desktop	HTTP	GET	template	`/conversations/${roomId}/plans`	apps/desktop/src/main/maker-ipc/chatServer.ts	2850
+chat-desktop	HTTP	POST	template	`/conversations/${roomId}/plans/${plan.id}`	apps/desktop/src/main/maker-ipc/chatServer.ts	2863
+chat-desktop	HTTP	GET	template	`/conversations/${s.room.id}/plans`	apps/desktop/src/main/maker-ipc/chatServer.ts	2891
+chat-desktop	HTTP	POST	template	`/conversations/${s.room.id}/plans`	apps/desktop/src/main/maker-ipc/chatServer.ts	2905
+chat-desktop	HTTP	POST	template	`/conversations/${s.room.id}/messages/${sourceId}/continue`	apps/desktop/src/main/maker-ipc/chatServer.ts	2908
+chat-desktop	HTTP	POST	template	`/conversations/${s.room.id}/messages/${sourceId}/continue`	apps/desktop/src/main/maker-ipc/chatServer.ts	2913
+chat-desktop	HTTP	POST	template	`/conversations/${roomId}/messages/${sourceId}/continue`	apps/desktop/src/main/maker-ipc/chatServer.ts	2931
+chat-desktop	HTTP	POST	template	`/conversations/${s.room.id}/plans`	apps/desktop/src/main/maker-ipc/chatServer.ts	2957
+chat-desktop	HTTP	POST	template	`/conversations/${s.room.id}/plans/${plan.id}`	apps/desktop/src/main/maker-ipc/chatServer.ts	2965
+chat-desktop	HTTP	POST	template	`/conversations/${run.execution.conversation_id}/${run.execution.mask_owner_id ? 'mask/' : ''}executions/${run.execution.id}`	apps/desktop/src/main/maker-ipc/chatServer.ts	2970
+chat-desktop	HTTP	POST	template	`/conversations/${run.execution.conversation_id}/messages`	apps/desktop/src/main/maker-ipc/chatServer.ts	3003
+chat-desktop	HTTP	POST	template	`/conversations/${roomId}/messages`	apps/desktop/src/main/maker-ipc/chatServer.ts	3028
+chat-desktop	HTTP	PATCH	template	`/conversations/${roomId}/messages/${id.parse(messageId)}`	apps/desktop/src/main/maker-ipc/chatServer.ts	3029
+chat-desktop	HTTP	GET	template	`/conversations/${execution.conversation_id}/members`	apps/desktop/src/main/maker-ipc/chatServer.ts	3069
+chat-desktop	HTTP	GET	template	`/conversations/${execution.conversation_id}/mask`	apps/desktop/src/main/maker-ipc/chatServer.ts	3080
+chat-desktop	HTTP	GET	template	`/conversations/${execution.conversation_id}/members`	apps/desktop/src/main/maker-ipc/chatServer.ts	3090
+chat-desktop	HTTP	GET	template	`/conversations/${roomId}/execution-failures?sourceIds=${batch.join(',')}`	apps/desktop/src/main/maker-ipc/chatServer.ts	3115
+chat-desktop	HTTP	GET	template	`/conversations/${roomId}/executions`	apps/desktop/src/main/maker-ipc/chatServer.ts	3125
+chat-desktop	HTTP	GET	template	`/conversations/${s.room.id}/messages?threadRootId=${id.parse(rootId)}&limit=50&before=${BigInt(source.seq)}`	apps/desktop/src/main/maker-ipc/chatServer.ts	3206
+chat-desktop	HTTP	GET	template	`/conversations/${s.room.id}/plans?ids=${run.plan.id}`	apps/desktop/src/main/maker-ipc/chatServer.ts	3508
+chat-desktop	HTTP	GET	template	`/conversations/${s.room.id}/messages?${threadRootId ? `threadRootId=${id.parse(threadRootId)}&` : ''}limit=50&before=${BigInt(source.seq)}`	apps/desktop/src/main/maker-ipc/chatServer.ts	3590
+chat-desktop	HTTP	GET	template	`/conversations/${roomId}/messages?all=true&limit=100&before=${contextBefore}`	apps/desktop/src/main/maker-ipc/chatServer.ts	3817
+chat-desktop	HTTP	GET	template	`/conversations/${roomId}/plans?ids=${execution.plan_id}`	apps/desktop/src/main/maker-ipc/chatServer.ts	3818
+chat-desktop	HTTP	GET	template	`/conversations/${s.room.id}/messages/${id.parse(messageId)}`	apps/desktop/src/main/maker-ipc/chatServer.ts	3949
+chat-desktop	HTTP	GET	template	`/conversations/${s.room.id}/messages?threadRootId=${id.parse(threadRootId)}&limit=100&before=${contextBefore}`	apps/desktop/src/main/maker-ipc/chatServer.ts	3959
+chat-desktop	HTTP	GET	template	`/conversations/${s.room.id}/messages?all=true&limit=100&before=${before}`	apps/desktop/src/main/maker-ipc/chatServer.ts	4003
+chat-desktop	HTTP	GET	template	`/conversations/${s.room.id}/messages?${threadRootId ? `threadRootId=${id.parse(threadRootId)}` : 'all=true'}&limit=100&before=${before}`	apps/desktop/src/main/maker-ipc/chatServer.ts	4074
+chat-desktop	HTTP	?	expression	route	apps/desktop/src/main/maker-ipc/chatServer.ts	4308
+chat-desktop	HTTP	?	expression	route	apps/desktop/src/main/maker-ipc/chatServer.ts	4311
+chat-desktop	HTTP	GET	template	`/conversations/${roomId}/members`	apps/desktop/src/main/maker-ipc/chatServer.ts	4659
+chat-desktop	HTTP	GET	expression	route	apps/desktop/src/main/maker-ipc/chatServer.ts	4729
+chat-desktop	HTTP	POST	expression	route	apps/desktop/src/main/maker-ipc/chatServer.ts	4737
+chat-desktop	HTTP	GET	template	`/conversations/${groupId}/messages/${originalId}`	apps/desktop/src/main/maker-ipc/chatServer.ts	4762
+chat-desktop	HTTP	POST	template	`/conversations/${groupId}/mentions/read`	apps/desktop/src/main/maker-ipc/chatServer.ts	4767
+chat-desktop	HTTP	GET	template	`/conversations/${groupId}/mentions?limit=100${scope}${before ? `&before=${before}` : ''}`	apps/desktop/src/main/maker-ipc/chatServer.ts	4770
+chat-desktop	HTTP	POST	literal	/profile/refresh	apps/desktop/src/main/maker-ipc/chatServer.ts	4785
+chat-desktop	HTTP	GET	template	`/conversations/${target}/messages/${action.messageId}`	apps/desktop/src/main/maker-ipc/chatServer.ts	4823
+chat-desktop	HTTP	POST	template	`/conversations/${target}/assistant-device`	apps/desktop/src/main/maker-ipc/chatServer.ts	4834
+chat-desktop	HTTP	GET	template	`/conversations/${target}/executions`	apps/desktop/src/main/maker-ipc/chatServer.ts	4840
+chat-desktop	HTTP	POST	template	`/conversations/${target}/executions/${e.id}/control${epoch === undefined ? '' : `?runEpoch=${epoch}`}`	apps/desktop/src/main/maker-ipc/chatServer.ts	4847
+chat-desktop	HTTP	POST	template	`/conversations/${target}/nickname`	apps/desktop/src/main/maker-ipc/chatServer.ts	4877
+chat-desktop	HTTP	POST	template	`/conversations/${target}/dissolve`	apps/desktop/src/main/maker-ipc/chatServer.ts	4892
+chat-desktop	HTTP	?	template	`/conversations/${target}${route}`	apps/desktop/src/main/maker-ipc/chatServer.ts	4918
+chat-desktop	HTTP	GET	template	`/conversations/${room}/members`	apps/desktop/src/main/maker-ipc/chatServer.ts	4941
+chat-desktop	HTTP	POST	template	`/conversations/${room}/messages`	apps/desktop/src/main/maker-ipc/chatServer.ts	4953
+chat-desktop	HTTP	POST	template	`/conversations/${i.groupId}/messages`	apps/desktop/src/main/maker-ipc/chatServer.ts	5012
+chat-desktop	HTTP	POST	template	`/conversations/${i.groupId}/messages/${i.messageId}/reactions`	apps/desktop/src/main/maker-ipc/chatServer.ts	5030
+chat-desktop	HTTP	GET	template	`/conversations/${i.groupId}/snapshot`	apps/desktop/src/main/maker-ipc/chatServer.ts	5036
+chat-desktop	HTTP	GET	literal	/me	apps/desktop/src/main/maker-ipc/chatServer.ts	5039
+chat-desktop	HTTP	GET	template	`/conversations/${i.groupId}/members`	apps/desktop/src/main/maker-ipc/chatServer.ts	5041
+chat-desktop	HTTP	GET	template	`/conversations/${i.groupId}/messages/${i.messageId}/reactions?${query}`	apps/desktop/src/main/maker-ipc/chatServer.ts	5048
+chat-desktop	HTTP	GET	template	`/conversations/${room}/messages/${i.messageId}/readers`	apps/desktop/src/main/maker-ipc/chatServer.ts	5074
+chat-desktop	HTTP	GET	template	`/conversations/${room}/members`	apps/desktop/src/main/maker-ipc/chatServer.ts	5076
+chat-desktop	HTTP	POST	template	`/conversations/${i.groupId}/invite-links`	apps/desktop/src/main/maker-ipc/chatServer.ts	5090
+chat-desktop	HTTP	POST	template	`/conversations/${i.groupId}/invite-links/revoke`	apps/desktop/src/main/maker-ipc/chatServer.ts	5101
+chat-desktop	HTTP	POST	literal	/invite-links/preview	apps/desktop/src/main/maker-ipc/chatServer.ts	5110
+chat-desktop	HTTP	POST	literal	/invite-links/accept	apps/desktop/src/main/maker-ipc/chatServer.ts	5112
+chat-desktop	HTTP	GET	template	`/conversations/${i.groupId}/plans`	apps/desktop/src/main/maker-ipc/chatServer.ts	5179
+chat-desktop	HTTP	GET	template	`/conversations/${i.groupId}/members`	apps/desktop/src/main/maker-ipc/chatServer.ts	5180
+chat-desktop	HTTP	POST	expression	route	apps/desktop/src/main/maker-ipc/chatServer.ts	5241
+chat-desktop	HTTP	POST	template	`/conversations/${roomId}/plans/${settleQueue.id}`	apps/desktop/src/main/maker-ipc/chatServer.ts	5275
+chat-desktop	HTTP	POST	literal	/conversations	apps/desktop/src/main/maker-ipc/chatServer.ts	5359
+chat-desktop	HTTP	PATCH	template	`/conversations/${i.groupId}`	apps/desktop/src/main/maker-ipc/chatServer.ts	5426
+chat-desktop	HTTP	PATCH	template	`/conversations/${i.groupId}`	apps/desktop/src/main/maker-ipc/chatServer.ts	5439
+chat-desktop	HTTP	GET	template	`/conversations/${room}/plans`	apps/desktop/src/main/maker-ipc/chatServer.ts	5462
+chat-desktop	HTTP	GET	template	`/conversations/${room}/executions`	apps/desktop/src/main/maker-ipc/chatServer.ts	5476
+chat-desktop	HTTP	POST	template	`/conversations/${room}/executions/${e.id}/control${query}`	apps/desktop/src/main/maker-ipc/chatServer.ts	5485
+chat-desktop	HTTP	GET	template	`/conversations/${room}/plans`	apps/desktop/src/main/maker-ipc/chatServer.ts	5494
+chat-desktop	HTTP	GET	template	`/conversations/${room}/executions`	apps/desktop/src/main/maker-ipc/chatServer.ts	5504
+chat-desktop	HTTP	POST	template	`/conversations/${room}/members`	apps/desktop/src/main/maker-ipc/chatServer.ts	5540
+chat-desktop	HTTP	POST	template	`/conversations/${room}/members`	apps/desktop/src/main/maker-ipc/chatServer.ts	5542
+chat-desktop	HTTP	PATCH	template	`/conversations/${room}`	apps/desktop/src/main/maker-ipc/chatServer.ts	5547
+chat-desktop	HTTP	POST	template	`/conversations/${room}/members`	apps/desktop/src/main/maker-ipc/chatServer.ts	5548
+chat-desktop	HTTP	GET	template	`/conversations/${room}/messages?limit=100`	apps/desktop/src/main/maker-ipc/chatServer.ts	5555
+chat-desktop	HTTP	GET	template	`/conversations/${room}/executions`	apps/desktop/src/main/maker-ipc/chatServer.ts	5556
+chat-desktop	HTTP	POST	template	`/conversations/${room}/messages/${sourceId}/continue`	apps/desktop/src/main/maker-ipc/chatServer.ts	5559
+chat-mobile	HTTP	GET	expression	PROFILE_ONLY	apps/mobile/src/chat/chatServerClient.ts	773
+chat-mobile	HTTP	GET	expression	PROFILE_STORED	apps/mobile/src/chat/chatServerClient.ts	777
+chat-mobile	HTTP	GET	template	`/conversations/${room}/plans${ids.length ? `?ids=${ids.join(',')}` : ''}`	apps/mobile/src/chat/chatServerClient.ts	793
+chat-mobile	HTTP	GET	template	`/conversations/${room}/messages?${query}`	apps/mobile/src/chat/chatServerClient.ts	804
+chat-mobile	HTTP	GET	template	`/conversations/${chatId(roomId)}/execution-failures?sourceIds=${batch.join(',')}`	apps/mobile/src/chat/chatServerClient.ts	814
+chat-mobile	HTTP	GET	template	`/conversations/${chatId(roomId)}/executions`	apps/mobile/src/chat/chatServerClient.ts	821
+chat-mobile	HTTP	GET	template	`/conversations/${room}/messages/${chatId(id)}`	apps/mobile/src/chat/chatServerClient.ts	894
+chat-mobile	HTTP	POST	literal	/invite-links/preview	apps/mobile/src/chat/chatServerClient.ts	907
+chat-mobile	HTTP	POST	literal	/invite-links/accept	apps/mobile/src/chat/chatServerClient.ts	912
+chat-mobile	HTTP	?	template	`/conversations/${chatId(roomId)}/mask`	apps/mobile/src/chat/chatServerClient.ts	954
+chat-mobile	HTTP	GET	template	`/conversations/${chatId(roomId)}/messages/${chatId(originalId)}`	apps/mobile/src/chat/chatServerClient.ts	958
+chat-mobile	HTTP	POST	template	`${path}/read`	apps/mobile/src/chat/chatServerClient.ts	968
+chat-mobile	HTTP	GET	template	`${path}?limit=100${scope}${before ? `&before=${chatCursor(before)}` : ''}`	apps/mobile/src/chat/chatServerClient.ts	969
+chat-mobile	HTTP	GET	template	`/conversations/${chatId(roomId)}/snapshot`	apps/mobile/src/chat/chatServerClient.ts	1016
+chat-mobile	HTTP	POST	template	`/conversations/${chatId(roomId)}/assistant-device`	apps/mobile/src/chat/chatServerClient.ts	1027
+chat-mobile	HTTP	POST	template	`/conversations/${chatId(roomId)}/read`	apps/mobile/src/chat/chatServerClient.ts	1035
+chat-mobile	HTTP	?	template	`/conversations/${chatId(roomId)}${route}`	apps/mobile/src/chat/chatServerClient.ts	1046
+chat-mobile	HTTP	POST	template	`/conversations/${chatId(roomId)}/invite-links`	apps/mobile/src/chat/chatServerClient.ts	1051
+chat-mobile	HTTP	POST	template	`/conversations/${chatId(roomId)}/invite-links/revoke`	apps/mobile/src/chat/chatServerClient.ts	1063
+chat-mobile	HTTP	GET	template	`/conversations/${chatId(roomId)}/snapshot`	apps/mobile/src/chat/chatServerClient.ts	1081
+chat-mobile	HTTP	POST	template	`/conversations/${roomId}/dissolve`	apps/mobile/src/chat/chatServerClient.ts	1085
+chat-mobile	HTTP	GET	template	`/conversations/${chatId(roomId)}/snapshot`	apps/mobile/src/chat/chatServerClient.ts	1091
+chat-mobile	HTTP	POST	template	`/conversations/${roomId}/members`	apps/mobile/src/chat/chatServerClient.ts	1093
+chat-mobile	HTTP	GET	template	`/conversations?limit=100${after ? `&after=${after}` : ''}`	apps/mobile/src/chat/chatServerClient.ts	1099
+chat-mobile	HTTP	GET	literal	/me	apps/mobile/src/chat/chatServerClient.ts	1117
+chat-mobile	HTTP	GET	literal	/actors	apps/mobile/src/chat/chatServerClient.ts	1121
+chat-mobile	HTTP	PATCH	template	`/actors/${chatId(actorId)}`	apps/mobile/src/chat/chatServerClient.ts	1161
+chat-mobile	HTTP	POST	literal	/conversations	apps/mobile/src/chat/chatServerClient.ts	1178
+chat-mobile	HTTP	POST	literal	/conversations	apps/mobile/src/chat/chatServerClient.ts	1182
+chat-mobile	HTTP	GET	template	`/conversations/${room}/messages/${id}`	apps/mobile/src/chat/chatServerClient.ts	1191
+chat-mobile	HTTP	GET	template	`/conversations/${room}/executions`	apps/mobile/src/chat/chatServerClient.ts	1197
+chat-mobile	HTTP	GET	template	`/conversations/${room}/plans`	apps/mobile/src/chat/chatServerClient.ts	1198
+chat-mobile	HTTP	GET	template	`/conversations/${room}/plans?ids=${missingPlans.join(',')}`	apps/mobile/src/chat/chatServerClient.ts	1213
+chat-mobile	HTTP	GET	template	`/conversations/${chatId(roomId)}/snapshot`	apps/mobile/src/chat/chatServerClient.ts	1227
+chat-mobile	HTTP	GET	template	`/conversations/${chatId(roomId)}/members`	apps/mobile/src/chat/chatServerClient.ts	1233
+chat-mobile	HTTP	GET	template	`/conversations/${room}/snapshot`	apps/mobile/src/chat/chatServerClient.ts	1244
+chat-mobile	HTTP	GET	template	`/conversations/${room}/executions`	apps/mobile/src/chat/chatServerClient.ts	1255
+chat-mobile	HTTP	GET	template	`/conversations/${room}/messages/${chatId(threadRootId)}`	apps/mobile/src/chat/chatServerClient.ts	1271
+chat-mobile	HTTP	GET	template	`/conversations/${room}/executions`	apps/mobile/src/chat/chatServerClient.ts	1327
+chat-mobile	HTTP	GET	template	`/conversations/${room}/messages?${query}`	apps/mobile/src/chat/chatServerClient.ts	1398
+chat-mobile	HTTP	GET	template	`/conversations/${room}/messages?${query}`	apps/mobile/src/chat/chatServerClient.ts	1476
+chat-mobile	HTTP	GET	template	`/conversations/${room}/snapshot`	apps/mobile/src/chat/chatServerClient.ts	1506
+chat-mobile	HTTP	POST	template	`/conversations/${room}/plans/${planId}`	apps/mobile/src/chat/chatServerClient.ts	1547
+chat-mobile	HTTP	GET	template	`/conversations/${room}/snapshot`	apps/mobile/src/chat/chatServerClient.ts	1554
+chat-mobile	HTTP	GET	template	`/conversations/${room}/executions`	apps/mobile/src/chat/chatServerClient.ts	1554
+chat-mobile	HTTP	POST	template	`/conversations/${room}/executions/${chatId(execution.id)}/control${epoch === undefined ? '' : `?runEpoch=${epoch}`}`	apps/mobile/src/chat/chatServerClient.ts	1559
+chat-mobile	HTTP	?	expression	path	apps/mobile/src/chat/chatServerClient.ts	1569
+chat-mobile	HTTP	GET	template	`/conversations/${chatId(roomId)}/media/${chatId(mediaId)}${query}`	apps/mobile/src/chat/chatServerClient.ts	1650
+chat-mobile	HTTP	GET	template	`/conversations/${room}/snapshot`	apps/mobile/src/chat/chatServerClient.ts	1752
+chat-mobile	HTTP	POST	template	`/conversations/${room}/read`	apps/mobile/src/chat/chatServerClient.ts	1755
+chat-mobile	HTTP	GET	template	`/conversations/${room}/messages/${chatId(messageId)}`	apps/mobile/src/chat/chatServerClient.ts	1770
+chat-mobile	HTTP	GET	template	`/conversations/${room}/members`	apps/mobile/src/chat/chatServerClient.ts	1776
+chat-mobile	HTTP	POST	template	`/conversations/${room}/messages`	apps/mobile/src/chat/chatServerClient.ts	1786
+chat-mobile	HTTP	POST	template	`/conversations/${chatId(roomId)}/messages/${chatId(messageId)}/reactions`	apps/mobile/src/chat/chatServerClient.ts	1796
+chat-mobile	HTTP	POST	template	`/conversations/${chatId(roomId)}/read`	apps/mobile/src/chat/chatServerClient.ts	1807
+chat-mobile	HTTP	POST	template	`/conversations/${chatId(roomId)}/messages`	apps/mobile/src/chat/chatServerClient.ts	1819
+chat-mobile	HTTP	GET	template	`/conversations/${chatId(roomId)}/messages/${chatId(input.quote.messageId)}`	apps/mobile/src/chat/chatServerClient.ts	1831
+chat-mobile	HTTP	GET	template	`/conversations/${chatId(roomId)}/members`	apps/mobile/src/chat/chatServerClient.ts	1832
+chat-mobile	HTTP	POST	template	`/conversations/${chatId(roomId)}/messages`	apps/mobile/src/chat/chatServerClient.ts	1858
+chat-media	HTTP	POST	template	`/conversations/${room}/media`	apps/mobile/src/chat/chatServerUpload.ts	25
+chat-media	HTTP	POST	template	`/conversations/${room}/media/${id}/complete`	apps/mobile/src/chat/chatServerUpload.ts	32
+identity	HTTP	GET	literal	/api/auth/providers	packages/auth-client/src/client.ts	228
+identity	HTTP	POST	literal	/api/auth/discovery	packages/auth-client/src/client.ts	243
+identity	HTTP	POST	literal	/api/auth/sso/discovery	packages/auth-client/src/client.ts	271
+identity	HTTP	?	template	`/api/auth/${kind}/request-code`	packages/auth-client/src/client.ts	308
+identity	HTTP	?	template	`/api/auth/${kind}/verify-code`	packages/auth-client/src/client.ts	328
+identity	HTTP	POST	literal	/api/auth/token	packages/auth-client/src/client.ts	339
+identity	HTTP	POST	literal	/api/auth/desktop/callback/poll	packages/auth-client/src/client.ts	366
+identity	HTTP	POST	template	`/api/auth/social/${provider}`	packages/auth-client/src/client.ts	391
+identity	HTTP	POST	literal	/api/auth/signup	packages/auth-client/src/client.ts	402
+identity	HTTP	POST	literal	/api/auth/qr-login/handoffs	packages/auth-client/src/client.ts	413
+identity	HTTP	POST	template	`/api/auth/qr-login/handoffs/${encodeURIComponent(input.handoffId)}/claim`	packages/auth-client/src/client.ts	423
+identity	HTTP	POST	template	`/api/auth/qr-login/handoffs/${encodeURIComponent(handoffId)}/state`	packages/auth-client/src/client.ts	442
+identity	HTTP	POST	template	`/api/auth/qr-login/handoffs/${encodeURIComponent(handoffId)}/decision`	packages/auth-client/src/client.ts	451
+identity	HTTP	POST	template	`/api/auth/qr-login/handoffs/${encodeURIComponent(handoffId)}/poll`	packages/auth-client/src/client.ts	464
+identity	HTTP	POST	literal	/api/auth/select-account	packages/auth-client/src/client.ts	480
+identity	HTTP	POST	literal	/api/auth/binding/request-code	packages/auth-client/src/client.ts	492
+identity	HTTP	POST	literal	/api/auth/binding/verify	packages/auth-client/src/client.ts	509
+identity	HTTP	POST	literal	/api/auth/refresh	packages/auth-client/src/client.ts	518
+identity	HTTP	GET	literal	/api/auth/account	packages/auth-client/src/client.ts	532
+identity	HTTP	POST	literal	/api/auth/account/exchange	packages/auth-client/src/client.ts	545
+identity	HTTP	POST	literal	/api/auth/account/refresh	packages/auth-client/src/client.ts	554
+identity	HTTP	POST	literal	/api/auth/account/logout	packages/auth-client/src/client.ts	563
+identity	HTTP	POST	literal	/api/auth/sso/verification/request-code	packages/auth-client/src/client.ts	572
+identity	HTTP	POST	literal	/api/auth/sso/verification/verify	packages/auth-client/src/client.ts	583
+identity	HTTP	GET	literal	/api/me	packages/auth-client/src/client.ts	591
+identity	HTTP	GET	literal	/api/auth/account/deletion	packages/auth-client/src/client.ts	599
+identity	HTTP	POST	literal	/api/auth/account/deletion/challenge	packages/auth-client/src/client.ts	610
+identity	HTTP	?	literal	/api/auth/account/deletion/confirm	packages/auth-client/src/client.ts	627
+identity	HTTP	POST	literal	/api/auth/account/deletion/status	packages/auth-client/src/client.ts	638
+identity	HTTP	GET	literal	/api/me/identities	packages/auth-client/src/client.ts	647
+identity	HTTP	POST	literal	/api/me/contact/change/current/request-code	packages/auth-client/src/client.ts	661
+identity	HTTP	POST	literal	/api/me/contact/change/current/verify	packages/auth-client/src/client.ts	675
+identity	HTTP	POST	literal	/api/me/contact/change/request-code	packages/auth-client/src/client.ts	689
+identity	HTTP	POST	literal	/api/me/contact/change/confirm	packages/auth-client/src/client.ts	704
+identity	HTTP	POST	literal	/api/auth/logout	packages/auth-client/src/client.ts	714
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/issues${this.qs({ ...params })}`	packages/github-client/src/client.ts	170
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/issues/${issueNumber}`	packages/github-client/src/client.ts	174
+github-external	HTTP	POST	template	`/repos/${this.requireRepo()}/issues`	packages/github-client/src/client.ts	178
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/issues/${issueNumber}/comments?per_page=100`	packages/github-client/src/client.ts	187
+github-external	HTTP	POST	template	`/repos/${this.requireRepo()}/issues/${issueNumber}/comments`	packages/github-client/src/client.ts	193
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/pulls/${prNumber}`	packages/github-client/src/client.ts	219
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/pulls${this.qs({ ...params })}`	packages/github-client/src/client.ts	223
+github-external	HTTP	POST	template	`/repos/${this.requireRepo()}/pulls`	packages/github-client/src/client.ts	233
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/pulls/${prNumber}/files${this.qs({ per_page: params.per_page ?? 100, page: params.page, })}`	packages/github-client/src/client.ts	250
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/pulls/${prNumber}/commits${this.qs({ per_page: params.per_page ?? 100, page: params.page, })}`	packages/github-client/src/client.ts	263
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/pulls/${prNumber}/reviews?per_page=100`	packages/github-client/src/client.ts	273
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/pulls/${prNumber}/comments?per_page=100`	packages/github-client/src/client.ts	280
+github-external	HTTP	PUT	template	`/repos/${this.requireRepo()}/pulls/${prNumber}/merge`	packages/github-client/src/client.ts	295
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/labels?per_page=100`	packages/github-client/src/client.ts	302
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/branches?per_page=100`	packages/github-client/src/client.ts	307
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/tags${this.qs({ ...params })}`	packages/github-client/src/client.ts	312
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/readme${this.qs({ ref: params.ref })}`	packages/github-client/src/client.ts	319
+github-external	HTTP	POST	template	`/repos/${this.requireRepo()}/labels`	packages/github-client/src/client.ts	331
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}`	packages/github-client/src/client.ts	346
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/contents/${encodedPath}${this.qs({ ref })}`	packages/github-client/src/client.ts	356
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/commits${this.qs({ ...params })}`	packages/github-client/src/client.ts	364
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/commits/${sha}`	packages/github-client/src/client.ts	370
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`	packages/github-client/src/client.ts	375
+github-external	HTTP	GET	template	`/users/${encodeURIComponent(username)}/events${this.qs({ ...params })}`	packages/github-client/src/client.ts	387
+github-external	HTTP	GET	template	`/users/${encodeURIComponent(username)}/events/orgs/${encodeURIComponent(org)}${this.qs({ ...params })}`	packages/github-client/src/client.ts	402
+github-external	HTTP	GET	template	`/users/${encodeURIComponent(username)}/events/public${this.qs({ ...params })}`	packages/github-client/src/client.ts	412
+github-external	HTTP	GET	template	`/orgs/${encodeURIComponent(org)}/events${this.qs({ ...params })}`	packages/github-client/src/client.ts	422
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/events${this.qs({ ...params })}`	packages/github-client/src/client.ts	429
+github-external	HTTP	GET	template	`/search/repositories${this.qs({ ...params })}`	packages/github-client/src/client.ts	438
+github-external	HTTP	GET	template	`/search/issues${this.qs({ ...params })}`	packages/github-client/src/client.ts	446
+github-external	HTTP	GET	template	`/search/commits${this.qs({ ...params })}`	packages/github-client/src/client.ts	450
+github-external	HTTP	GET	template	`/search/code${this.qs({ ...params })}`	packages/github-client/src/client.ts	462
+github-external	HTTP	GET	template	`/search/users${this.qs({ ...params })}`	packages/github-client/src/client.ts	466
+github-external	HTTP	GET	template	`/users/${encodeURIComponent(username)}`	packages/github-client/src/client.ts	472
+github-external	HTTP	GET	template	`/users/${encodeURIComponent(username)}/orgs?per_page=100`	packages/github-client/src/client.ts	476
+github-external	HTTP	GET	template	`/user/repos${this.qs({ ...params })}`	packages/github-client/src/client.ts	493
+github-external	HTTP	GET	template	`/orgs/${encodeURIComponent(org)}/repos${this.qs({ ...params })}`	packages/github-client/src/client.ts	507
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/actions/workflows${this.qs({ ...params })}`	packages/github-client/src/client.ts	518
+github-external	HTTP	POST	template	`/repos/${this.requireRepo()}/actions/workflows/${id}/dispatches`	packages/github-client/src/client.ts	532
+github-external	HTTP	POST	template	`/repos/${this.requireRepo()}/actions/runs/${runId}/rerun`	packages/github-client/src/client.ts	540
+github-external	HTTP	POST	template	`/repos/${this.requireRepo()}/actions/runs/${runId}/cancel`	packages/github-client/src/client.ts	548
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/actions/runs${this.qs({ ...params })}`	packages/github-client/src/client.ts	557
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/actions/runs/${runId}`	packages/github-client/src/client.ts	563
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/actions/runs/${runId}/jobs${this.qs({ ...params })}`	packages/github-client/src/client.ts	572
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/releases${this.qs({ ...params })}`	packages/github-client/src/client.ts	580
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/releases/tags/${encodeURIComponent(tag)}`	packages/github-client/src/client.ts	586
+github-external	HTTP	POST	template	`/repos/${this.requireRepo()}/releases`	packages/github-client/src/client.ts	593
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/commits/${encodeURIComponent(ref)}/check-runs${this.qs({ ...params })}`	packages/github-client/src/client.ts	611
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/deployments${this.qs({ ...params })}`	packages/github-client/src/client.ts	619
+github-external	HTTP	GET	literal	/user	packages/github-client/src/client.ts	677
+github-external	HTTP	POST	template	`/repos/${this.requireRepo()}/issues/${issueNumber}/assignees`	packages/github-client/src/client.ts	699
+github-external	HTTP	DELETE	template	`/repos/${this.requireRepo()}/issues/${issueNumber}/assignees`	packages/github-client/src/client.ts	707
+github-external	HTTP	POST	template	`/repos/${this.requireRepo()}/issues/${issueNumber}/labels`	packages/github-client/src/client.ts	716
+github-external	HTTP	DELETE	template	`/repos/${this.requireRepo()}/issues/${issueNumber}/labels/${encodeURIComponent(name)}`	packages/github-client/src/client.ts	724
+github-external	HTTP	POST	template	`/repos/${this.requireRepo()}/pulls/${prNumber}/reviews`	packages/github-client/src/client.ts	751
+github-external	HTTP	POST	template	`/repos/${this.requireRepo()}/pulls/${prNumber}/comments`	packages/github-client/src/client.ts	767
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/pulls/comments/${commentId}`	packages/github-client/src/client.ts	783
+github-external	HTTP	POST	template	`/repos/${this.requireRepo()}/pulls/${prNumber}/comments/${topLevelId}/replies`	packages/github-client/src/client.ts	803
+github-external	HTTP	POST	template	`/repos/${this.requireRepo()}/pulls/${prNumber}/requested_reviewers`	packages/github-client/src/client.ts	814
+github-external	HTTP	DELETE	template	`/repos/${this.requireRepo()}/pulls/${prNumber}/requested_reviewers`	packages/github-client/src/client.ts	825
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/pulls/${prNumber}/requested_reviewers`	packages/github-client/src/client.ts	834
+github-external	HTTP	GET	template	`/notifications${this.qs({ ...params })}`	packages/github-client/src/client.ts	843
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/actions/runs/${runId}/artifacts${this.qs({ ...params })}`	packages/github-client/src/client.ts	858
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/actions/artifacts/${artifactId}/zip`	packages/github-client/src/client.ts	868
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/actions/runs/${runId}/logs`	packages/github-client/src/client.ts	879
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/topics`	packages/github-client/src/client.ts	889
+github-external	HTTP	PUT	template	`/repos/${this.requireRepo()}/topics`	packages/github-client/src/client.ts	894
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/contributors${this.qs({ anon: params.anon, per_page: params.per_page, page: params.page, })}`	packages/github-client/src/client.ts	901
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/languages`	packages/github-client/src/client.ts	912
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/stargazers${this.qs({ ...params })}`	packages/github-client/src/client.ts	919
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/forks${this.qs({ ...params })}`	packages/github-client/src/client.ts	926
+github-external	HTTP	POST	template	`/repos/${this.requireRepo()}/forks`	packages/github-client/src/client.ts	933
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/collaborators${this.qs({ ...params })}`	packages/github-client/src/client.ts	942
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/hooks?per_page=100`	packages/github-client/src/client.ts	949
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/branches/${encodeURIComponent(branch)}/protection`	packages/github-client/src/client.ts	957
+github-external	HTTP	PUT	template	`/repos/${this.requireRepo()}/contents/${encPath}`	packages/github-client/src/client.ts	973
+github-external	HTTP	DELETE	template	`/repos/${this.requireRepo()}/contents/${encPath}`	packages/github-client/src/client.ts	989
+github-external	HTTP	GET	template	`/orgs/${encodeURIComponent(org)}/members${this.qs({ ...params })}`	packages/github-client/src/client.ts	1006
+github-external	HTTP	GET	template	`/orgs/${encodeURIComponent(org)}/teams${this.qs({ ...params })}`	packages/github-client/src/client.ts	1016
+github-external	HTTP	GET	template	`/orgs/${encodeURIComponent(org)}/teams/${encodeURIComponent(teamSlug)}/members${this.qs({ ...params })}`	packages/github-client/src/client.ts	1027
+github-external	HTTP	GET	template	`/orgs/${encodeURIComponent(org)}/teams/${encodeURIComponent(teamSlug)}/repos${this.qs({ ...params })}`	packages/github-client/src/client.ts	1038
+github-external	HTTP	GET	template	`/gists${this.qs({ ...params })}`	packages/github-client/src/client.ts	1045
+github-external	HTTP	GET	template	`/gists/${encodeURIComponent(id)}`	packages/github-client/src/client.ts	1050
+github-external	HTTP	POST	template	`/repos/${this.requireRepo()}/pulls/${prNumber}/reviews`	packages/github-client/src/client.ts	1067
+github-external	HTTP	POST	template	`/repos/${this.requireRepo()}/pulls/${prNumber}/reviews/${reviewId}/events`	packages/github-client/src/client.ts	1143
+github-external	HTTP	DELETE	template	`/repos/${this.requireRepo()}/pulls/${prNumber}/reviews/${reviewId}`	packages/github-client/src/client.ts	1157
+github-external	HTTP	PUT	template	`/repos/${this.requireRepo()}/pulls/${prNumber}/reviews/${reviewId}/dismissals`	packages/github-client/src/client.ts	1172
+github-external	HTTP	PUT	template	`/repos/${this.requireRepo()}/pulls/${prNumber}/update-branch`	packages/github-client/src/client.ts	1355
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/git/ref/${encoded}`	packages/github-client/src/client.ts	1383
+github-external	HTTP	POST	template	`/repos/${this.requireRepo()}/git/refs`	packages/github-client/src/client.ts	1392
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/git/trees/${encodeURIComponent(treeSha)}${this.qs({ recursive: recursive ? 1 : undefined, })}`	packages/github-client/src/client.ts	1412
+github-external	HTTP	POST	template	`/repos/${this.requireRepo()}/git/trees`	packages/github-client/src/client.ts	1426
+github-external	HTTP	POST	template	`/repos/${this.requireRepo()}/git/commits`	packages/github-client/src/client.ts	1438
+github-external	HTTP	POST	template	`/repos/${this.requireRepo()}/git/blobs`	packages/github-client/src/client.ts	1475
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/git/commits/${encodeURIComponent(headSha)}`	packages/github-client/src/client.ts	1501
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/issues/${issueNumber}/reactions${this.qs({ ...params })}`	packages/github-client/src/client.ts	1557
+github-external	HTTP	POST	template	`/repos/${this.requireRepo()}/issues/${issueNumber}/reactions`	packages/github-client/src/client.ts	1571
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/issues/comments/${commentId}/reactions${this.qs({ ...params })}`	packages/github-client/src/client.ts	1585
+github-external	HTTP	POST	template	`/repos/${this.requireRepo()}/issues/comments/${commentId}/reactions`	packages/github-client/src/client.ts	1598
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/pulls/comments/${commentId}/reactions${this.qs({ ...params })}`	packages/github-client/src/client.ts	1612
+github-external	HTTP	POST	template	`/repos/${this.requireRepo()}/pulls/comments/${commentId}/reactions`	packages/github-client/src/client.ts	1625
+github-external	HTTP	POST	expression	path	packages/github-client/src/client.ts	1642
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/labels/${encodeURIComponent(name)}`	packages/github-client/src/client.ts	1650
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/releases/latest`	packages/github-client/src/client.ts	1672
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/releases/${releaseId}/assets${this.qs({ ...params })}`	packages/github-client/src/client.ts	1685
+github-external	HTTP	GET	template	`/repos/${this.requireRepo()}/issues/${issueNumber}/sub_issues${this.qs({ ...params })}`	packages/github-client/src/client.ts	1700
+github-external	HTTP	POST	template	`/repos/${this.requireRepo()}/issues/${issueNumber}/sub_issues`	packages/github-client/src/client.ts	1714
+github-external	HTTP	GET	expression	path	packages/github-client/src/client.ts	1723
+github-external	HTTP	POST	expression	path	packages/github-client/src/client.ts	1727
+github-external	HTTP	PUT	expression	path	packages/github-client/src/client.ts	1731
+github-external	HTTP	PATCH	expression	path	packages/github-client/src/client.ts	1735
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/issues${this.qs({ ...params })}`	packages/gitlab-client/src/client.ts	151
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/issues/${iid}`	packages/gitlab-client/src/client.ts	157
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/issues/${iid}/notes?sort=asc&per_page=100`	packages/gitlab-client/src/client.ts	161
+gitlab-external	HTTP	POST	template	`/projects/${this.requireProject()}/issues/${iid}/notes`	packages/gitlab-client/src/client.ts	168
+gitlab-external	HTTP	PUT	template	`/projects/${this.requireProject()}/issues/${iid}`	packages/gitlab-client/src/client.ts	183
+gitlab-external	HTTP	POST	template	`/projects/${this.requireProject()}/issues`	packages/gitlab-client/src/client.ts	191
+gitlab-external	HTTP	PUT	template	`/projects/${this.requireProject()}/issues/${iid}`	packages/gitlab-client/src/client.ts	201
+gitlab-external	HTTP	POST	template	`/projects/${this.requireProject()}/merge_requests`	packages/gitlab-client/src/client.ts	224
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/merge_requests${this.qs({ ...params })}`	packages/gitlab-client/src/client.ts	236
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/merge_requests/${iid}`	packages/gitlab-client/src/client.ts	242
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/merge_requests/${iid}/notes?sort=asc&per_page=100`	packages/gitlab-client/src/client.ts	248
+gitlab-external	HTTP	POST	template	`/projects/${this.requireProject()}/merge_requests/${iid}/notes`	packages/gitlab-client/src/client.ts	255
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/merge_requests/${iid}/commits${this.qs({ ...params })}`	packages/gitlab-client/src/client.ts	266
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/merge_requests/${iid}/changes`	packages/gitlab-client/src/client.ts	273
+gitlab-external	HTTP	PUT	template	`/projects/${this.requireProject()}/merge_requests/${iid}/merge`	packages/gitlab-client/src/client.ts	283
+gitlab-external	HTTP	GET	template	`/merge_requests${this.qs({ ...params })}`	packages/gitlab-client/src/client.ts	301
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/labels?per_page=100`	packages/gitlab-client/src/client.ts	307
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/repository/branches?per_page=100`	packages/gitlab-client/src/client.ts	313
+gitlab-external	HTTP	POST	template	`/projects/${this.requireProject()}/labels`	packages/gitlab-client/src/client.ts	324
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/repository/tree${this.qs({ ...params })}`	packages/gitlab-client/src/client.ts	347
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/repository/files/${encPath}/raw${this.qs({ ref })}`	packages/gitlab-client/src/client.ts	358
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/repository/commits${this.qs({ ...params })}`	packages/gitlab-client/src/client.ts	367
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/repository/commits/${sha}${this.qs({ ...params })}`	packages/gitlab-client/src/client.ts	373
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/repository/commits/${sha}/diff`	packages/gitlab-client/src/client.ts	379
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/repository/compare${this.qs({ from: params.from, to: params.to, straight: params.straight, })}`	packages/gitlab-client/src/client.ts	389
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/repository/tags${this.qs({ ...params })}`	packages/gitlab-client/src/client.ts	400
+gitlab-external	HTTP	GET	template	`/events${this.qs({ ...params })}`	packages/gitlab-client/src/client.ts	409
+gitlab-external	HTTP	GET	template	`/users/${encodeURIComponent(String(userId))}/events${this.qs({ ...params })}`	packages/gitlab-client/src/client.ts	437
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/events${this.qs({ ...params })}`	packages/gitlab-client/src/client.ts	444
+gitlab-external	HTTP	GET	template	`/search${this.qs({ ...params })}`	packages/gitlab-client/src/client.ts	457
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/search${this.qs({ ...params })}`	packages/gitlab-client/src/client.ts	465
+gitlab-external	HTTP	GET	template	`/projects${this.qs({ ...params })}`	packages/gitlab-client/src/client.ts	473
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}`	packages/gitlab-client/src/client.ts	477
+gitlab-external	HTTP	GET	template	`/groups/${gid}/projects${this.qs({ ...params })}`	packages/gitlab-client/src/client.ts	489
+gitlab-external	HTTP	GET	template	`/users${this.qs({ search: query, per_page: params.per_page })}`	packages/gitlab-client/src/client.ts	497
+gitlab-external	HTTP	GET	template	`/users${this.qs({ username })}`	packages/gitlab-client/src/client.ts	503
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/pipelines${this.qs({ ...params })}`	packages/gitlab-client/src/client.ts	512
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/pipelines/${pipelineId}`	packages/gitlab-client/src/client.ts	518
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/pipelines/${pipelineId}/jobs${this.qs({ ...params })}`	packages/gitlab-client/src/client.ts	527
+gitlab-external	HTTP	GET	literal	/user	packages/gitlab-client/src/client.ts	536
+gitlab-external	HTTP	PUT	template	`/projects/${this.requireProject()}/merge_requests/${iid}`	packages/gitlab-client/src/client.ts	546
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/merge_requests/${iid}/discussions?per_page=100`	packages/gitlab-client/src/client.ts	568
+gitlab-external	HTTP	POST	template	`/projects/${this.requireProject()}/merge_requests/${iid}/discussions`	packages/gitlab-client/src/client.ts	578
+gitlab-external	HTTP	PUT	template	`/projects/${this.requireProject()}/merge_requests/${iid}/discussions/${encodeURIComponent(discussionId)}`	packages/gitlab-client/src/client.ts	595
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/merge_requests/${iid}/approvals`	packages/gitlab-client/src/client.ts	603
+gitlab-external	HTTP	POST	template	`/projects/${this.requireProject()}/merge_requests/${iid}/approve`	packages/gitlab-client/src/client.ts	610
+gitlab-external	HTTP	POST	template	`/projects/${this.requireProject()}/merge_requests/${iid}/unapprove`	packages/gitlab-client/src/client.ts	618
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/merge_requests/${iid}/pipelines`	packages/gitlab-client/src/client.ts	626
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/issues/${iid}/related_merge_requests`	packages/gitlab-client/src/client.ts	633
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/milestones${this.qs({ state: params.state, search: params.search, per_page: params.per_page, page: params.page, })}`	packages/gitlab-client/src/client.ts	642
+gitlab-external	HTTP	GET	template	`/groups/${gid}/milestones${this.qs({ state: params.state, search: params.search, per_page: params.per_page, page: params.page, })}`	packages/gitlab-client/src/client.ts	658
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/members${this.qs({ query: params.query, per_page: params.per_page, page: params.page, })}`	packages/gitlab-client/src/client.ts	672
+gitlab-external	HTTP	GET	template	`/groups/${gid}/members${this.qs({ query: params.query, per_page: params.per_page, page: params.page, })}`	packages/gitlab-client/src/client.ts	687
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/hooks?per_page=100`	packages/gitlab-client/src/client.ts	698
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/variables?per_page=100`	packages/gitlab-client/src/client.ts	705
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/environments${this.qs({ ...params })}`	packages/gitlab-client/src/client.ts	716
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/deployments${this.qs({ ...params })}`	packages/gitlab-client/src/client.ts	725
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/forks${this.qs({ ...params })}`	packages/gitlab-client/src/client.ts	734
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/pipeline_schedules?per_page=100`	packages/gitlab-client/src/client.ts	741
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/jobs/${jobId}/trace`	packages/gitlab-client/src/client.ts	750
+gitlab-external	HTTP	POST	template	`/projects/${this.requireProject()}/jobs/${jobId}/retry`	packages/gitlab-client/src/client.ts	758
+gitlab-external	HTTP	POST	template	`/projects/${this.requireProject()}/jobs/${jobId}/cancel`	packages/gitlab-client/src/client.ts	766
+gitlab-external	HTTP	POST	template	`/projects/${this.requireProject()}/repository/files/${encPath}`	packages/gitlab-client/src/client.ts	800
+gitlab-external	HTTP	PUT	template	`/projects/${this.requireProject()}/repository/files/${encPath}`	packages/gitlab-client/src/client.ts	821
+gitlab-external	HTTP	DELETE	template	`/projects/${this.requireProject()}/repository/files/${encPath}`	packages/gitlab-client/src/client.ts	842
+gitlab-external	HTTP	GET	template	`/groups/${gid}/issues${this.qs({ ...params })}`	packages/gitlab-client/src/client.ts	864
+gitlab-external	HTTP	GET	template	`/groups/${gid}/merge_requests${this.qs({ ...params })}`	packages/gitlab-client/src/client.ts	873
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/wikis${this.qs({ ...params })}`	packages/gitlab-client/src/client.ts	882
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/wikis/${encodeURIComponent(slug)}`	packages/gitlab-client/src/client.ts	889
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/snippets?per_page=100`	packages/gitlab-client/src/client.ts	896
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/snippets/${snippetId}`	packages/gitlab-client/src/client.ts	903
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/releases${this.qs({ ...params })}`	packages/gitlab-client/src/client.ts	910
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/releases/${encodeURIComponent(tagName)}`	packages/gitlab-client/src/client.ts	917
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/protected_branches?per_page=100`	packages/gitlab-client/src/client.ts	924
+gitlab-external	HTTP	POST	template	`/projects/${this.requireProject()}/fork`	packages/gitlab-client/src/client.ts	933
+gitlab-external	HTTP	POST	template	`/projects/${this.requireProject()}/star`	packages/gitlab-client/src/client.ts	946
+gitlab-external	HTTP	POST	template	`/projects/${this.requireProject()}/unstar`	packages/gitlab-client/src/client.ts	951
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/merge_requests/${iid}/draft_notes`	packages/gitlab-client/src/client.ts	958
+gitlab-external	HTTP	POST	template	`/projects/${this.requireProject()}/merge_requests/${iid}/draft_notes`	packages/gitlab-client/src/client.ts	968
+gitlab-external	HTTP	PUT	template	`/projects/${this.requireProject()}/merge_requests/${iid}/draft_notes/${draftNoteId}`	packages/gitlab-client/src/client.ts	985
+gitlab-external	HTTP	PUT	template	`/projects/${this.requireProject()}/merge_requests/${iid}/draft_notes/${draftNoteId}/publish`	packages/gitlab-client/src/client.ts	996
+gitlab-external	HTTP	POST	template	`/projects/${this.requireProject()}/merge_requests/${iid}/draft_notes/bulk_publish`	packages/gitlab-client/src/client.ts	1004
+gitlab-external	HTTP	DELETE	template	`/projects/${this.requireProject()}/merge_requests/${iid}/draft_notes/${draftNoteId}`	packages/gitlab-client/src/client.ts	1012
+gitlab-external	HTTP	POST	template	`/projects/${this.requireProject()}/repository/commits`	packages/gitlab-client/src/client.ts	1028
+gitlab-external	HTTP	POST	template	`/projects/${this.requireProject()}/repository/branches`	packages/gitlab-client/src/client.ts	1045
+gitlab-external	HTTP	DELETE	template	`/projects/${this.requireProject()}/repository/branches/${encodeURIComponent(branch)}`	packages/gitlab-client/src/client.ts	1053
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/repository/branches/${encodeURIComponent(branch)}`	packages/gitlab-client/src/client.ts	1061
+gitlab-external	HTTP	POST	template	`/projects/${this.requireProject()}/repository/tags`	packages/gitlab-client/src/client.ts	1068
+gitlab-external	HTTP	DELETE	template	`/projects/${this.requireProject()}/repository/tags/${encodeURIComponent(tagName)}`	packages/gitlab-client/src/client.ts	1081
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/repository/tags/${encodeURIComponent(tagName)}`	packages/gitlab-client/src/client.ts	1089
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/labels/${seg}`	packages/gitlab-client/src/client.ts	1097
+gitlab-external	HTTP	PUT	template	`/projects/${this.requireProject()}/merge_requests/${iid}/rebase`	packages/gitlab-client/src/client.ts	1109
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/issues/${iid}/award_emoji`	packages/gitlab-client/src/client.ts	1119
+gitlab-external	HTTP	POST	template	`/projects/${this.requireProject()}/issues/${iid}/award_emoji`	packages/gitlab-client/src/client.ts	1126
+gitlab-external	HTTP	DELETE	template	`/projects/${this.requireProject()}/issues/${iid}/award_emoji/${awardId}`	packages/gitlab-client/src/client.ts	1134
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/merge_requests/${iid}/award_emoji`	packages/gitlab-client/src/client.ts	1142
+gitlab-external	HTTP	POST	template	`/projects/${this.requireProject()}/merge_requests/${iid}/award_emoji`	packages/gitlab-client/src/client.ts	1152
+gitlab-external	HTTP	DELETE	template	`/projects/${this.requireProject()}/merge_requests/${iid}/award_emoji/${awardId}`	packages/gitlab-client/src/client.ts	1163
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/${noteable}/${iid}/notes/${noteId}/award_emoji`	packages/gitlab-client/src/client.ts	1175
+gitlab-external	HTTP	POST	template	`/projects/${this.requireProject()}/${noteable}/${iid}/notes/${noteId}/award_emoji`	packages/gitlab-client/src/client.ts	1187
+gitlab-external	HTTP	DELETE	template	`/projects/${this.requireProject()}/${noteable}/${iid}/notes/${noteId}/award_emoji/${awardId}`	packages/gitlab-client/src/client.ts	1200
+gitlab-external	HTTP	POST	literal	/projects	packages/gitlab-client/src/client.ts	1210
+gitlab-external	HTTP	GET	template	`/projects/${this.requireProject()}/issues/${iid}/links`	packages/gitlab-client/src/client.ts	1225
+gitlab-external	HTTP	POST	template	`/projects/${this.requireProject()}/issues/${iid}/links`	packages/gitlab-client/src/client.ts	1235
+gitlab-external	HTTP	DELETE	template	`/projects/${this.requireProject()}/issues/${iid}/links/${linkId}`	packages/gitlab-client/src/client.ts	1247
+gitlab-external	HTTP	GET	expression	path	packages/gitlab-client/src/client.ts	1310
+gitlab-external	HTTP	POST	expression	path	packages/gitlab-client/src/client.ts	1314
+gitlab-external	HTTP	PUT	expression	path	packages/gitlab-client/src/client.ts	1318
+agent-net	HTTP	GET	literal	/directory	packages/agent-net/src/portableClient.ts	196
+agent-net	HTTP	POST	literal	/media	packages/agent-net/src/portableClient.ts	233
+agent-net	HTTP	POST	expression	resource + '/upload'	packages/agent-net/src/portableClient.ts	280
+agent-net	HTTP	POST	expression	resource + '/commit'	packages/agent-net/src/portableClient.ts	287
+plugins	HTTP	?	template	`/api/plugins/defaults?${search}`	apps/desktop/src/main/plugin-market/api.ts	145
+plugins	HTTP	?	template	`/api/plugins/catalog?${search}`	apps/desktop/src/main/plugin-market/api.ts	200
+plugins	HTTP	?	literal	/api/plugins/recommendations	apps/desktop/src/main/plugin-market/api.ts	263
+plugins	HTTP	POST	literal	/api/plugins/resolve	apps/desktop/src/main/plugin-market/api.ts	270
+plugins	HTTP	?	template	`/api/plugins?${search.toString()}`	apps/desktop/src/main/plugin-market/api.ts	346
+plugins	HTTP	?	template	`/api/plugins/${encodeURIComponent(pluginId)}${search.size ? `?${search}` : ''}`	apps/desktop/src/main/plugin-market/api.ts	422
+plugins	HTTP	?	template	`/api/plugins/${encodeURIComponent(pluginId)}/releases/${encodeURIComponent(releaseId)}/download`	apps/desktop/src/main/plugin-market/api.ts	437
+plugins	HTTP	POST	template	`/api/plugins/${encodeURIComponent(pluginId)}/usage-events`	apps/desktop/src/main/plugin-market/api.ts	451
+skills	HTTP	GET	template	`/api/skills-hub/users/published?${search.toString()}`	apps/desktop/src/main/skillhub/marketService.ts	149
+skills	HTTP	?	expression	params?.available ? `/api/skills-hub/skills/list?${qs}` : `/api/skills-hub/skills?${qs}`	apps/desktop/src/main/skillhub/marketService.ts	163
+skills	HTTP	GET	expression	withSkillhubCatalogScope(`/api/skills-hub/skills/${encodeURIComponent(name)}`, catalogScope)	apps/desktop/src/main/skillhub/marketService.ts	183
+skills	HTTP	GET	expression	withSkillhubCatalogScope(`/api/skills-hub/skills/${encodeURIComponent(name)}/files${qs}`, catalogScope)	apps/desktop/src/main/skillhub/marketService.ts	198
+skills	HTTP	GET	expression	withSkillhubCatalogScope(`/api/skills-hub/skills/${encodeURIComponent(name)}/file?${search.toString()}`, catalogScope)	apps/desktop/src/main/skillhub/marketService.ts	209
+skills	HTTP	GET	expression	withSkillhubCatalogScope(`/api/skills-hub/skills/${encodeURIComponent(name)}/versions`, catalogScope)	apps/desktop/src/main/skillhub/marketService.ts	220
+skills	HTTP	PATCH	template	`/api/skills-hub/skills/${encodeURIComponent(name)}`	apps/desktop/src/main/skillhub/marketService.ts	229
+skills	HTTP	DELETE	template	`/api/skills-hub/skills/${encodeURIComponent(name)}`	apps/desktop/src/main/skillhub/marketService.ts	238
+skills	HTTP	POST	template	`/api/skills-hub/skills/${encodeURIComponent(name)}/unpublish`	apps/desktop/src/main/skillhub/marketService.ts	247
+skills	HTTP	POST	template	`/api/skills-hub/skills/${encodeURIComponent(name)}/set-visibility`	apps/desktop/src/main/skillhub/marketService.ts	257
+skills	HTTP	GET	template	`/api/skills-hub/skills/${encodeURIComponent(name)}/visibility`	apps/desktop/src/main/skillhub/marketService.ts	279
+skills	HTTP	GET	literal	/api/skills-hub/users/departments	apps/desktop/src/main/skillhub/marketService.ts	291
+skills	HTTP	GET	template	`/api/skills-hub/categories?scope=${scope}${includeEmpty ? '' : '&includeEmpty=false'}`	apps/desktop/src/main/skillhub/marketService.ts	303
+skills	HTTP	GET	literal	/api/skills-hub/users/teams	apps/desktop/src/main/skillhub/marketService.ts	325
+skills	HTTP	GET	expression	withSkillhubCatalogScope(path, catalogScope)	apps/desktop/src/main/skillhub/marketService.ts	340
+skills	HTTP	POST	expression	withSkillhubCatalogScope('/api/skills-hub/skills/batch-detail', catalogScope)	apps/desktop/src/main/skillhub/marketService.ts	348
+skills	HTTP	POST	literal	/api/skills-hub/skills/publish/init	apps/desktop/src/main/skillhub/publishService.ts	372
+skills	HTTP	POST	literal	/api/skills-hub/skills/publish/commit	apps/desktop/src/main/skillhub/publishService.ts	558
+skills	HTTP	GET	template	`/api/skills-hub/skills/${encodeURIComponent(slug)}/scan?version=${encodeURIComponent(version)}`	apps/desktop/src/main/skillhub/publishService.ts	718
+cloud-instance	HTTP	GET	literal	/instance-login/api/manage/instances	apps/desktop/src/main/cloud-settings-client/instanceControl.ts	65
+cloud-instance	HTTP	GET	expression	maintenancePath(target.instanceId)	apps/desktop/src/main/cloud-settings-client/instanceControl.ts	88
+cloud-instance	HTTP	GET	expression	path	apps/desktop/src/main/cloud-settings-client/instanceControl.ts	102
+cloud-instance	HTTP	POST	expression	path	apps/desktop/src/main/cloud-settings-client/instanceControl.ts	120
+cloud-instance	HTTP	POST	literal	/instance-login/api/manage/instances/wake	apps/desktop/src/main/cloud-settings-client/instanceControl.ts	143
+cloud-instance	HTTP	POST	template	`/instance-login/api/manage/instances/${encodeURIComponent(target.instanceId)}/stop`	apps/desktop/src/main/cloud-settings-client/instanceControl.ts	147
+cloud-instance	HTTP	GET	expression	path	apps/desktop/src/main/cloud-settings-client/instanceControl.ts	167
+cloud-instance	HTTP	PATCH	expression	path	apps/desktop/src/main/cloud-settings-client/instanceControl.ts	181
+storage	HTTP	POST	template	`${deps.getBaseUrl()}/api/oss/presign-put`	apps/desktop/src/main/ossPublicUpload.ts	101
+storage	HTTP	PUT	expression	presign.putUrl	apps/desktop/src/main/ossPublicUpload.ts	140
+presence	HTTP	POST	expression	url	packages/heartbeat-client/src/client.ts	51
+chat-events	WS-discriminator	-	matched	work.available	apps/mobile/src/chat/chatServerSubscription.ts	15
+chat-events	WS-discriminator	-	outgoing	auth	apps/mobile/src/chat/chatServerSubscription.ts	58
+chat-events	WS-discriminator	-	matched	ready	apps/mobile/src/chat/chatServerSubscription.ts	67
+chat-events	WS-discriminator	-	outgoing	subscribe	apps/mobile/src/chat/chatServerSubscription.ts	76
+chat-events	WS-discriminator	-	matched	changes	apps/mobile/src/chat/chatServerSubscription.ts	80
+chat-events	WS-discriminator	-	outgoing	ack	apps/mobile/src/chat/chatServerSubscription.ts	95
+chat-events	WS-discriminator	-	matched	scope_error	apps/mobile/src/chat/chatServerSubscription.ts	96
+chat-events	WS-discriminator	-	outgoing	subscribe	apps/mobile/src/chat/chatServerSubscription.ts	103
+chat-events	WS-discriminator	-	matched	error	apps/mobile/src/chat/chatServerSubscription.ts	108
+device-link-frames	envelope-kind	-	declared	hello	packages/device-link-protocol/src/protocol.ts	33
+device-link-frames	envelope-kind	-	declared	hello-ack	packages/device-link-protocol/src/protocol.ts	34
+device-link-frames	envelope-kind	-	declared	presence-set	packages/device-link-protocol/src/protocol.ts	35
+device-link-frames	envelope-kind	-	declared	presence-changed	packages/device-link-protocol/src/protocol.ts	36
+device-link-frames	envelope-kind	-	declared	ping	packages/device-link-protocol/src/protocol.ts	37
+device-link-frames	envelope-kind	-	declared	pong	packages/device-link-protocol/src/protocol.ts	38
+device-link-frames	envelope-kind	-	declared	notify	packages/device-link-protocol/src/protocol.ts	39
+device-link-frames	envelope-kind	-	declared	link-open	packages/device-link-protocol/src/protocol.ts	41
+device-link-frames	envelope-kind	-	declared	link-accept	packages/device-link-protocol/src/protocol.ts	42
+device-link-frames	envelope-kind	-	declared	link-close	packages/device-link-protocol/src/protocol.ts	43
+device-link-frames	envelope-kind	-	declared	invoke	packages/device-link-protocol/src/protocol.ts	44
+device-link-frames	envelope-kind	-	declared	invoke-result	packages/device-link-protocol/src/protocol.ts	45
+device-link-frames	envelope-kind	-	declared	push	packages/device-link-protocol/src/protocol.ts	46
+device-link-frames	envelope-kind	-	declared	relay-error	packages/device-link-protocol/src/protocol.ts	48
+im-hook-frames	hook-type	-	declared	hello	packages/slack-hook-protocol/src/types.ts	210
+im-hook-frames	hook-type	-	declared	welcome	packages/slack-hook-protocol/src/types.ts	211
+im-hook-frames	hook-type	-	declared	ping	packages/slack-hook-protocol/src/types.ts	212
+im-hook-frames	hook-type	-	declared	pong	packages/slack-hook-protocol/src/types.ts	213
+im-hook-frames	hook-type	-	declared	task.dispatch	packages/slack-hook-protocol/src/types.ts	214
+im-hook-frames	hook-type	-	declared	task.ack	packages/slack-hook-protocol/src/types.ts	215
+im-hook-frames	hook-type	-	declared	turn.end	packages/slack-hook-protocol/src/types.ts	216
+im-hook-frames	hook-type	-	declared	turn.delivery	packages/slack-hook-protocol/src/types.ts	217
+im-hook-frames	hook-type	-	declared	x.media.init	packages/slack-hook-protocol/src/types.ts	218
+im-hook-frames	hook-type	-	declared	x.media.append	packages/slack-hook-protocol/src/types.ts	219
+im-hook-frames	hook-type	-	declared	x.media.finalize	packages/slack-hook-protocol/src/types.ts	220
+im-hook-frames	hook-type	-	declared	x.media.abort	packages/slack-hook-protocol/src/types.ts	221
+im-hook-frames	hook-type	-	declared	x.media.result	packages/slack-hook-protocol/src/types.ts	222
+im-hook-frames	hook-type	-	declared	turn.progress	packages/slack-hook-protocol/src/types.ts	223
+im-hook-frames	hook-type	-	declared	turn.reopen	packages/slack-hook-protocol/src/types.ts	224
+im-hook-frames	hook-type	-	declared	msg.op	packages/slack-hook-protocol/src/types.ts	225
+im-hook-frames	hook-type	-	declared	msg.op.result	packages/slack-hook-protocol/src/types.ts	226
+im-hook-frames	hook-type	-	declared	bind.start	packages/slack-hook-protocol/src/types.ts	227
+im-hook-frames	hook-type	-	declared	bind.update	packages/slack-hook-protocol/src/types.ts	228
+im-hook-frames	hook-type	-	declared	bind.revoke	packages/slack-hook-protocol/src/types.ts	229
+im-hook-frames	hook-type	-	declared	provider.bind.start	packages/slack-hook-protocol/src/types.ts	230
+im-hook-frames	hook-type	-	declared	provider.bind.cancel	packages/slack-hook-protocol/src/types.ts	231
+im-hook-frames	hook-type	-	declared	provider.bind.revoke	packages/slack-hook-protocol/src/types.ts	232
+im-hook-frames	hook-type	-	declared	provider.bind.select	packages/slack-hook-protocol/src/types.ts	233
+im-hook-frames	hook-type	-	declared	provider.bind.selection	packages/slack-hook-protocol/src/types.ts	234
+im-hook-frames	hook-type	-	declared	provider.bind.update	packages/slack-hook-protocol/src/types.ts	235
+im-hook-frames	hook-type	-	declared	provider.bind.state	packages/slack-hook-protocol/src/types.ts	236
+im-hook-frames	hook-type	-	declared	query.request	packages/slack-hook-protocol/src/types.ts	237
+im-hook-frames	hook-type	-	declared	query.response	packages/slack-hook-protocol/src/types.ts	238
+im-hook-frames	hook-type	-	declared	task.cancel	packages/slack-hook-protocol/src/types.ts	239
+im-hook-frames	hook-type	-	declared	session.archive	packages/slack-hook-protocol/src/types.ts	240
+im-hook-frames	hook-type	-	declared	interaction.request	packages/slack-hook-protocol/src/types.ts	241
+im-hook-frames	hook-type	-	declared	interaction.decision	packages/slack-hook-protocol/src/types.ts	242
+im-hook-frames	hook-type	-	declared	interaction.cancel	packages/slack-hook-protocol/src/types.ts	243
+im-hook-frames	hook-type	-	declared	prefs.get	packages/slack-hook-protocol/src/types.ts	244
+im-hook-frames	hook-type	-	declared	prefs.set	packages/slack-hook-protocol/src/types.ts	245
+im-hook-frames	hook-type	-	declared	prefs.state	packages/slack-hook-protocol/src/types.ts	246
+im-hook-frames	hook-type	-	declared	provider.prefs.get	packages/slack-hook-protocol/src/types.ts	247
+im-hook-frames	hook-type	-	declared	provider.prefs.set	packages/slack-hook-protocol/src/types.ts	248
+im-hook-frames	hook-type	-	declared	provider.prefs.state	packages/slack-hook-protocol/src/types.ts	249
+im-hook-frames	hook-type	-	declared	tool.request	packages/slack-hook-protocol/src/types.ts	250
+im-hook-frames	hook-type	-	declared	tool.response	packages/slack-hook-protocol/src/types.ts	251
+im-hook-frames	hook-type	-	declared	bind.state	packages/slack-hook-protocol/src/types.ts	252
+im-hook-frames	hook-type	-	declared	group.message	packages/slack-hook-protocol/src/types.ts	253
+im-hook-frames	hook-type	-	declared	lifecycle.preference	packages/slack-hook-protocol/src/types.ts	254
+im-hook-frames	hook-type	-	declared	provider.behavior.get	packages/slack-hook-protocol/src/types.ts	255
+im-hook-frames	hook-type	-	declared	provider.behavior.set	packages/slack-hook-protocol/src/types.ts	256
+im-hook-frames	hook-type	-	declared	provider.behavior.state	packages/slack-hook-protocol/src/types.ts	257
+im-hook-frames	hook-type	-	declared	provider.commands.set	packages/slack-hook-protocol/src/types.ts	258

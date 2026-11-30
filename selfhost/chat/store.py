@@ -92,6 +92,8 @@ class Store:
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(SCHEMA)
+        from auth import EmailAuth
+        self.auth = EmailAuth(self)
         from work_queue import GroupWork
         self.work = GroupWork(self)
 
@@ -116,7 +118,9 @@ class Store:
     def authenticate(self, token):
         check(isinstance(token, str) and 0 < len(token) <= 4096, "INVALID_TOKEN", 401)
         row = self.db.execute("SELECT actor FROM credentials WHERE hash=?", (digest(token),)).fetchone()
-        check(row, "INVALID_TOKEN", 401)
+        if row is None:
+            row = self.auth.access(token)
+            check(row, "INVALID_TOKEN", 401)
         return row[0]
 
     def actor(self, actor):

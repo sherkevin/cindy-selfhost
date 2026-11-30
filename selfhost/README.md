@@ -1,8 +1,8 @@
 # Cindy Selfhost
 
-这是一个社区维护的自托管项目。仓库以 Cindy 官方发行版 v0.1.150 的完整源码为基础。当前首版可以在一台电脑上运行独立的文本群聊服务，通过 HTTP 或 WebSocket 收发消息，并将点名任务持久保存。它适合开发和兼容性验证。原版手机客户端的协议模块已与该服务互通；直接用官方安装包登录自建服务仍有工作要做。
+本社区项目基于 Cindy v0.1.150 的公开源码。你可以在自己的电脑上登记账号、通过自有邮件服务登录、创建文字群，并把点名任务保存到磁盘。原版移动聊天模块与登录组件已经接通自建服务。Windows、Android 和 Web 完整界面的验收进展记录在[功能矩阵](docs/PARITY.zh-CN.md)。
 
-## 运行首版
+## 运行自建群聊
 
 需要 Python 3.11 或更新版本。以下命令在仓库根目录执行，可在 Linux、macOS 上运行。
 
@@ -15,15 +15,17 @@ python selfhost/chat/server.py --db "$HOME/.local/share/cindy-selfhost/chat.sqli
 python selfhost/chat/server.py --db "$HOME/.local/share/cindy-selfhost/chat.sqlite" serve --port 3018
 ```
 
-Windows PowerShell 使用 `py -3 -m venv .venv`，再用 `.\.venv\Scripts\python.exe` 运行上述 Python 命令，数据路径可设为 `"$env:LOCALAPPDATA/CindySelfhost/chat.sqlite"`。每次运行 `init-user` 都创建一个独立账号；保存首次输出的本地测试令牌。服务监听 `127.0.0.1`，SQLite 保存用户、伙伴、群、消息、读位和执行记录。群服务不能直接为官方客户端提供整套登录流程。
+Windows PowerShell 使用 `py -3 -m venv .venv`，再用 `.\.venv\Scripts\python.exe` 运行上述 Python 命令，数据路径可设为 `"$env:LOCALAPPDATA/CindySelfhost/chat.sqlite"`。每次运行 `init-user` 都创建一个独立账号，请保存首次输出的本地测试令牌。服务监听 `127.0.0.1`，SQLite 保存用户、伙伴、群、消息、读位和执行记录。要使用邮箱验证码登录，管理员可用 `bind-email` 给已有账号绑定邮箱，或用 `init-email` 新建账号。[邮箱与邮件服务器配置](chat/AUTH.md)
 
-## 首版可复核的行为
+## 可以复核的行为
 
 | 功能 | 已验证范围 |
 | --- | --- |
 | 原有开源代码 | 客户端、Android/iOS 工程、桌面、Host、Headless 和两种中转在仓库原路径保留。单独发布的协议源码在 `selfhost/upstream/cindy-protocol`。两个项目的许可与告知文件都保留。 |
 | 自建文本群聊 | 创建账号、登记自有伙伴、建群、添加或移除自有伙伴、文字点名、主群与话题消息、已读与历史分页。数据库重开后仍能读取历史。 |
 | 实时同步 | 发布标签中的真实移动端聊天模块通过 HTTPS 调用自建服务，第二个客户端用真实的 WSS 订阅收到新消息。断线补取、重复提交和成员权限另有回归测试。 |
+| 个人邮箱登录 | 预登记用户用官方登录组件接收验证码，登录后访问群聊，刷新会话并退出。测试实际收取了回环 SMTP 邮件。[登录记录](tests/UPSTREAM-AUTH.zh-CN.md) |
+| 同账号设备互通 | 上游自建中转允许主人批准两个控制端，用各自设备签名互通。移动端恢复逻辑在断线后找回消息。[设备互通记录](tests/DEVICE-LINK.zh-CN.md) |
 | 执行任务 | 明确点名会入队。领取、续租、结算和下一位伙伴的交接在同一台测试服务器上做过协议测试。两个群能并行，同一伙伴在同一群和话题里的工作按消息顺序领取。超时后可重新领取，过期执行者提交的结果会被拒绝。 |
 | 模型与设备 | 队列测试使用合成工作者，只运行文本协议。尚未通过自建登录链路在 Windows、Linux 和 Android 原生界面用真实模型完成长任务验收。 |
 
@@ -31,7 +33,7 @@ Windows PowerShell 使用 `py -3 -m venv .venv`，再用 `.\.venv\Scripts\python
 
 ## 继续补齐
 
-1. 接通自建身份服务，贯通桌面和手机的首次登录、刷新、注销与设备绑定。
+1. 用桌面与手机的完整界面验收自建登录、刷新与退出，再补齐更多登录方式。
 2. 把已有 Device Link 和 Agent Net 中转接到自建身份和设备目录，验证只允许出站连接的执行机能够工作。
 3. 连接真实 Codex 和用户自配的可选 Claude Code。验证同一伙伴在不同群获得不同引擎线程，以及负责人退出后的两小时运行、故障恢复、返工与验收。
 4. 逐项验收附件、Web 操作界面、推送、更新与离线重连，再用仅允许访问自有服务的环境验证完整安装包。其它企业、语音、模型目录、插件与第三方渠道功能见差距清单。

@@ -7,6 +7,8 @@ import sqlite3
 from pathlib import Path
 
 from aiohttp import WSMsgType, web
+from auth_http import install_auth
+from auth import RateLimited
 
 from store import ApiError, Store, check, digest, encode, natural, string
 
@@ -67,6 +69,9 @@ def route(store, user, actor, method, parts, query, body):
 async def errors(request, handler):
     try:
         return await handler(request)
+    except RateLimited as error:
+        return web.json_response({"error":{"code":error.code}},status=429,
+                                 headers={"Retry-After":str(error.seconds),"Cache-Control":"no-store"})
     except ApiError as error:
         return web.json_response({"error": {"code": error.code}}, status=error.status)
     except web.HTTPRequestEntityTooLarge:
@@ -77,7 +82,7 @@ async def errors(request, handler):
         return web.json_response({"error": {"code": "RETRY_LATER"}}, status=503)
 
 
-def build_app(path):
+def build_app(path, *, delivery=None, region=None):
     store = Store(path)
     app = web.Application(middlewares=[errors], client_max_size=128*1024)
     sockets = set()
@@ -105,6 +110,7 @@ def build_app(path):
             operation = string(body.get("operationId"),200)
             fingerprint = digest(encode(body))
         with store.transaction(write):
+            store.authenticate(token)
             # Check current room membership even for an old idempotency receipt.
             if len(parts) >= 2 and parts[0] == "conversations":
                 store.role(parts[1], actor)
@@ -126,7 +132,8 @@ def build_app(path):
         try:
             auth = await ws.receive_json(timeout=5)
             check(isinstance(auth,dict) and auth.get("type") == "auth", "INVALID_TOKEN", 401)
-            user = store.authenticate(auth.get("token"))
+            token = auth.get("token")
+            user = store.authenticate(token)
             await ws.send_json({"type":"ready", "actorId":user})
             subscriptions = {}
             while not ws.closed:
@@ -134,6 +141,8 @@ def build_app(path):
                     frame = await ws.receive(timeout=0.25)
                 except asyncio.TimeoutError:
                     frame = None
+                # Refresh and logout take effect on previously established sockets as well.
+                store.authenticate(token)
                 if frame:
                     if frame.type != WSMsgType.TEXT:
                         break
@@ -151,6 +160,7 @@ def build_app(path):
                     elif kind != "ack":
                         raise ApiError(400,"UNSUPPORTED_FRAME")
                 for scope, after in list(subscriptions.items()):
+                    store.authenticate(token)
                     batch = store.changes(user, scope, after)
                     if batch["changes"]:
                         await ws.send_json({"type":"changes","scope":scope,**batch})
@@ -167,6 +177,7 @@ def build_app(path):
     async def cleanup(_app):
         store.db.close()
     app.router.add_get("/v1/ws", live)
+    install_auth(app,store,delivery=delivery,region=region)
     app.router.add_route("*", "/v1/{resource:.*}", handle)
     app.on_shutdown.append(shutdown)
     app.on_cleanup.append(cleanup)
@@ -179,15 +190,31 @@ def main():
     commands = parser.add_subparsers(dest="command",required=True)
     user = commands.add_parser("init-user")
     user.add_argument("name")
+    email = commands.add_parser("init-email")
+    email.add_argument("email")
+    email.add_argument("name")
+    bind = commands.add_parser("bind-email")
+    bind.add_argument("actor")
+    bind.add_argument("email")
+    revoke = commands.add_parser("revoke-sessions")
+    revoke.add_argument("actor")
     serve = commands.add_parser("serve")
     serve.add_argument("--port",type=int,default=3018)
     args = parser.parse_args()
     os.umask(0o077)
     args.db.parent.mkdir(parents=True,exist_ok=True)
-    if args.command == "init-user":
+    if args.command in ("init-user", "init-email", "bind-email", "revoke-sessions"):
         store = Store(args.db)
         try:
-            print(json.dumps(store.create_user(args.name)))
+            if args.command == "init-user":
+                result = store.create_user(args.name)
+            elif args.command == "init-email":
+                result = store.auth.enroll(args.email,args.name)
+            elif args.command == "bind-email":
+                result = store.auth.enroll(args.email,actor=args.actor)
+            else:
+                result = store.auth.revoke_all(args.actor)
+            print(json.dumps(result))
         finally:
             store.db.close()
     else:

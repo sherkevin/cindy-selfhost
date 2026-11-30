@@ -4,6 +4,8 @@ This development service implements a subset of the network contract used by the
 
 ## Run
 
+For normal interactive sign-in, enroll an email address and configure your SMTP relay using [the personal login guide](AUTH.md). The commands below create the original scoped key for a local CLI integration.
+
 Use Python 3.11 or later. From this directory, install the dependency in a virtual environment and initialize an account. Use a database path outside the repository for persistent use.
 
 ```sh

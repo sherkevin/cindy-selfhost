@@ -1,0 +1,81 @@
+id	area	feature	evidence_type	upstream	entry	requires	acceptance	selfhost_status	local_evidence
+A01	身份	首次启动与本地模式	source	docs/product-rules/first-run-guide.md	全新配置进入向导	空用户目录、离线代理	完成引导并创建本地任务，重启仍能进入	未验	-
+A02	身份	账号登录、刷新与退出	source	packages/auth-client/src/client.ts	客户端登录设置	两个测试账号、自有认证服务	登录、刷新、退出后旧凭据失效，账号间数据隔离	局部	tests/UPSTREAM-AUTH.zh-CN.md
+A06	身份	预登记个人邮箱登录与群聊身份（原版 SDK）	source	packages/auth-client/src/emailLoginDiscovery.ts	个人邮箱发现、验证码、刷新及退出接口	本机测试 SMTP、自有 HTTPS 认证与群聊、原版 SDK	发现个人登录、从 SMTP 取码、登录、刷新后群聊返回同一成员，退出后三种旧凭据调用均返回 401	已验	tests/UPSTREAM-AUTH.zh-CN.md
+A03	身份	桌面回调与手机扫码	release	packages/auth-client/src/client.ts	桌面登录页和扫码入口	桌面、手机、测试账号	验证授权、手机领取、超时和取消，以及重复领取被拒	未验	-
+A04	身份	区域、版本和组织 SSO	source	docs/auth-realm-routing.md	登录页切换区域或组织	两套 issuer 与测试组织	发现组织、切区、退出，验证端点及原区域凭据边界	未验	-
+A05	身份	凭据保存与账号恢复	source	apps/desktop/src/main/authCredentialStoreHealth.ts	登录后重启客户端	隔离系统凭据存储	凭据重新装载，失效时重新验证而不丢失账号归属	未验	-
+C01	聊天	建群、邀请、退出与读权限	source	docs/product-rules/bot-group-chat.md	伙伴区发起群聊	两个人类账号、两个伙伴	创建两群，移除成员后验证历史和后续消息读取	局部	chat/test_contract.py
+C02	聊天	文本收发、历史、读位与离线补取	source	apps/mobile/src/chat/chatServerClient.ts	群聊消息区	两个测试客户端、持久库	发消息，另一端接收，断线期间发新消息，重连后一次补齐	局部	tests/upstream_mobile.py
+C03	聊天	群实时订阅、重连与授权范围	source	apps/mobile/src/chat/chatServerSubscription.ts	群详情实时事件	自有 HTTPS 与 WSS 服务	订阅、断线、重连，检查事件游标、补取与房间隔离	局部	tests/upstream_mobile.py
+C04	聊天	话题列表、成员搜索、反应与外链展示	release	docs/product-rules/bot-group-chat.md	群内话题和消息菜单	有话题与未读的测试群	查看话题未读分割，拼音查成员，表情反应与链接可点击	未验	-
+C05	聊天	图片、文件及移动媒体	source	apps/mobile/src/chat/chatServerUpload.ts	群消息上传与预览	测试附件、自有对象存储	由另一成员下载并校验内容，移除成员后下载授权失效	未验	-
+C06	聊天	定向点名、派工与幂等	source	docs/product-rules/bot-group-chat.md	在群内点名伙伴	目标伙伴、持久消息队列	检查消息目标与任务认领，重复提交得到同一消息并只执行一次	局部	chat/test_work_queue.py
+C07	聊天	群规划、分工、重试与验收	source	docs/product-rules/bot-group-chat.md	群内交办大任务	两种真实引擎、独立执行机	拆解、并行执行、返工、审核和验收可追溯，中途控制端退出	未验	-
+C08	聊天	群外管理与跨群会话隔离	requirement	docs/product-rules/bot-group-chat.md	外部负责人派单及查状态	分权限管理账号、同一伙伴两个群	外部不入群建群和派单，两个群运行同伙伴，并核对两个执行会话	未验	-
+C09	聊天	私聊、跨设备云伙伴与历史	source	docs/product-rules/cloud-companions.md	从两端打开同一伙伴私聊	自有身份与设备同步服务	私聊与群时间线分开，另一端可续聊并看见最新回复	未验	-
+C10	聊天	成员名片、个人代答与群内授权	source	docs/product-rules/bot-group-chat.md	群设置与伙伴授权	群主、成员及只聊天伙伴	切换群权限并在撤权后重试，对比个人代答和伙伴自己的回复	未验	-
+S01	任务	项目目录、命名、标签和侧栏	source	docs/product-rules/project-settings.md	项目设置、任务菜单与侧栏	两个测试项目	建项目、命名、加标签、换窗与搜索，重启后内容归属正确	未验	-
+S02	任务	收件箱、置顶、稍后与离线完成	release	docs/product-rules/task-inbox.md	任务收件箱	两个账号同属设备、断网开关	离线稍后或完成，重连后显示一致；同时发生新进展时保留	未验	-
+S03	任务	运行控制、插话、中止与恢复	source	docs/product-rules/session-runtime-control.md	任务控制按钮	可暂停的合成任务	暂停、插话、恢复和停止后重新打开，状态与执行结果一致	未验	-
+S04	任务	长期目标和额度后续跑	source	docs/product-rules/goal-mode.md	任务中的目标模式	可控预算与可恢复执行器	长任务到预算或等待点后停止，续跑不重复已经交付的步骤	未验	-
+S05	任务	共享任务与邀请协作	source	docs/product-rules/shared-task-mode.md	分享任务与接受入口	房主、访客、自有中转	读取、协作、撤销、过期四个状态，两端的权限随之变化	未验	-
+S06	任务	任务迁移与远程交互	source	docs/product-rules/task-device-migration.md	迁移任务到另一电脑	两台有授权的设备	迁移后续聊与查看结果，原端失联或迁移失败时可定位权威任务	未验	-
+S07	任务	Git worktree、审查和变更	source	docs/dev-rules/worktree-recycle-boundaries.md	项目变更与工作树	一次性 Git 仓库	创建工作树、修改、审阅、合并或放弃，保护未提交数据	未验	-
+S08	任务	任务成本、用量与定价	source	docs/token-usage-attribution.md	用量及模型价格面板	带固定用量的模拟模型	每轮结算，核对跨设备与多引擎归属、计价币种和重复回调	未验	-
+S09	任务	历史、搜索、导入和导出	source	apps/desktop/src/main/session-import	任务历史与导入入口	两段测试对话与附件	导入、按词查找、导出并比对，防止跨用户搜索命中	未验	-
+B01	伙伴	伙伴创建、角色、头像、导入与归档	source	docs/product-rules/cindy-bots-runtime.md	伙伴创建与资料页	可用合成模型、测试头像	创建命名伙伴、更换角色、归档及恢复，保留身份关联	未验	-
+B02	伙伴	长期记忆、Skill 与上下文权限	source	docs/product-rules/teammate-authority.md	伙伴设置和群授权	同一伙伴两群、不同权限	测试允许与拒绝的记忆读写，验证只聊天群不可读私人资料	未验	-
+B03	伙伴	独立审核、能力权限和授权卡	source	docs/product-rules/bot-authorization-cards.md	伙伴请求授权提示	两个测试用户	允许、拒绝、过期、撤销后重试，群内可见结果与权限一致	未验	-
+B04	伙伴	云伙伴、主力电脑与定时协同	release	docs/product-rules/cloud-companions.md	伙伴主力电脑与云执行入口	自建长驻计算节点、桌面 Worker	用户退出后定时任务和协同继续推进，桌面执行并回报	未验	-
+B05	伙伴	伙伴市场与模板	source	docs/product-rules/bot-market-native.md	伙伴市场	自有公开模板目录	浏览、安装模板和移除，复核项目副本与权限	未验	-
+M01	模型	Claude Code、Codex、Pi、本地与无头执行	source	apps/cindy-headless	选择引擎并发起任务	三个引擎、匹配的本地或 BYOK 服务	每种引擎独立完成一次工具调用，恢复原会话并汇报	未验	-
+M02	模型	切换模型、思考强度、路由与余额	release	docs/product-rules/model-groups.md	模型组与路由图	两个测试供应商、可控余量	第一来源耗尽后切换，原任务续跑，计费与强度设置可核对	未验	-
+M03	模型	自带 API、订阅池、登录验证与配额	source	docs/product-rules/subscription-account-pools.md	供应商和订阅账号页	自有兼容接口、授权测试订阅	添加、刷新、单独禁用账号并查看限额，避免重复使用已禁账号	未验	-
+M04	模型	本地模型发现、选择与健康检查	source	docs/product-rules/local-model-selection.md	本地模型选择器	本地模型与不可用模型各一	发现并调用可用模型；不可用模型给出具体错误和重选入口	未验	-
+M05	模型	共享供应商、远端执行与预算	source	docs/product-rules/provider-sharing-direct-execution.md	模型共享设置与远程任务	两台设备、可控模型网关	授权远端调用、归属计量、撤销后断开并阻止新请求	未验	-
+M06	模型	图片、视频生成与视觉输入	source	docs/custom-image-api.md	媒体模型配置与任务附件	测试图像视频接口、媒体文件	图片识别及生成后可预览，视频任务完成或失败均可查询	未验	-
+M07	模型	个人用量、积分和礼品卡	source	apps/desktop/src/main/billing	计费与账号面板	自建模拟账本与合成礼品码	重复兑换只记账一次，显示余额与明细，不产生真实付款	未验	-
+N01	设备	设备注册、发现、授权与连接	source	packages/device-link	设备管理与配对	两用户三设备、自有中转	建立同用户连接，尝试跨账号访问被拒，撤权后旧链路失效	局部	tests/DEVICE-LINK.zh-CN.md
+N10	设备	同账号双控制端配对与断线恢复（协议层）	source	scripts/device-link/interop.test.ts	上游 Device-Link 互通测试	Windows 单机回环、自建中转、测试主人和两个控制端	配对两端、核实断线补取和另一端并发读取，新旧 SDK 组合通过上游两项测试	已验	tests/DEVICE-LINK.zh-CN.md
+N02	设备	Agent-Net、文件与实时中转	source	docs/product-rules/agent-net.md	设备连接与文件传输	两端只允许向自有中转出站	传输合成数据，验证重传、完整性、撤权与连接恢复	未验	-
+N03	设备	远程桌面、接管与隐私屏	source	docs/remote-desktop.md	手机或桌面打开远程桌面	受控桌面与授权控制端	显示真实测试屏幕、输入及接管，关闭共享后停止控制	未验	-
+N04	设备	远程 SSH、文件终端与项目	source	packages/maker-remote-ssh	远程项目与 SSH 入口	隔离 Linux 主机	访问测试目录、执行任务和重新连接，显示所属主机	未验	-
+N05	设备	新设备设置迁移与剪贴板交接	source	docs/product-rules/new-device-setup-migration.md	迁移与输入交接入口	两台测试设备	迁移选定设置、传递测试文本，拒绝时两端继续可用	未验	-
+N06	设备	设备文件浏览、预览、存取和权限	source	packages/remote-file-service	任务文件浏览器	两份内容不同的隔离文件目录	列目录、预览、传送、校验内容，并拒绝越出所授权目录	未验	-
+N07	设备	云主机租用、绑定、升级与停用	source	docs/cloud-instances.md	云主机管理入口	自建虚拟实例提供方、合成账本	创建测试实例、绑定设备、更新并释放，操作可查询且幂等	未验	-
+U01	客户端	桌面 Windows、macOS 与 Linux	source	apps/desktop	安装并启动对应平台客户端	各平台独立安装包及空配置	登录、建群、接收和重启恢复各完成一次，逐平台留证	未验	-
+U02	客户端	Android、iOS 与折叠屏	source	apps/mobile	各平台原生移动应用	原生包、模拟器及授权真机	在两端点名和接收手机推送，旋转与折叠后可继续操作	未验	-
+U03	客户端	Host Web 与浏览器任务界面	source	apps/host/src/web-client-build.mjs	自有服务器的 Web 客户端	独立浏览器账号与自有 Host	登录、阅读、发送、断线重连和退出，检查仅自有服务可用	未验	-
+U04	客户端	通知、任务胶囊、系统托盘及多窗口	release	docs/product-rules/notification-actions.md	通知中心、托盘或灵动岛	桌面和移动系统、推送测试配置	运行、失败、等待确认和点击返回任务，逐平台核对	未验	-
+U05	客户端	本地化、主题、壁纸与无障碍	source	apps/desktop/src/main/appearance	语言、桌面外观和无障碍设置	明暗主题、中英文及键盘	检查同一工作流的译文、阅读顺序、对比度和偏好持久化	未验	-
+U06	客户端	安装更新、灰度、断网回退和区域清单	source	docs/product-rules/region-and-editions.md	冷启动、设置中的更新	自有签名更新包与清单、断网开关	两区只连配置允许的来源，断网仍在受信任缓存内恢复	局部	tools/test_dev_config.py
+U07	客户端	隐私、日志导出与诊断	source	README.zh-CN.md	隐私开关与问题报告	隔离账号、受控出站网络	关闭统计，导出诊断前检查隐私字段，核对网络目的地	未验	-
+T01	工具	浏览器操作、桌面和系统权限	source	docs/dev-rules/browser-use.md	任务工具调用与系统权限提示	合成页面、测试桌面	打开页面并操作测试表单，接管、拒绝和取消均有对应状态	未验	-
+T02	工具	文件、终端、代码与版本管理	source	apps/desktop/src/main/terminal	任务里的工具与终端	一次性 Git 仓库及受限目录	执行本地命令，展示输出，保存代码与审查差异，撤权后拒绝	未验	-
+T03	工具	文档、表格、演示与预览	source	docs/product-rules/document-workshop-quality.md	工作坊、附件和内容预览	合成文档和表格数据	创建、编辑、重新打开并核对正文、表格数值和预览	未验	-
+T04	工具	语音输入、通话、热词与离线识别	release	docs/product-rules/companion-voice-mode.md	麦克风与伙伴语音入口	本地测试录音、授权语音服务	热词识别、通话、失败重试和离线切换，检查音频去向	未验	-
+T05	工具	学习、搜索与可复用技能	source	apps/desktop/src/main/learn-host	学习入口与 SkillHub	合成资料和本地技能	学习测试方法、审阅、重开任务调用并验证适用范围	未验	-
+T06	工具	MCP、插件市场、发布和更新	source	docs/dev-rules/plugin-download-api.md	插件市场与 MCP 配置	自建目录、两个版本的测试插件	发现、安装、授权、升级和卸载，校验版本及凭据生命周期	未验	-
+T07	工具	插件引擎、多端模型和配额	release	docs/product-rules/plugin-engines-and-models.md	桌面、手机、远端与 IM 的模型选择器	插件引擎、四种客户端入口	四处调用同一插件模型并查看可用额度，权限目录限制一致	未验	-
+T08	工具	MCP App 与嵌入式交互	source	docs/mcp-apps.md	工具返回的交互式视图	声明接口的本地 MCP App	加载视图、提交输入、显示结果，工具外调用被拦截	未验	-
+T09	工具	Orca 跨代理协作与跨机 Worker	source	docs/dev-rules/orca-team-architecture.md	任务协同面板	Lead、两位 Worker 和两台执行机	并行派工、回复、审查、异常恢复，手机可查看子任务结果	未验	-
+T10	工具	Cindy Make、共享工作区与产物	source	docs/cindy-make-upstream.md	Make 工作区	测试项目与产物目录	生成项目、打开产物并继续编辑，重启后仍能定位项目	未验	-
+I01	连接器	Slack、飞书、Discord、Telegram 及 X Hook	source	packages/slack-hook-protocol/src/types.ts	消息渠道与 Hook 绑定	各渠道授权测试账号或合成回调	逐渠道验证点名、任务或伙伴路由，回复、断线与撤销	未验	-
+I02	连接器	钉钉、企业微信、微信与 iMessage	source	apps/desktop/src/main/im	各渠道绑定与收信入口	分别可用的适配器与测试环境	逐渠道处理一条消息、附件与权限提示，重新连接不重复回复	未验	-
+I03	连接器	GitHub、GitLab、议题及代码审查	source	docs/product-rules/github-status-and-associations.md	开发平台连接及议题关联	独立测试仓库及授权	读取议题，产生测试分支与审查结果，限制组织与仓库权限	未验	-
+I04	连接器	邮件、日历等外部工具	source	docs/product-rules/mail-card.md	已安装邮件或日历插件	自有测试信箱、测试日历	读取合成条目，确认后发送或修改，撤权后中止	未验	-
+J01	自动化	定时、例行、Webhook 与插件事件	release	docs/product-rules/plugin-event-triggers.md	自动化设置与运行历史	可调测试时钟、插件事件及 Webhook	定时与事件各触发一次，重复和重放去重，失败有记录	未验	-
+J02	自动化	跨设备补排、暂停、归档与结果回报	source	docs/product-rules/archive-pauses-automations.md	自动化和任务归档	两台执行机、掉线窗口	离线后补执行；暂停和归档停止触发；结果返回绑定会话	未验	-
+E01	企业	集中身份、预算、组织技能与自建 Gateway	website	https://cindy.app/#teams	官网 Team & Enterprise 介绍	独立管理员与成员、可复核企业合同	以自有目录配置组策略和预算，普通成员越权请求被拒	未验	-
+S10	任务	附件预览、拖放、来源标记与历史引用	source	docs/product-rules/attachment-preview.md	任务附件与原文跳转	合成图片、PDF 与文本	拖入三类附件、预览或保存、点击来源回到消息，撤权后禁读	未验	-
+B06	伙伴	Hermes 和 OpenClaw 档案导入	source	apps/desktop/src/main/bot-import	伙伴导入入口	合成兼容档案、缺字段与不兼容两个反例	预览、确认、完成一次问候并检查归属，不导入未选私密数据	未验	-
+M08	模型	模型目录、价格、上下文规格及辅助模型健康	source	docs/product-rules/model-metadata-precedence.md	模型信息、路由和健康状态页	同名模型与两个规格来源	核对覆盖优先级、上下文限制、辅助失败回退和适配动作	未验	-
+N08	设备	共享权限、自动发现与本地网络切换	source	docs/product-rules/remote-execution-permissions.md	设备与执行审批页	本地网、外网和权限不同的两个账号	切换传输后授权保持原范围，过期请求和跨账号操作失败	未验	-
+N09	设备	显式分享模型限额与预算管理员	source	docs/provider-share-member-budget.md	共享模型的成员和限额	模拟调用与每成员预算	不同成员用量分别累积，跨阈值拒绝新请求并留下记录	未验	-
+U08	客户端	系统快捷键、区域截图与输入接力	source	docs/product-rules/input-handoff.md	桌面截取、快捷入口与远端输入	两台设备和合成屏幕	在授权终端截取区域并交接文字，取消后无相应操作	未验	-
+U09	客户端	iPhone 灵动岛、移动部件与设备输入适配	source	apps/mobile/src/widgets	系统部件与任务状态	支持平台、合成伙伴头像和状态	更新或停止任务，部件显示所属伙伴并能跳入正确会话	未验	-
+T11	工具	Android 设备操作、浏览器扩展和本地电脑工具	source	packages/lizi-mcps/src/android	工具授权与已配对测试设备	合成 Android 应用和独立浏览器配置	操作合成页面并读取允许控件，撤销设备授权后不执行	未验	-
+T12	工具	代码导航与语言服务	source	packages/lizi-mcps/src/lsp	项目内代码工具	嵌套包、已安装语言服务	查定义和引用、改名后重建索引，结果限定于目标工程	未验	-
+T13	工具	插件授权、事件、下载完整性与组织分发	source	docs/dev-rules/plugin-security-and-authoring.md	插件安装、权限及组织市场	合法和损坏包各一、成员与管理员	校验包、授权再调用、撤销和更新，组织可见范围正确	未验	-
+J03	自动化	源码变动、Webhook 与运行通知	source	docs/product-rules/schedule-webhook-trigger.md	自动化触发器编辑页	测试 GitLab 项目、测试时钟和独立 Webhook	交付一次测试事件，验证触发条件、结果回报及到期停用	未验	-

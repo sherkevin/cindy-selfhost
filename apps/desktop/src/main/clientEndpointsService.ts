@@ -48,6 +48,7 @@ import { app, clipboard, dialog, ipcMain, net, netLog } from 'electron';
 
 import {
   getBundledEndpointManifest,
+  nativeEndpointProfile,
   resolveClientEndpointsStrict,
   classifyEndpointManifestFailure,
   type ResilientEndpointResult,
@@ -155,6 +156,7 @@ export interface ResolveEndpointSourceInput {
  * XDT_ENDPOINTS_CDN='1' 切回完整 CDN 链路。
  */
 export function resolveEndpointSource(input: ResolveEndpointSourceInput): EndpointSource {
+  if (nativeEndpointProfile) return { kind: 'cdn' };
   const instance = getInstanceConfig();
   if (instance) return { kind: 'file', filePath: instance.endpointFile };
   if (input.isPackaged) return { kind: 'cdn' };
@@ -214,7 +216,9 @@ function fetchFailedReason(detail: string): string {
 function fetchTextViaNet(url: string, timeoutMs: number): Promise<ManifestFetchResult> {
   return new Promise((resolve) => {
     try {
-      const request = net.request(url);
+      const request = nativeEndpointProfile
+        ? net.request({ url, redirect: 'error', useSessionCookies: false })
+        : net.request(url);
       let body = '';
       let settled = false;
       const finish = (
@@ -997,7 +1001,7 @@ function getLogDirSafe(): string | null {
 export async function initClientEndpoints(): Promise<boolean> {
   // A verified Make profile carries the original Dev's public service configuration.
   // Ordinary packaged apps still use CDN; ambient file/env overrides cannot enable this path.
-  const versionSnapshot = getCindyVersionEndpointOverride();
+  const versionSnapshot = nativeEndpointProfile ? undefined : getCindyVersionEndpointOverride();
   const source: EndpointSource = versionSnapshot
     ? { kind: 'file', filePath: 'Cindy Make' }
     : resolveEndpointSource({
@@ -1020,7 +1024,7 @@ export async function initClientEndpoints(): Promise<boolean> {
     [ENDPOINT_MANIFEST_BASE_URL, ENDPOINT_MANIFEST_PEER_BASE_URL],
     knownRegionDomains,
   );
-  if (untrustedBootstrap) {
+  if (!nativeEndpointProfile && untrustedBootstrap) {
     log.error(
       'bootstrap host %s is outside REGION_ENDPOINT_DOMAIN [%s]; offline start will be unavailable until the list is updated',
       untrustedBootstrap,
@@ -1060,7 +1064,7 @@ export async function initClientEndpoints(): Promise<boolean> {
     classifyFailure: source.kind === 'cdn' ? undefined : () => 'config',
     // 诊断与离线出口只对 CDN 路径有意义:file 模式的失败是本地路径/内容配置错,
     // 探测网络毫无信息量,拿远端缓存顶掉本地正本更是把 dev 的配置错藏起来。
-    diagnose: source.kind === 'cdn' ? () => diagnoseCdnManifestFetch(manifestUrl) : undefined,
+    diagnose: source.kind === 'cdn' && !nativeEndpointProfile ? () => diagnoseCdnManifestFetch(manifestUrl) : undefined,
     onResolved: (manifest, origin) => {
       resolvedManifestBox.value = manifest;
       resolvedManifestBox.fromCache = origin === 'cache' || origin === 'bundled';
@@ -1128,6 +1132,7 @@ export function isUsingCachedClientEndpoints(): boolean {
  * 炸出来(随包兜底也必须先经过启动解析;--smoke-test 旁路不消费端点)。
  */
 function runtimeEndpoint(endpoints: ClientEndpointMap, key: ClientEndpointKey, region: ClientEndpointRegion): string {
+  if (nativeEndpointProfile) return endpoints[key];
   // A personal build is not a test-service opt-in. Only explicit development
   // overrides may replace the shared Webhook endpoint.
   const local = app.isPackaged ? undefined : key === 'webhookApiBaseUrl'

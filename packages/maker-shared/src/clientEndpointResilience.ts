@@ -1,6 +1,7 @@
 import cnManifest from '../../../config/endpoint.json';
 import globalManifest from '../../../config/endpoint.global.json';
 import mirrors from '../../../config/endpoint-manifest-mirrors.json';
+import { nativeEndpointProfile, nativeManifestBase, nativeManifestMirror, untrustedNativeEndpoint } from './clientNativeProfile';
 import {
   parseClientEndpointManifest,
   type ClientEndpointRegion,
@@ -50,7 +51,11 @@ function parseForRegion(
   text: string,
   region: ClientEndpointRegion,
 ): ParseClientEndpointManifestResult {
-  const parsed = parseClientEndpointManifest(text);
+  const parsed = parseClientEndpointManifest(text, nativeEndpointProfile ? { expectedRegion: region } : undefined);
+  if (parsed.ok && nativeEndpointProfile) {
+    const rejected = untrustedNativeEndpoint(region, parsed.endpoints);
+    if (rejected) return { ok: false, reason: `untrusted-selfhost-endpoint:${rejected}` };
+  }
   if (parsed.ok && parsed.region !== null && parsed.region !== region) {
     return { ok: false, reason: `region-mismatch:${region}:${parsed.region}` };
   }
@@ -65,10 +70,10 @@ export function parseTrustedEndpointSnapshot(
   const parsed = parseForRegion(text, region);
   if (
     !parsed.ok ||
-    findUntrustedCachedEndpoint(parsed.endpoints, {
+    (!nativeEndpointProfile && findUntrustedCachedEndpoint(parsed.endpoints, {
       regionDomain: REGION_ENDPOINT_DOMAIN[region],
       crossRegionDomain: REGION_ENDPOINT_DOMAIN.global,
-    })
+    }))
   )
     return null;
   return parsed;
@@ -89,6 +94,7 @@ function trimTrailingSlashes(value: string): string {
  * self-hosted relays to official endpoints.
  */
 export function getOfficialAgentNetPeerBase(apiBase: string): string | null {
+  if (nativeEndpointProfile) return null;
   const normalized = trimTrailingSlashes(apiBase.trim());
   if (!normalized) return null;
   const cnBase = trimTrailingSlashes(
@@ -109,6 +115,11 @@ export function getBundledEndpointManifest(
   sourceUrl: string,
 ): string | null {
   const manifest = bundledManifests[region];
+  if (nativeEndpointProfile) {
+    if (sourceUrl !== `${nativeManifestBase(region)}/endpoint.json`) return null;
+    const text = JSON.stringify(manifest);
+    return parseTrustedEndpointSnapshot(text, region) ? text : null;
+  }
   if (sourceUrl !== `${manifest.cdnBaseUrl}/endpoint.json`) return null;
   return JSON.stringify(manifest);
 }
@@ -118,6 +129,10 @@ export function getEndpointManifestMirrors(
   region: ClientEndpointRegion,
   sourceUrl: string,
 ): readonly string[] {
+  if (nativeEndpointProfile) {
+    const mirror = nativeManifestMirror(region);
+    return mirror && sourceUrl === `${nativeManifestBase(region)}/endpoint.json` ? [mirror] : [];
+  }
   return getBundledEndpointManifest(region, sourceUrl) === null
     ? []
     : mirrors[region];
@@ -131,6 +146,7 @@ export function readTrustedEndpointCache(
   parsed: Extract<ParseClientEndpointManifestResult, { ok: true }>;
   text: string;
 } | null {
+  if (nativeEndpointProfile && sourceUrl !== `${nativeManifestBase(region)}/endpoint.json`) return null;
   if (!value || typeof value !== 'object') return null;
   const entry = value as Partial<EndpointManifestCacheEntry>;
   if (
@@ -187,6 +203,8 @@ export async function resolveResilientEndpointManifest(
 ): Promise<ResilientEndpointResult> {
   if (!deps.sourceUrl)
     return { ok: false, reason: 'fetch-failed:missing-manifest-base-url' };
+  if (nativeEndpointProfile && deps.sourceUrl !== `${nativeManifestBase(deps.region)}/endpoint.json`)
+    return { ok: false, reason: 'untrusted-selfhost-manifest-source' };
   const timeoutMs = deps.timeoutMs ?? ENDPOINT_DISCOVERY_TIMEOUT_MS;
   // At most one independent mirror keeps the whole discovery budget bounded.
   const mirrorUrls =
@@ -194,6 +212,7 @@ export async function resolveResilientEndpointManifest(
   const urls = [...new Set([deps.sourceUrl, ...mirrorUrls])].slice(0, 2);
   let reason = 'fetch-failed';
   for (const [index, url] of urls.entries()) {
+    if (nativeEndpointProfile && index > 0 && url !== nativeManifestMirror(deps.region)) continue;
     let address: URL;
     try {
       address = new URL(url);

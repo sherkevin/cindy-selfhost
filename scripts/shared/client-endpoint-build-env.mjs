@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import profileBuild from './client-endpoint-build-env.cjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const CLIENT_BUILD_REGIONS = Object.freeze(['cn', 'global', 'dev']);
@@ -34,6 +35,8 @@ export function clientEndpointManifestPath(authRegion, repoRoot = REPO_ROOT) {
  */
 export function loadEndpointManifestBaseUrl(options = {}) {
   const region = resolveClientBuildRegion(options.authRegion);
+  const profile = profileBuild.loadNativeEndpointProfile(options.repoRoot);
+  if (profile) return profileBuild.nativeBuildBase(region, profile);
   const manifestPath = clientEndpointManifestPath(region, options.repoRoot);
   let parsed;
   try {
@@ -91,10 +94,11 @@ export function desktopClientBuildEnv({ allowEnvOverride = true, authRegion, rep
       process.env.CINDY_AUTH_REGION?.trim() ||
       (allowEnvOverride ? process.env.VITE_CINDY_AUTH_REGION?.trim() : ''),
   );
-  const override = allowEnvOverride
+  const allowOverrides = allowEnvOverride && !profileBuild.loadNativeEndpointProfile(repoRoot);
+  const override = allowOverrides
     ? process.env.VITE_ENDPOINT_MANIFEST_BASE_URL?.trim()
     : '';
-  const peerOverride = allowEnvOverride
+  const peerOverride = allowOverrides
     ? process.env.VITE_ENDPOINT_MANIFEST_PEER_BASE_URL?.trim()
     : '';
   return {

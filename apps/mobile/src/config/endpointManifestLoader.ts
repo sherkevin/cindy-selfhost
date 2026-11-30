@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   ENDPOINT_CACHE_MAX_CHARS,
+  nativeEndpointProfile,
   resolveResilientEndpointManifest,
   type ClientEndpointRegion,
   type EndpointManifestFetchResult,
@@ -19,12 +20,12 @@ export async function fetchMobileEndpointManifest(
     controller.abort();
   }, timeoutMs);
   try {
-    const response = await fetch(
-      `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}`,
-      {
-        signal: controller.signal,
-      },
-    );
+    const requestUrl = `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}`;
+    const response = nativeEndpointProfile
+      ? await (await import('expo/fetch')).fetch(requestUrl, {
+          signal: controller.signal, credentials: 'omit', redirect: 'manual',
+        })
+      : await fetch(requestUrl, { signal: controller.signal });
     if (!response.ok) return { ok: false, detail: `http-${response.status}` };
     return { ok: true, text: await response.text() };
   } catch (error) {

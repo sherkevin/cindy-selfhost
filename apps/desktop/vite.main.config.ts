@@ -2,6 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv } from 'vite';
 import { desktopClientBuildEnv } from '../../scripts/shared/client-endpoint-build-env.mjs';
+import nativeProfileBuild from '../../scripts/shared/client-endpoint-build-env.cjs';
 import { cindyRuntimeSourcePlugin } from './cindy-runtime-source';
 
 const configDir = path.dirname(fileURLToPath(import.meta.url));
@@ -24,8 +25,9 @@ export default defineConfig(({ mode }) => {
   // explicit .env/process override still wins, while API/Auth keep their
   // localhost defaults below.
   const configuredClientEnv = desktopClientBuildEnv({ allowEnvOverride: false });
+  const nativeProfile = nativeProfileBuild.loadNativeEndpointProfile();
   const readViteEnv = (key: keyof typeof configuredClientEnv): string =>
-    env[key] || process.env[key] || configuredClientEnv[key];
+    nativeProfile ? configuredClientEnv[key] : env[key] || process.env[key] || configuredClientEnv[key];
   // 非 VITE_* 的 main-only 变量（不暴露到 renderer/preload；编译期注入）
   const allEnv = loadEnv(mode, process.cwd(), '');
   const readMainEnv = (key: string): string => allEnv[key] || process.env[key] || '';

@@ -28,6 +28,8 @@ Windows PowerShell 使用 `py -3 -m venv .venv`，再用 `.\.venv\Scripts\python
 | 同账号设备互通 | 上游自建中转允许主人批准两个控制端，用各自设备签名互通。移动端恢复逻辑在断线后找回消息。[设备互通记录](tests/DEVICE-LINK.zh-CN.md) |
 | 跨电脑中转 | Windows 的审核员与 Linux 上的项目负责人使用原版 AgentNet 通过自建中转交换合成请求和回执。[两端日志及复跑方法](tests/CROSS-HOST-RELAY.zh-CN.md) |
 | 群外管理 | 项目凭据可以用 HTTP 或本地 MCP 在群外建群、读消息、派单及审核。负责人进程退出期间，独立测试执行器接单并完成。[MCP 使用方法](supervisor-mcp/README.zh-CN.md) |
+| 原生客户端启动配置 | 构建桌面或手机包时可指定自有 HTTPS 服务。测试覆盖主入口、备用、缓存及包内清单。完整安装包流量需要另验。[自建构建配置](docs/NATIVE-PROFILE.zh-CN.md) |
+| 同一伙伴的分群会话 | 两个独立合成群共用角色设置。真实 Claude Code 使用自配模型，原生 Codex 使用本地模拟模型，退出进程再进入仍能各自续聊。[分群实测](tests/harness/README.zh-CN.md) |
 | 执行任务 | 明确点名会入队。领取、续租、结算和下一位伙伴的交接在同一台测试服务器上做过协议测试。两个群能并行，同一伙伴在同一群和话题里的工作按消息顺序领取。超时后可重新领取，过期执行者提交的结果会被拒绝。 |
 | 模型与设备 | 队列测试使用合成工作者，只运行文本协议。尚未通过自建登录链路在 Windows、Linux 和 Android 原生界面用真实模型完成长任务验收。 |
 

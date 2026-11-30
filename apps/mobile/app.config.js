@@ -20,6 +20,7 @@ const path = require('node:path');
 const appJson = require('./app.json');
 const {
   loadMobileClientBuildEnv,
+  loadNativeEndpointProfile,
 } = require('../../scripts/shared/client-endpoint-build-env.cjs');
 
 // 本地 Xcode / Simulator 与 self-host release 共用同一份地区构建配置。EAS 云端看不到
@@ -234,6 +235,7 @@ module.exports = (context = {}) => {
   const baseConfig = context.config ?? appJson.expo;
   const region = resolveRegion();
   const mobileBuildEnv = resolveMobileBuildEnv();
+  const nativeProfile = loadNativeEndpointProfile();
   const mobileBundleEnv = {
     ...mobileBuildEnv,
     EXPO_PUBLIC_ENDPOINT_MANIFEST_PEER_BASE_URL:
@@ -248,7 +250,7 @@ module.exports = (context = {}) => {
       : {}),
   };
   for (const [key, value] of Object.entries(mobileBundleEnv)) {
-    if (!process.env[key]?.trim()) process.env[key] = value;
+    if (nativeProfile || !process.env[key]?.trim()) process.env[key] = value;
   }
   // 该值只允许由 CindyDev 构建从仓内 CN 清单派生。Dev 构建覆盖 runner
   // 残留值，CN / Global 构建主动清除，确保正式包不会误烘焙 Dev-only 配置。

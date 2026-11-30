@@ -12,6 +12,9 @@ import {
 
 import type { LoginMessageKey } from '@/auth/loginMessages';
 import { resolveMobileEndpointManifest } from './endpointManifestLoader';
+import { nativeEndpointProfile } from '@cindy/maker-shared/client-endpoints';
+
+if (nativeEndpointProfile && __DEV__) throw new Error('Self-host endpoint profile requires a release JS bundle');
 
 export type CindyAuthRegion = 'cn' | 'global' | 'dev';
 
@@ -48,6 +51,7 @@ const configuredPublicEnv = {
 };
 
 function configuredValue(key: keyof typeof configuredPublicEnv): string {
+  if (nativeEndpointProfile && key !== 'EXPO_PUBLIC_CINDY_AUTH_REGION' && key !== 'EXPO_PUBLIC_ENDPOINT_MANIFEST_BASE_URL') return '';
   return configuredPublicEnv[key]?.trim() || configuredBuildEnv[key]?.trim() || '';
 }
 

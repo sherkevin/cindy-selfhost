@@ -4,8 +4,21 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
+const { parseNativeEndpointProfile } = require('../../packages/maker-shared/src/nativeEndpointProfile.mjs');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
+
+function loadNativeEndpointProfile(repoRoot = REPO_ROOT) {
+  const file = path.join(repoRoot, 'config', 'native-endpoint-profile.json');
+  // External fixture repos predate this file. A real build always requires the checked-in marker.
+  if (repoRoot !== REPO_ROOT && !fs.existsSync(file)) return null;
+  return parseNativeEndpointProfile(JSON.parse(fs.readFileSync(file, 'utf8')));
+}
+
+function nativeBuildBase(region, profile) {
+  if (region !== 'cn' && region !== 'global') throw new Error('Self-host profile requires a CN or Global release build');
+  return `${profile[region]}/${region}`;
+}
 
 function resolveRegion(value) {
   const region = value?.trim() || 'cn';
@@ -17,6 +30,11 @@ function resolveRegion(value) {
 
 function loadMobileClientBuildEnv() {
   const region = resolveRegion(process.env.EXPO_PUBLIC_CINDY_AUTH_REGION);
+  const profile = loadNativeEndpointProfile();
+  if (profile) return Object.freeze({
+    EXPO_PUBLIC_CINDY_AUTH_REGION: region,
+    EXPO_PUBLIC_ENDPOINT_MANIFEST_BASE_URL: nativeBuildBase(region, profile),
+  });
   const manifestPath = path.join(
     REPO_ROOT,
     'config',
@@ -57,4 +75,4 @@ function loadMobileClientBuildEnv() {
   });
 }
 
-module.exports = { loadMobileClientBuildEnv };
+module.exports = { loadMobileClientBuildEnv, loadNativeEndpointProfile, nativeBuildBase };

@@ -1,0 +1,305 @@
+{
+  "durationSeconds": 318.3,
+  "nativeCliElapsedSecondsSummed": 260.77,
+  "queueWaitSecondsSummed": 23.54,
+  "leaseElapsedSecondsSummed": 294.13,
+  "chargedNativeStarts": 20,
+  "fileToolCalls": 38,
+  "independentNativeSessions": 5,
+  "outsideManagerWritesAfterStart": 0,
+  "sameAddressChatServiceRestarted": true,
+  "stages": [
+    {
+      "step": 0,
+      "depth": 4,
+      "jobs": 5
+    },
+    {
+      "step": 1,
+      "depth": 4,
+      "jobs": 5
+    },
+    {
+      "step": 2,
+      "depth": 4,
+      "jobs": 5
+    },
+    {
+      "step": 3,
+      "depth": 4,
+      "jobs": 5
+    }
+  ],
+  "status": {
+    "state": "completed",
+    "step": "release",
+    "totalSteps": 4,
+    "chargedStarts": 20,
+    "maxStarts": 40,
+    "resumes": 0,
+    "stopAt": 1796051674.9168441,
+    "reason": null,
+    "attempts": [
+      {
+        "step": 0,
+        "origin": "0afc4cfc-8128-4f66-8b1e-eee919ad2010",
+        "started": 1796048074.918485,
+        "ended": 1796048148.0802884,
+        "result": "accepted",
+        "evidence": {
+          "checks": [
+            "setup: 0700 in setup.md",
+            "setup: project_files in setup.md",
+            "setup: reader in setup.md",
+            "setup: manager in setup.md"
+          ],
+          "reviewSeq": 6,
+          "reviewer": "808a1bce-eb51-4621-8933-b22466540738",
+          "versions": {
+            "setup.md": "87a90052ec441ef4390ef1fc0ae4de01183fcbd91c14432dc289ecbde019ed0d"
+          }
+        },
+        "key": "setup"
+      },
+      {
+        "step": 1,
+        "origin": "9dc58e18-5b33-4387-8e51-5ca36da89f83",
+        "started": 1796048148.0817075,
+        "ended": 1796048226.812776,
+        "result": "accepted",
+        "evidence": {
+          "checks": [
+            "recovery: FILE_CHANGED_READ_AGAIN in recovery.md",
+            "recovery: STALE_EXECUTOR in recovery.md",
+            "recovery: SHA-256 in recovery.md"
+          ],
+          "reviewSeq": 17,
+          "reviewer": "808a1bce-eb51-4621-8933-b22466540738",
+          "versions": {
+            "recovery.md": "3e75f6d126cfad4758848f6333d529ce83a75d7a85788eca45f74e519f58f130"
+          }
+        },
+        "key": "recovery"
+      },
+      {
+        "step": 2,
+        "origin": "54b33ce4-d456-492c-8624-05161aa17993",
+        "started": 1796048226.8146312,
+        "ended": 1796048304.5620828,
+        "result": "accepted",
+        "evidence": {
+          "checks": [
+            "audit: export_delivery.py in audit.md",
+            "audit: .delivery/receipt.json in audit.md",
+            "audit: sha256 in audit.md"
+          ],
+          "reviewSeq": 26,
+          "reviewer": "808a1bce-eb51-4621-8933-b22466540738",
+          "versions": {
+            "audit.md": "1a53e4c079d2f6201d60c20016f501c32882a6afbc99d2ea090e3f5a57ea8503"
+          }
+        },
+        "key": "audit"
+      },
+      {
+        "step": 3,
+        "origin": "e169d570-4901-4e5e-bab5-d59e3802fb5d",
+        "started": 1796048304.5633256,
+        "ended": 1796048392.5810227,
+        "result": "accepted",
+        "evidence": {
+          "checks": [
+            "release: Operator field guide in index.html",
+            "release: FILE_CHANGED_READ_AGAIN in index.html",
+            "release: export_delivery.py in index.html",
+            "release: theme.css in index.html",
+            "release: @media in theme.css",
+            "release: plain-html",
+            "release: local-css"
+          ],
+          "reviewSeq": 37,
+          "reviewer": "808a1bce-eb51-4621-8933-b22466540738",
+          "versions": {
+            "index.html": "fa63f7529b7793a34ba0aec6444af5d0015c9717f6a181de7a568cffc6f63066",
+            "theme.css": "84a260a28e2c971b9c7d4c73371cec3b5de4fd73d98dd862914091cb5dab67a7"
+          }
+        },
+        "key": "release"
+      }
+    ]
+  },
+  "files": [
+    {
+      "name": "setup.md",
+      "sha256": "87a90052ec441ef4390ef1fc0ae4de01183fcbd91c14432dc289ecbde019ed0d",
+      "revision": 1
+    },
+    {
+      "name": "recovery.md",
+      "sha256": "3e75f6d126cfad4758848f6333d529ce83a75d7a85788eca45f74e519f58f130",
+      "revision": 2
+    },
+    {
+      "name": "audit.md",
+      "sha256": "1a53e4c079d2f6201d60c20016f501c32882a6afbc99d2ea090e3f5a57ea8503",
+      "revision": 1
+    },
+    {
+      "name": "index.html",
+      "sha256": "fa63f7529b7793a34ba0aec6444af5d0015c9717f6a181de7a568cffc6f63066",
+      "revision": 1
+    },
+    {
+      "name": "theme.css",
+      "sha256": "84a260a28e2c971b9c7d4c73371cec3b5de4fd73d98dd862914091cb5dab67a7",
+      "revision": 2
+    },
+    {
+      "name": "reviews.md",
+      "sha256": "37467de8d592e72deb55dfdb802085c71fea3ed43f7426b74cbc23794e96e5b7",
+      "revision": 4
+    }
+  ],
+  "nativeTurns": [
+    {
+      "role": "Project lead",
+      "status": "completed",
+      "jobId": "07790a69-5326-4f6a-ad27-e1e70ced354b",
+      "nativeSessionId": "01a22cce-e19e-79d3-a07b-21e09c623495",
+      "nativeElapsedSeconds": 11.943
+    },
+    {
+      "role": "Product manager",
+      "status": "completed",
+      "jobId": "ec24c18f-a4fe-4627-890c-b4a11841b563",
+      "nativeSessionId": "a9e55c37-70bf-4518-a48e-186b642523a4",
+      "nativeElapsedSeconds": 22.288
+    },
+    {
+      "role": "Project lead",
+      "status": "completed",
+      "jobId": "06643562-3c7c-41d7-a7e8-a2c01f627cdf",
+      "nativeSessionId": "01a22cce-e19e-79d3-a07b-21e09c623495",
+      "nativeElapsedSeconds": 2.763
+    },
+    {
+      "role": "Independent reviewer",
+      "status": "completed",
+      "jobId": "ed341258-7d5d-436a-ac6c-f4238296f758",
+      "nativeSessionId": "228317fa-349d-487f-bec6-6c553e0b6a46",
+      "nativeElapsedSeconds": 16.879
+    },
+    {
+      "role": "Project lead",
+      "status": "completed",
+      "jobId": "31da9a20-953e-409e-8007-49b325fb9848",
+      "nativeSessionId": "01a22cce-e19e-79d3-a07b-21e09c623495",
+      "nativeElapsedSeconds": 2.366
+    },
+    {
+      "role": "Project lead",
+      "status": "completed",
+      "jobId": "013da81f-e721-48e5-b873-488f339333a1",
+      "nativeSessionId": "01a22cce-e19e-79d3-a07b-21e09c623495",
+      "nativeElapsedSeconds": 3.551
+    },
+    {
+      "role": "Operations engineer",
+      "status": "completed",
+      "jobId": "cbfaa4e2-2194-4bc0-b48e-9acda11055ed",
+      "nativeSessionId": "6b9859af-14c8-4f9d-ad20-4b224a356c95",
+      "nativeElapsedSeconds": 38.334
+    },
+    {
+      "role": "Project lead",
+      "status": "completed",
+      "jobId": "626f2fbe-8b7c-4716-801e-d82c0f97343e",
+      "nativeSessionId": "01a22cce-e19e-79d3-a07b-21e09c623495",
+      "nativeElapsedSeconds": 3.407
+    },
+    {
+      "role": "Independent reviewer",
+      "status": "completed",
+      "jobId": "40d745f2-7633-4c22-beb4-a7755b8af0eb",
+      "nativeSessionId": "228317fa-349d-487f-bec6-6c553e0b6a46",
+      "nativeElapsedSeconds": 17.109
+    },
+    {
+      "role": "Project lead",
+      "status": "completed",
+      "jobId": "051dece4-2c98-442a-a571-5485a977b3fa",
+      "nativeSessionId": "01a22cce-e19e-79d3-a07b-21e09c623495",
+      "nativeElapsedSeconds": 1.843
+    },
+    {
+      "role": "Project lead",
+      "status": "completed",
+      "jobId": "97ddeee5-073d-4077-b39a-b1d829d29199",
+      "nativeSessionId": "01a22cce-e19e-79d3-a07b-21e09c623495",
+      "nativeElapsedSeconds": 3.885
+    },
+    {
+      "role": "Documentation designer",
+      "status": "completed",
+      "jobId": "b762d977-2a07-457a-b693-0fb834afe273",
+      "nativeSessionId": "ad5076c5-975d-4449-bdbf-43d516dc7ae5",
+      "nativeElapsedSeconds": 36.518
+    },
+    {
+      "role": "Project lead",
+      "status": "completed",
+      "jobId": "19672a32-3dc1-47be-9fc4-5c61f2d6f12a",
+      "nativeSessionId": "01a22cce-e19e-79d3-a07b-21e09c623495",
+      "nativeElapsedSeconds": 2.692
+    },
+    {
+      "role": "Independent reviewer",
+      "status": "completed",
+      "jobId": "a5cd094b-dde6-4971-b506-6005b0176df0",
+      "nativeSessionId": "228317fa-349d-487f-bec6-6c553e0b6a46",
+      "nativeElapsedSeconds": 18.898
+    },
+    {
+      "role": "Project lead",
+      "status": "completed",
+      "jobId": "311ccee3-7d3a-42d9-9244-c21ab7748898",
+      "nativeSessionId": "01a22cce-e19e-79d3-a07b-21e09c623495",
+      "nativeElapsedSeconds": 1.969
+    },
+    {
+      "role": "Project lead",
+      "status": "completed",
+      "jobId": "48e7c55e-c1ce-4d01-b88c-6ae42a9f4ad7",
+      "nativeSessionId": "01a22cce-e19e-79d3-a07b-21e09c623495",
+      "nativeElapsedSeconds": 2.763
+    },
+    {
+      "role": "Documentation designer",
+      "status": "completed",
+      "jobId": "a97bb282-5735-4f1e-a32b-8e398dcde797",
+      "nativeSessionId": "ad5076c5-975d-4449-bdbf-43d516dc7ae5",
+      "nativeElapsedSeconds": 40.25
+    },
+    {
+      "role": "Project lead",
+      "status": "completed",
+      "jobId": "729d202c-41ce-45c4-9601-8eccc9fa0150",
+      "nativeSessionId": "01a22cce-e19e-79d3-a07b-21e09c623495",
+      "nativeElapsedSeconds": 3.268
+    },
+    {
+      "role": "Independent reviewer",
+      "status": "completed",
+      "jobId": "2331b6f6-ad7a-4945-9a92-75b7cae0bc67",
+      "nativeSessionId": "228317fa-349d-487f-bec6-6c553e0b6a46",
+      "nativeElapsedSeconds": 27.75
+    },
+    {
+      "role": "Project lead",
+      "status": "completed",
+      "jobId": "764adb83-5413-4452-9ecc-1eb3dbcec330",
+      "nativeSessionId": "01a22cce-e19e-79d3-a07b-21e09c623495",
+      "nativeElapsedSeconds": 2.29
+    }
+  ]
+}

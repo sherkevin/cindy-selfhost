@@ -1,0 +1,246 @@
+{
+  "startUtc": "2026-11-30T14:19:10Z",
+  "endUtc": "2026-11-30T14:21:11Z",
+  "nativeClient": "Windows 11 x64, Electron 42.11.12 source build",
+  "scope": "Disposable synthetic user and localhost gateway; one native Windows client, no Android",
+  "events": [
+    {
+      "at": "2026-11-30T14:19:22.069991+00:00",
+      "event": "http",
+      "method": "POST",
+      "path": "/global/api/auth/email/verify-code",
+      "status": 200
+    },
+    {
+      "at": "2026-11-30T14:20:01.927296+00:00",
+      "event": "wss_handshake",
+      "status": 101
+    },
+    {
+      "at": "2026-11-30T14:20:01.931479+00:00",
+      "event": "wss_frame_sent",
+      "frame": "ready",
+      "scope": "",
+      "changeTypes": []
+    },
+    {
+      "at": "2026-11-30T14:20:23.514981+00:00",
+      "event": "http",
+      "method": "POST",
+      "path": "/global/v1/conversations/{id}/messages",
+      "status": 200
+    },
+    {
+      "at": "2026-11-30T14:20:23.769042+00:00",
+      "event": "wss_frame_sent",
+      "frame": "changes",
+      "scope": "conversation",
+      "changeTypes": [
+        "message.created"
+      ]
+    },
+    {
+      "at": "2026-11-30T14:20:23.847331+00:00",
+      "event": "synthetic_reviewer_replied"
+    },
+    {
+      "at": "2026-11-30T14:20:24.017359+00:00",
+      "event": "wss_frame_sent",
+      "frame": "changes",
+      "scope": "conversation",
+      "changeTypes": [
+        "message.created"
+      ]
+    },
+    {
+      "at": "2026-11-30T14:21:08.890638+00:00",
+      "event": "http",
+      "method": "POST",
+      "path": "/global/api/auth/logout",
+      "status": 200
+    },
+    {
+      "at": "2026-11-30T14:21:08.980414+00:00",
+      "event": "http",
+      "method": "GET",
+      "path": "/global/v1/ws",
+      "status": 101
+    }
+  ],
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/cn/endpoint.json",
+      "status": 200,
+      "count": 1
+    },
+    {
+      "method": "GET",
+      "path": "/global/api/auth/account/deletion",
+      "status": 404,
+      "count": 1
+    },
+    {
+      "method": "GET",
+      "path": "/global/api/auth/providers",
+      "status": 200,
+      "count": 2
+    },
+    {
+      "method": "GET",
+      "path": "/global/endpoint.json",
+      "status": 200,
+      "count": 1
+    },
+    {
+      "method": "GET",
+      "path": "/global/v1/actors",
+      "status": 200,
+      "count": 3
+    },
+    {
+      "method": "GET",
+      "path": "/global/v1/changes",
+      "status": 200,
+      "count": 11
+    },
+    {
+      "method": "GET",
+      "path": "/global/v1/conversations",
+      "status": 200,
+      "count": 9
+    },
+    {
+      "method": "GET",
+      "path": "/global/v1/conversations/{id}/execution-failures",
+      "status": 404,
+      "count": 12
+    },
+    {
+      "method": "GET",
+      "path": "/global/v1/conversations/{id}/executions",
+      "status": 200,
+      "count": 20
+    },
+    {
+      "method": "GET",
+      "path": "/global/v1/conversations/{id}/messages",
+      "status": 200,
+      "count": 1
+    },
+    {
+      "method": "GET",
+      "path": "/global/v1/conversations/{id}/plans",
+      "status": 200,
+      "count": 21
+    },
+    {
+      "method": "GET",
+      "path": "/global/v1/conversations/{id}/snapshot",
+      "status": 200,
+      "count": 14
+    },
+    {
+      "method": "GET",
+      "path": "/global/v1/me",
+      "status": 200,
+      "count": 3
+    },
+    {
+      "method": "GET",
+      "path": "/global/v1/ws",
+      "status": 101,
+      "count": 1
+    },
+    {
+      "method": "POST",
+      "path": "/cn/api/auth/sso/discovery",
+      "status": 404,
+      "count": 1
+    },
+    {
+      "method": "POST",
+      "path": "/global/api/auth/discovery",
+      "status": 200,
+      "count": 1
+    },
+    {
+      "method": "POST",
+      "path": "/global/api/auth/email/request-code",
+      "status": 200,
+      "count": 1
+    },
+    {
+      "method": "POST",
+      "path": "/global/api/auth/email/verify-code",
+      "status": 200,
+      "count": 1
+    },
+    {
+      "method": "POST",
+      "path": "/global/api/auth/logout",
+      "status": 200,
+      "count": 1
+    },
+    {
+      "method": "POST",
+      "path": "/global/api/auth/sso/discovery",
+      "status": 404,
+      "count": 1
+    },
+    {
+      "method": "POST",
+      "path": "/global/api/me/identity-card",
+      "status": 404,
+      "count": 2
+    },
+    {
+      "method": "POST",
+      "path": "/global/v1/actors",
+      "status": 200,
+      "count": 1
+    },
+    {
+      "method": "POST",
+      "path": "/global/v1/actors/{id}/profile",
+      "status": 400,
+      "count": 2
+    },
+    {
+      "method": "POST",
+      "path": "/global/v1/conversations/{id}/messages",
+      "status": 200,
+      "count": 1
+    },
+    {
+      "method": "POST",
+      "path": "/global/v1/conversations/{id}/read",
+      "status": 200,
+      "count": 3
+    },
+    {
+      "method": "POST",
+      "path": "/global/v1/executions/availability",
+      "status": 200,
+      "count": 10
+    },
+    {
+      "method": "POST",
+      "path": "/global/v1/profile/refresh",
+      "status": 400,
+      "count": 3
+    }
+  ],
+  "chromeDeniedOrigins": {
+    "redirector.gvt1.com": 2
+  },
+  "ui": {
+    "at": "2026-11-30T14:20:24.384506+00:00",
+    "client": "Windows Electron 42.11.12",
+    "action": "submitted native room textbox with Enter; observed both message and reply in same open room",
+    "room": "Native acceptance room",
+    "message": "Native desktop verification request",
+    "reply": "Self-hosted reviewer received the native desktop message"
+  },
+  "logoutUi": "The test returned to the login form; the room and its textbox disappeared."
+}

@@ -31,6 +31,7 @@ Windows PowerShell 使用 `py -3 -m venv .venv`，再用 `.\.venv\Scripts\python
 | 同账号设备互通 | 上游自建中转允许主人批准两个控制端，用各自设备签名互通。移动端恢复逻辑在断线后找回消息。[设备互通记录](tests/DEVICE-LINK.zh-CN.md) |
 | 跨电脑中转 | Windows 的审核员与 Linux 上的项目负责人使用原版 AgentNet 通过自建中转交换合成请求和回执。[两端日志及复跑方法](tests/CROSS-HOST-RELAY.zh-CN.md) |
 | 群外管理 | HTTP、本地 MCP 或带登录授权的远程 MCP 都可在群外建群、读消息、派单及审核。Chrome 已通过自建 Keycloak 登录并同意授权，标准 MCP 客户端在隔离环境完成操作。[远程 MCP 证据与配置](supervisor-mcp/REMOTE.zh-CN.md) |
+| Windows 原生窗口 | 在原生界面邮箱登录、发群消息、接收测试回复、退出。群消息自动显示，退出后不再显示群。[窗口截图与时间线](docs/DESKTOP-PRIVATE-CA.zh-CN.md) |
 | 原生客户端启动配置 | 构建桌面或手机包时可指定自有 HTTPS 服务。测试覆盖主入口、备用、缓存及包内清单。完整安装包流量需要另验。[自建构建配置](docs/NATIVE-PROFILE.zh-CN.md) |
 | 同一伙伴的分群会话 | 两个独立合成群共用角色设置。真实 Claude Code 使用自配模型，原生 Codex 使用本地模拟模型，退出进程再进入仍能各自续聊。[分群实测](tests/harness/README.zh-CN.md) |
 | 群内自动返工 | Linux 上的 Codex 负责人和 Claude Code 工程师与 Windows 上的 Claude Code 审核员共用一个群。三个角色均使用自配模型。群外主管断开后，他们两次完成派单、交付、返工与验收，分别用时 33.1 秒与 42.7 秒。[跨机运行回执](tests/harness/HYBRID-TEAM.zh-CN.md) |
@@ -38,6 +39,7 @@ Windows PowerShell 使用 `py -3 -m venv .venv`，再用 `.\.venv\Scripts\python
 | 实际文件交付 | 在 VIP Linux 用 Codex 招入产品经理、UI 设计师、工程师、独立审核员，分别读写授权文件。两轮交接板验收均产生真实网页、样式、需求及审核文档，群外账号可导出。[复跑和交付物](docs/PROJECT-FILES.zh-CN.md) |
 | 执行任务 | 明确点名会入队。领取、续租、结算和下一位伙伴的交接在同一台测试服务器上做过协议测试。两个群能并行，同一伙伴在同一群和话题里的工作按消息顺序领取。超时后可重新领取，过期执行者提交的结果会被拒绝。 |
 | 群内临时招募 | 开始时只有一名 Codex Leader。它选出两个角色，由独立运行的主机启动真实 Claude Code 工程师与审核员。服务记录两者同时工作，最后由群外主管验收。[模板配置与原始回执](docs/DYNAMIC-RECRUITMENT.zh-CN.md) |
+| 多阶段工程 | 管理员可以设阶段和总预算。一个真实 Codex 与四个 Claude Code 自主完成 20 次任务、38 次文件操作。群外主管启动后不再派单，群服务中途重启后继续工作，四段均有独立审核回执。[实际用时与恢复](docs/MILESTONES.zh-CN.md) |
 | 模型与设备 | 两台机器的真实模型验收使用合成文本任务。Android 原生界面、长时间真实模型工作及完整安装包的联网行为待验。 |
 
 普通群消息按房间保存，话题另有根消息编号。默认任务处理文字。管理员可给一个群授权少数指定文件，再按角色分配读、写和审核权。任务分配使用 90 秒租约。一次原始点名最多生成 64 个任务，后续自动交接最多 12 层。在无额外外部副作用的这个文本范围内，结算和回帖在同一事务中提交。

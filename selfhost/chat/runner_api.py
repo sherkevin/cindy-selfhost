@@ -163,6 +163,9 @@ def install_runner(app, store):
     from delivery import Delivery, install as install_delivery
     delivery = Delivery(store, api)
     install_delivery(app, delivery)
+    from milestones import Milestones, install as install_milestones
+    milestones = Milestones(store)
+    install_milestones(app, milestones)
     from recruitment import Recruitment, install_hosts
     recruiting = Recruitment(store, api, initialize=False)
     install_hosts(app, recruiting)
@@ -183,6 +186,8 @@ def install_runner(app, store):
                 raise ApiError(400, "INVALID_JSON") from None
             check(isinstance(body, dict))
         with store.transaction(write):
+            if write:
+                milestones.sweep()
             grant = api.identify(token)
             work = request.match_info.get("execution")
             if not write:

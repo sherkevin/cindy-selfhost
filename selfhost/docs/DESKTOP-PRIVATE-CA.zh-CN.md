@@ -15,3 +15,7 @@
 在已安装桌面依赖并可运行 OpenSSL 的项目根运行 `node --test selfhost/tests/private_ca.mjs`。Windows 可通过 `OPENSSL` 指定 OpenSSL 可执行文件。测试启动三个真实的本地 TLS 端口，使用即时生成的证书，覆盖正确证书与请求体、错误 IP、未知签发者、重定向拒绝、1 MiB 清单限制和不同来源／原版构建的系统传输。
 
 2026-11-30 在 Windows 11 x64 上，独立构建的 Electron 42.11.12 完成自建清单发现、邮件登录，并在正式窗口显示测试用户。四组证书测试全部通过。Chromium 自带组件曾向测试拦截代理请求 `redirector.gvt1.com`，该请求被拒绝。此处验证的是上述服务的证书策略与桌面登录。分发包签名、Android 真机以及整机网络层控制需要分开验收。
+
+在第二轮 Windows 11 原生 Electron 42.11.12 测试中，邮箱登录后从群输入框按 Enter 发送消息。合成审核员回信后 539 毫秒，原窗口已显示两条消息。中途测试网关重启，原生客户端重新建立了 WebSocket。用户退出后，服务器确认撤销登录，长连接关闭并回到邮箱登录页。此轮使用源码构建的原生窗口，测试回信由程序发送。安装程序及 Windows 系统级全流量另验。截图仅展示社区互操作测试中的上游界面。
+
+[窗口与协议时间线](../tests/native-windows-evidence/native-window-trace.json) · [真实群窗口](../tests/native-windows-evidence/native-room-reply.png) · [退出后的窗口](../tests/native-windows-evidence/native-signed-out.png)

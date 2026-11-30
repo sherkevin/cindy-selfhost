@@ -44,6 +44,7 @@ class GroupWork:
         self.db = store.db
         self.clock = clock
         self.host_managed = None
+        self.milestones = None
         self.db.executescript(SCHEMA)
 
     def notify(self, room, bot, work, status):
@@ -61,6 +62,8 @@ class GroupWork:
                 break
             if target == message["authorId"] or self.store.actor(target)["kind"] != "bot":
                 continue
+            if self.milestones and not self.milestones.may_enqueue(origin):
+                break
             work, stamp = uid(), now()
             self.db.execute("""INSERT INTO group_work
                 (id,room,bot,source,requested_by,lane,seq,depth,status,created,updated)
@@ -94,6 +97,9 @@ class GroupWork:
         if room is not None:
             scope += " AND w.room=?"
             args += (room,)
+        if self.milestones:
+            scope += self.milestones.claim_filter()
+            args += (self.clock(),)
         return self.db.execute("""SELECT w.* FROM group_work w
             JOIN members m ON m.room=w.room AND m.actor=w.bot
             WHERE w.bot=? AND (w.status='queued' OR (w.status='running' AND w.expires<=?))
@@ -103,6 +109,8 @@ class GroupWork:
             ) ORDER BY w.rowid LIMIT 1""", args).fetchone()
 
     def start(self, row, executor):
+        if self.milestones:
+            self.milestones.charge(row["id"])
         self.db.execute("""UPDATE group_work SET status='running',epoch=epoch+1,executor=?,
             expires=?,updated=? WHERE id=?""", (executor, self.clock()+LEASE_SECONDS, now(), row["id"]))
         self.notify(row["room"], row["bot"], row["id"], "running")
@@ -171,4 +179,6 @@ class GroupWork:
             origin = self.db.execute("SELECT origin FROM work_chain WHERE work=?", (work,)).fetchone()[0]
             self.store.post(room, bot, message, depth=row["depth"]+1, origin=origin)
         self.finish(room, bot, work, endings[action])
+        if self.milestones:
+            self.milestones.after_turn(row, body)
         return {}

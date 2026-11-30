@@ -94,6 +94,8 @@ class Worker:
         """)
         if "recruit" not in {r["name"] for r in self.db.execute("PRAGMA table_info(jobs)")}:
             self.db.execute("ALTER TABLE jobs ADD COLUMN recruit TEXT")
+        if "native_seconds" not in {r["name"] for r in self.db.execute("PRAGMA table_info(jobs)")}:
+            self.db.execute("ALTER TABLE jobs ADD COLUMN native_seconds REAL")
 
     def report(self, **event):
         print(json.dumps({**event, "role":self.config["role"]}, ensure_ascii=False), flush=True)
@@ -190,7 +192,9 @@ class Worker:
                     if endpoint:
                         field="_project_mcp" if scoped.get("project_files") is True else "codex_base_url"
                         scoped = {**scoped, field:endpoint}
+                    native_started = time.monotonic()
                     native, obj = native_turn(scoped, lane_dir, previous["native"] if previous else None, prompt, heartbeat)
+                    native_seconds = round(time.monotonic()-native_started,3)
                 mentions = list(dict.fromkeys(allowed[name] for name in obj["mentions"]))
                 recruits=obj.get("recruitTemplates")
                 if recruits is not None and not all(name in choices for name in recruits):
@@ -202,8 +206,8 @@ class Worker:
                     {"action":"release-roles","keys":releases} if releases else None)
                 with self.db:
                     self.db.execute("INSERT OR REPLACE INTO sessions VALUES(?,?)", (lane,native))
-                    self.db.execute("UPDATE jobs SET status='ready',native=?,result=?,mentions=?,recruit=? WHERE id=?",
-                                    (native,obj["text"].strip(),json.dumps(mentions),json.dumps(decision) if decision else None,job_id))
+                    self.db.execute("UPDATE jobs SET status='ready',native=?,result=?,mentions=?,recruit=?,native_seconds=? WHERE id=?",
+                                    (native,obj["text"].strip(),json.dumps(mentions),json.dumps(decision) if decision else None,native_seconds,job_id))
             except ApiError:
                 raise
             except Exception as error:
@@ -232,7 +236,8 @@ class Worker:
         else:
             update("complete", content=[{"type":"text","text":row["result"]}], mentions=mentions)
         self.report(status="completed", jobId=job_id, roomId=room, nativeSessionId=row["native"],
-                    mentions=mentions, harness=self.config["harness"],model=self.config["model"],heartbeatCount=beats)
+                    mentions=mentions, harness=self.config["harness"],model=self.config["model"],heartbeatCount=beats,
+                    nativeElapsedSeconds=row["native_seconds"])
         return True
 
 

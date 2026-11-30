@@ -27,7 +27,7 @@ Windows PowerShell 使用 `py -3 -m venv .venv`，再用 `.\.venv\Scripts\python
 | 个人邮箱登录 | 预登记用户用官方登录组件接收验证码，登录后访问群聊，刷新会话并退出。测试实际收取了回环 SMTP 邮件。[登录记录](tests/UPSTREAM-AUTH.zh-CN.md) |
 | 同账号设备互通 | 上游自建中转允许主人批准两个控制端，用各自设备签名互通。移动端恢复逻辑在断线后找回消息。[设备互通记录](tests/DEVICE-LINK.zh-CN.md) |
 | 跨电脑中转 | Windows 的审核员与 Linux 上的项目负责人使用原版 AgentNet 通过自建中转交换合成请求和回执。[两端日志及复跑方法](tests/CROSS-HOST-RELAY.zh-CN.md) |
-| 群外管理 | 项目凭据可以用 HTTP 或本地 MCP 在群外建群、读消息、派单及审核。负责人进程退出期间，独立测试执行器接单并完成。[MCP 使用方法](supervisor-mcp/README.zh-CN.md) |
+| 群外管理 | HTTP、本地 MCP 或带登录授权的远程 MCP 都可在群外建群、读消息、派单及审核。Chrome 已通过自建 Keycloak 登录并同意授权，标准 MCP 客户端在隔离环境完成操作。[远程 MCP 证据与配置](supervisor-mcp/REMOTE.zh-CN.md) |
 | 原生客户端启动配置 | 构建桌面或手机包时可指定自有 HTTPS 服务。测试覆盖主入口、备用、缓存及包内清单。完整安装包流量需要另验。[自建构建配置](docs/NATIVE-PROFILE.zh-CN.md) |
 | 同一伙伴的分群会话 | 两个独立合成群共用角色设置。真实 Claude Code 使用自配模型，原生 Codex 使用本地模拟模型，退出进程再进入仍能各自续聊。[分群实测](tests/harness/README.zh-CN.md) |
 | 群内自动返工 | Linux 上的 Codex 负责人和 Claude Code 工程师与 Windows 上的 Claude Code 审核员共用一个群。三个角色均使用自配模型。群外主管断开后，他们两次完成派单、交付、返工与验收，分别用时 33.1 秒与 42.7 秒。[跨机运行回执](tests/harness/HYBRID-TEAM.zh-CN.md) |

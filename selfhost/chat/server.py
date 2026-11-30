@@ -1,0 +1,198 @@
+"""Loopback development server for the implemented Cindy group chat subset."""
+import argparse
+import asyncio
+import json
+import os
+import sqlite3
+from pathlib import Path
+
+from aiohttp import WSMsgType, web
+
+from store import ApiError, Store, check, digest, encode, natural, string
+
+
+def route(store, user, actor, method, parts, query, body):
+    if parts == ["executions","claim"] and method == "POST":
+        return store.work.claim(actor, body)
+    if parts == ["executions","availability"] and method == "POST":
+        check(user == actor, "FORBIDDEN", 403)
+        return store.work.availability(user, body)
+    if parts == ["me"] and method == "GET":
+        return {"actor": store.actor_view(store.actor(user)),
+                "capabilities": {"groupTeammateMentions": 1, "workAvailabilityVersion": 1}}
+    if parts == ["changes"] and method == "GET":
+        limit = natural(query.get("limit", 100), 100)
+        check(limit > 0)
+        return store.changes(user, query.get("scope"), query.get("after", 0), limit)
+    if parts == ["actors"]:
+        check(user == actor, "FORBIDDEN", 403)
+        if method == "GET":
+            return [store.actor_view(r) for r in store.db.execute("SELECT * FROM actors WHERE owner=?", (user,))]
+        return store.register_bot(user, body)
+    if parts == ["conversations"]:
+        if method == "POST":
+            check(actor == user, "FORBIDDEN", 403)
+            return store.create_room(user, body)
+        size = natural(query.get("limit", 100), 100)
+        check(size > 0)
+        rows = store.db.execute("""SELECT r.* FROM rooms r JOIN members m ON m.room=r.id
+            WHERE m.actor=? AND r.id>? ORDER BY r.id LIMIT ?""", (actor,query.get("after",""),size))
+        return [store.room_view(row) for row in rows]
+    if len(parts) < 3 or parts[0] != "conversations":
+        raise ApiError(404, "NOT_FOUND")
+    _, room, resource, *tail = parts
+    role = store.role(room, actor)
+    if resource == "executions" and len(tail) == 1 and method == "POST":
+        return store.work.update(room, actor, tail[0], body)
+    if resource == "messages":
+        if method == "GET" and len(tail) == 1:
+            return store.message(room,tail[0])
+        if not tail:
+            return store.page(room, query) if method == "GET" else store.post(room, actor, body)
+    if not tail:
+        if resource == "members":
+            return store.members(room) if method == "GET" else store.change_member(room,user,actor,role,body)
+        if resource == "read" and method == "POST":
+            return store.read(room,actor,body)
+        if resource == "snapshot" and method == "GET":
+            return store.snapshot(room,actor)
+        if resource == "executions" and method == "GET":
+            return store.work.list_room(room)
+        if resource == "plans" and method == "GET":
+            return []
+    raise ApiError(404, "NOT_FOUND")
+
+
+@web.middleware
+async def errors(request, handler):
+    try:
+        return await handler(request)
+    except ApiError as error:
+        return web.json_response({"error": {"code": error.code}}, status=error.status)
+    except web.HTTPRequestEntityTooLarge:
+        return web.json_response({"error": {"code": "PAYLOAD_TOO_LARGE"}}, status=413)
+    except sqlite3.OperationalError as error:
+        if "locked" not in str(error).lower():
+            raise
+        return web.json_response({"error": {"code": "RETRY_LATER"}}, status=503)
+
+
+def build_app(path):
+    store = Store(path)
+    app = web.Application(middlewares=[errors], client_max_size=128*1024)
+    sockets = set()
+
+    async def handle(request):
+        check(request.method in ("GET","POST"), "METHOD_NOT_ALLOWED", 405)
+        scheme, _, token = request.headers.get("Authorization","").partition(" ")
+        check(scheme.lower() == "bearer", "INVALID_TOKEN", 401)
+        user = store.authenticate(token)
+        actor = request.headers.get("X-Chat-Actor", user)
+        check(store.actor(actor)["owner"] == user, "ACTOR_NOT_OWNED", 403)
+        parts = request.match_info["resource"].split("/")
+        write = request.method == "POST"
+        body = None
+        if write:
+            check(request.content_type == "application/json", "INVALID_CONTENT_TYPE", 415)
+            try:
+                body = await request.json()
+            except (ValueError, UnicodeError, RecursionError):
+                raise ApiError(400, "INVALID_JSON") from None
+            check(isinstance(body,dict))
+        receipt = write and parts not in (["executions","availability"], ["executions","claim"]) and not (
+            len(parts) == 4 and parts[2] == "executions" and body.get("action") == "heartbeat")
+        if receipt:
+            operation = string(body.get("operationId"),200)
+            fingerprint = digest(encode(body))
+        with store.transaction(write):
+            # Check current room membership even for an old idempotency receipt.
+            if len(parts) >= 2 and parts[0] == "conversations":
+                store.role(parts[1], actor)
+            if receipt:
+                key = (actor,request.path,operation)
+                previous = store.db.execute("SELECT hash,result FROM receipts WHERE actor=? AND path=? AND op=?",key).fetchone()
+                if previous:
+                    check(previous[0] == fingerprint, "OPERATION_CONFLICT", 409)
+                    return web.json_response(json.loads(previous[1]))
+            result = route(store,user,actor,request.method,parts,request.query,body)
+            if receipt:
+                store.db.execute("INSERT INTO receipts VALUES(?,?,?,?,?)",(*key,fingerprint,encode(result)))
+        return web.json_response(result)
+
+    async def live(request):
+        ws = web.WebSocketResponse(heartbeat=30, max_msg_size=8192)
+        await ws.prepare(request)
+        sockets.add(ws)
+        try:
+            auth = await ws.receive_json(timeout=5)
+            check(isinstance(auth,dict) and auth.get("type") == "auth", "INVALID_TOKEN", 401)
+            user = store.authenticate(auth.get("token"))
+            await ws.send_json({"type":"ready", "actorId":user})
+            subscriptions = {}
+            while not ws.closed:
+                try:
+                    frame = await ws.receive(timeout=0.25)
+                except asyncio.TimeoutError:
+                    frame = None
+                if frame:
+                    if frame.type != WSMsgType.TEXT:
+                        break
+                    message = json.loads(frame.data)
+                    check(isinstance(message,dict))
+                    kind = message.get("type")
+                    scope = string(message.get("scope"),128)
+                    if kind == "subscribe":
+                        check(scope in subscriptions or len(subscriptions) < 100, "TOO_MANY_SUBSCRIPTIONS")
+                        after = natural(message.get("after",0))
+                        store.changes(user,scope,after,1)
+                        subscriptions[scope] = after
+                    elif kind == "unsubscribe":
+                        subscriptions.pop(scope,None)
+                    elif kind != "ack":
+                        raise ApiError(400,"UNSUPPORTED_FRAME")
+                for scope, after in list(subscriptions.items()):
+                    batch = store.changes(user, scope, after)
+                    if batch["changes"]:
+                        await ws.send_json({"type":"changes","scope":scope,**batch})
+                        subscriptions[scope] = int(batch["cursor"])
+        except (ApiError,ValueError,TypeError,asyncio.TimeoutError):
+            await ws.close(code=1008, message=b"Invalid request or scope")
+        finally:
+            sockets.discard(ws)
+        return ws
+
+    async def shutdown(_app):
+        await asyncio.gather(*(ws.close(code=1001) for ws in list(sockets)))
+
+    async def cleanup(_app):
+        store.db.close()
+    app.router.add_get("/v1/ws", live)
+    app.router.add_route("*", "/v1/{resource:.*}", handle)
+    app.on_shutdown.append(shutdown)
+    app.on_cleanup.append(cleanup)
+    return app
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--db", type=Path, required=True)
+    commands = parser.add_subparsers(dest="command",required=True)
+    user = commands.add_parser("init-user")
+    user.add_argument("name")
+    serve = commands.add_parser("serve")
+    serve.add_argument("--port",type=int,default=3018)
+    args = parser.parse_args()
+    os.umask(0o077)
+    args.db.parent.mkdir(parents=True,exist_ok=True)
+    if args.command == "init-user":
+        store = Store(args.db)
+        try:
+            print(json.dumps(store.create_user(args.name)))
+        finally:
+            store.db.close()
+    else:
+        web.run_app(build_app(args.db),host="127.0.0.1",port=args.port,access_log=None)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,113 @@
+"""Run the pinned, unmodified upstream mobile chat client against a local HTTP server."""
+import argparse
+import asyncio
+import hashlib
+import json
+import os
+from pathlib import Path
+import ssl
+import subprocess
+import sys
+import tempfile
+
+from aiohttp.test_utils import TestServer
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "chat"))
+from server import build_app
+from store import Store
+
+REVISION = "49da5e4cefdedc7b486e1371c8e8bc5e5dcf2815"
+CLIENT = "apps/mobile/src/chat/chatServerClient.ts"
+CLIENT_BLOB = "11ed96bd97cb4fd939450dd754ae7922e071bccf"
+SUBSCRIPTION = "apps/mobile/src/chat/chatServerSubscription.ts"
+SUBSCRIPTION_BLOB = "d418f57bd0707777d2199ebf2db19a6b930c5fd0"
+
+
+def build_client(upstream, workspace, esbuild):
+    ancestry = subprocess.run(
+        ["git", "-C", str(upstream), "merge-base", "--is-ancestor", REVISION, "HEAD"],
+        capture_output=True, text=True,
+    )
+    if ancestry.returncode:
+        raise ValueError(
+            f"Cannot verify that this checkout descends from Cindy v0.1.150 ({REVISION}). "
+            "Use the release or a descendant with the connecting Git history available locally."
+        )
+    for path, expected in [(CLIENT, CLIENT_BLOB), (SUBSCRIPTION, SUBSCRIPTION_BLOB)]:
+        source = (upstream / path).read_bytes().replace(b"\r\n", b"\n")
+        blob = hashlib.sha1(f"blob {len(source)}\0".encode() + source).hexdigest()
+        if blob != expected:
+            raise ValueError(f"{path} differs from the upstream release")
+    # Only display, localization, and authorized media cache adapters are replaced.
+    # A call to any of them must fail; they are outside this text-only test.
+    display = workspace / "display.cjs"
+    display.write_text("""
+const unsupported = () => { throw new Error("Unexpected mobile presentation/cache dependency") }
+module.exports = { t: unsupported, mobileMarkdownPreviewText: unsupported, noteChatServerMediaAuthorized: unsupported }
+""", encoding="utf-8")
+    (workspace / "chatServerMediaCache.js").write_bytes(display.read_bytes())
+    shared = upstream / "packages/maker-shared/src"
+    aliases = {
+        "@cindy/maker-shared/*": [(shared / "*").as_posix()],
+        "@cindy/maker-shared/teammate-status": [(shared / "teammateStatus.ts").as_posix()],
+        "@cindy/maker-shared/bot-template-preset": [(shared / "botTemplatePreset.ts").as_posix()],
+        "@cindy/device-link": [(upstream / "packages/device-link/src/chatInvitation.ts").as_posix()],
+        "@/i18n/locale": [(upstream / "apps/mobile/src/i18n/locale.ts").as_posix()],
+        "@/session/messageMarkdown": [display.as_posix()],
+        "i18next": [display.as_posix()],
+    }
+    config = workspace / "tsconfig.json"
+    config.write_text(json.dumps({"compilerOptions": {"paths": aliases}}), encoding="utf-8")
+    bundle = workspace / "client.cjs"
+    for path, out in [(CLIENT, bundle), (SUBSCRIPTION, workspace / "subscription.cjs")]:
+        subprocess.run([
+            esbuild, str(upstream / path), "--bundle", "--platform=node", "--target=node22",
+            "--format=cjs", "--external:./chatServerMediaCache", f"--tsconfig={config}",
+            f"--outfile={out}", "--log-level=warning",
+        ], check=True)
+    return bundle
+
+
+async def exercise(upstream, workspace, esbuild, openssl):
+    bundle = build_client(upstream, workspace, esbuild)
+    db = workspace / "fixture.sqlite"
+    store = Store(db)
+    try:
+        owner = store.create_user("Mobile test owner")
+    finally:
+        store.db.close()
+    cert, key = workspace / "localhost.pem", workspace / "localhost.key"
+    subprocess.run([openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                    "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1",
+                    "-keyout", str(key), "-out", str(cert)], check=True, capture_output=True)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    server = TestServer(build_app(db), host="127.0.0.1")
+    await server.start_server(ssl=context)
+    try:
+        env = {**os.environ, "MOBILE_TEST_BASE": str(server.make_url("/v1")),
+               "NODE_EXTRA_CA_CERTS": str(cert),
+               "MOBILE_TEST_TOKEN": owner["token"], "MOBILE_TEST_OWNER": owner["actorId"]}
+        proc = await asyncio.create_subprocess_exec(
+            "node", str(HERE / "upstream_mobile.mjs"), str(bundle), env=env)
+        try:
+            result = await asyncio.wait_for(proc.wait(), timeout=45)
+        finally:
+            if proc.returncode is None:
+                proc.kill()
+                await proc.wait()
+        if result:
+            raise RuntimeError(f"Upstream mobile HTTP integration failed (Node exit {result})")
+    finally:
+        await server.close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--upstream", required=True, type=Path, help="Cindy v0.1.150 source checkout")
+    parser.add_argument("--esbuild", default="esbuild", help="Path to the esbuild executable")
+    parser.add_argument("--openssl", default="openssl", help="OpenSSL CLI used for a one-day loopback test certificate")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="cindy-mobile-wire-") as work:
+        asyncio.run(exercise(args.upstream.resolve(), Path(work), args.esbuild, args.openssl))

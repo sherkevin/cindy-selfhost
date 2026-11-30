@@ -1,0 +1,22 @@
+{
+  "client": {
+    "repository": "https://github.com/makecindy/cindy",
+    "tag": "v0.1.150",
+    "commit": "49da5e4cefdedc7b486e1371c8e8bc5e5dcf2815",
+    "tree": "4aa4319b53244008b36c9ce562b618883c90c97d",
+    "location": "../",
+    "license": "../LICENSE",
+    "notice": "../NOTICE"
+  },
+  "protocol": {
+    "repository": "https://github.com/makecindy/cindy-protocol",
+    "commit": "aa1d60b574e3187ab862d65bf1e811f5a6c4f0c1",
+    "location": "upstream/cindy-protocol",
+    "license": "upstream/cindy-protocol/LICENSE",
+    "notice": "upstream/cindy-protocol/NOTICE"
+  },
+  "previousClientContract": {
+    "tag": "v0.1.148",
+    "commit": "a5029cae95a0b1bf9578c554df5035fa8e95d6fc"
+  }
+}

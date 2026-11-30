@@ -1,0 +1,62 @@
+# Self-hosted group chat
+
+This development service implements a subset of the network contract used by the open-source Cindy clients. It persists its own actors, groups, text messages, read positions, operation receipts, and replayable events in SQLite. It binds to the loopback interface. All accounts, credentials and data are local to this service.
+
+## Run
+
+Use Python 3.11 or later. From this directory, install the dependency in a virtual environment and initialize an account. Use a database path outside the repository for persistent use.
+
+```sh
+python -m pip install -r requirements.txt
+python server.py --db ./local-state/chat.sqlite init-user "Test owner"
+python server.py --db ./local-state/chat.sqlite serve --port 3018
+```
+
+`init-user` prints the new `actorId` and a generated `token` once. Keep the token private. The server stores its digest. Requests use `Authorization: Bearer TOKEN`. An account may also supply `X-Chat-Actor` to act as a bot it owns. A second client using the same account sees the same groups and messages.
+
+## Chat routes
+
+The base URL is `http://127.0.0.1:3018`. Each route below includes its complete path. The clients append `/v1` to their configured origin. Their distributable desktop build requires HTTPS. Local test credentials belong to this service. The shipping Cindy login does not issue them.
+
+| Method and path | Implemented behavior |
+| --- | --- |
+| GET /v1/me | Current human actor and supported capability flags |
+| GET, POST /v1/actors | List owned actors and register a bot by external identifier |
+| GET, POST /v1/conversations | List joined groups or create a group with up to six owned bots |
+| GET, POST /v1/conversations/{id}/members | Inspect membership, invite or remove an owned bot, or leave as that bot |
+| GET /v1/conversations/{id}/snapshot | Group metadata, members, main timeline, read positions and synchronization cursor |
+| POST /v1/conversations/{id}/messages | Post text with explicit member mentions and optional thread root |
+| GET /v1/conversations/{id}/messages | Newest-first pages, with `limit`, exclusive `before`, `threadRootId`, or `all=true` |
+| GET /v1/conversations/{id}/messages/{messageId} | Read one message within its group |
+| POST /v1/conversations/{id}/read | Monotonic per-reader position for the main timeline or a thread |
+| GET /v1/changes | Replay one authorized actor or conversation scope after a cursor |
+| GET /v1/ws | WebSocket authentication, scoped subscriptions, changes and replay |
+| POST /v1/executions/availability | Check pending work for owned bots in a single request with `botIds` |
+| POST /v1/executions/claim | Claim a text job as an owned bot with `X-Chat-Actor`, an `executorId` and an `operationId` |
+| POST /v1/conversations/{id}/executions/{work} | Renew, complete, fail or cancel the current lease using its executor and epoch |
+| GET /v1/conversations/{id}/executions | List up to 100 executions. Running and queued entries have priority |
+
+The worker is responsible for polling, renewing its 90-second lease and acting within the service's chat-only scope. A completion can post text and name another member in the same room. The server commits the result, the completed job and any new handoff together. Distinct rooms and topic roots can progress in parallel. Build and test a real harness integration before relying on unattended model runs.
+
+Group creation accepts `{"operationId":"create-1","kind":"group","name":"Engineering","participants":[]}`. Send a message using `{"operationId":"msg-1","content":[{"type":"text","text":"Hello"}],"mentions":[]}`. Reusing an operation ID with the same actor, route and body returns the original response. Changing the body under that key returns HTTP 409. Operations and their receipts commit in the same transaction.
+
+On the WebSocket, send `{"type":"auth","token":"TOKEN"}`. After the `ready` frame, subscribe using `{"type":"subscribe","scope":"conversation:GROUP_ID","after":"CURSOR"}` with the cursor from the snapshot or last applied batch. A `changes` frame carries `scope`, `cursor` and `changes`. The account's list scope is `actor:ACTOR_ID`. Only known authorized scopes can be subscribed to. The server rechecks membership while streaming.
+
+This chat layer covers same-account groups and text. Public invitation links, multi-account invite consent, attachments, rich cards, edits, reactions, private chats, push, account recovery, device pairing and cloud-host provisioning require additional services or routes. It is a loopback development component. Deploying it on a public network also requires production identity, TLS, operational controls and an independent security review.
+
+## Verification
+
+```sh
+python -m unittest discover -s . -p test_contract.py -v
+```
+
+The tests use isolated temporary databases, ephemeral ports, synthetic identities, HTTP requests and two WebSocket connections. They cover membership and actor ownership, separate group and thread history, deterministic retries, concurrent submissions, database reopen, two-client change delivery, offline replay, read positions, pagination, and rejection of unsupported content.
+
+The contract was derived from the published clients. The group-create request, versioned path and bearer convention are present in both v0.1.148 and v0.1.150. Latest-release line references are linked below.
+
+- [Desktop request transport and endpoint restrictions](https://github.com/makecindy/cindy/blob/v0.1.150/apps/desktop/src/main/maker-ipc/chatServer.ts#L921-L950)
+- [Group creation and participant IDs](https://github.com/makecindy/cindy/blob/v0.1.150/apps/desktop/src/main/maker-ipc/chatServer.ts#L5353-L5362)
+- [Desktop events and replay subscriptions](https://github.com/makecindy/cindy/blob/v0.1.150/apps/desktop/src/main/maker-ipc/chatServer.ts#L1555-L1601)
+- [Mobile text send shape](https://github.com/makecindy/cindy/blob/v0.1.150/apps/mobile/src/chat/chatServerClient.ts#L1815-L1862)
+- [Shared history cursor and changes contract](https://github.com/makecindy/cindy/blob/v0.1.150/packages/maker-shared/src/chatHistory.ts#L342-L363)
+- [v0.1.148 desktop implementation](https://github.com/makecindy/cindy/blob/v0.1.148/apps/desktop/src/main/maker-ipc/chatServer.ts)

@@ -1,3 +1,13 @@
+# Cindy Selfhost 社区自托管版
+
+本仓以 Cindy v0.1.150 完整源码为基础，新增自建文本群聊、持久化点名队列和可复跑的兼容测试。首版已通过真实移动端协议模块的 HTTPS 和 WebSocket 测试。原生客户端自建登录、真实跨机智能体协作及整套产品去云仍在建设中。
+
+[自托管版使用说明](selfhost/README.md) · [实测结果](selfhost/tests/UPSTREAM-MOBILE.zh-CN.md) · [工具与源码核查](selfhost/docs/TOOLS.zh-CN.md) · [功能差距](selfhost/docs/UPSTREAM.zh-CN.md)
+
+## 上游 Cindy 项目说明
+
+以下为上游项目文档，其中的下载和服务地址属于上游官方版本。
+
 <p align="center">
   <a href="https://cindy.cn"><img src=".github/assets/hero-zh.webp" width="100%" alt="CINDY —— 想到，就能做到。开源、开箱即用的 AI Agent，在你自己的电脑上替你把真实工作做完。"></a>
 </p>

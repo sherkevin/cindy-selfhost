@@ -60,6 +60,38 @@ class ChatContract(unittest.IsolatedAsyncioTestCase):
                            user=self.other,actor=bot,status=403)
         await self.request("GET","/actors",user={"token":"invalid"},status=401)
 
+    async def test_reactions_by_actor_persist_and_remain_scoped_to_the_room(self):
+        bot = await self.bot()
+        room = await self.room("with reactions", [bot])
+        other_room = await self.room("different room")
+        messages = f"/conversations/{room}/messages"
+        posted = await self.request("POST", messages, self.text("post", "Review"))
+        path = f"{messages}/{posted['id']}"
+        reacts = path + "/reactions"
+        add = {"operationId": "add", "emoji": "👍", "present": True}
+        await self.request("POST", reacts, add, actor=bot)
+        await self.request("POST", reacts, add, actor=bot)
+        await self.request("POST", reacts, dict(add, operationId="same-state"), actor=bot)
+        await self.request("GET", reacts+"?emoji=👍", user=self.other, status=403)
+        await self.request("GET", reacts.replace(room, other_room)+"?emoji=👍", status=404)
+        self.assertEqual((await self.request("GET", path))["reactions"], [{"emoji":"👍","count":1,"me":False}])
+        await self.request("POST", reacts, add)
+        snapshot = await self.request("GET", f"/conversations/{room}/snapshot")
+        self.assertEqual(snapshot["messages"][0]["reactions"], [{"emoji":"👍","count":2,"me":True}])
+        ids = sorted([bot, self.owner["actorId"]])
+        first = await self.request("GET", reacts+"?emoji=👍&limit=1")
+        self.assertEqual(first, [{"actor_id":ids[0]}])
+        second = await self.request("GET", reacts+"?emoji=👍&limit=1&after="+ids[0])
+        self.assertEqual(second, [{"actor_id":ids[1]}])
+        await self.request("POST", reacts, dict(add, operationId="remove", present=False))
+        events = await self.request("GET", f"/changes?scope=conversation:{room}")
+        self.assertEqual(sum(c["type"] == "reaction.changed" for c in events["changes"]), 3)
+        store = Store(self.path)
+        try:
+            self.assertEqual(store.page(room, {}, bot)[0]["reactions"], [{"emoji":"👍","count":1,"me":True}])
+        finally:
+            store.db.close()
+
     async def test_membership_and_two_groups(self):
         bot = await self.bot()
         first,second = await self.room("first",[bot]),await self.room("second")

@@ -71,6 +71,10 @@ CREATE TABLE IF NOT EXISTS messages (
     root TEXT REFERENCES messages(id), body TEXT NOT NULL, UNIQUE(room,seq)
 );
 CREATE INDEX IF NOT EXISTS thread_page ON messages(room,root,seq);
+CREATE TABLE IF NOT EXISTS message_reactions (
+    message TEXT NOT NULL REFERENCES messages(id), emoji TEXT NOT NULL,
+    actor TEXT NOT NULL REFERENCES actors(id), PRIMARY KEY(message,emoji,actor)
+);
 CREATE TABLE IF NOT EXISTS reads (
     room TEXT NOT NULL, actor TEXT NOT NULL, thread TEXT NOT NULL, seq INTEGER NOT NULL,
     PRIMARY KEY(room,actor,thread)
@@ -177,7 +181,11 @@ class Store:
         rows = list(self.db.execute("""SELECT seq,data FROM events WHERE scope=? AND seq>?
             ORDER BY seq LIMIT ?""", (scope, after, limit+1)))
         result = rows[:limit]
-        return {"changes": [json.loads(r["data"]) for r in result],
+        changes = [json.loads(row["data"]) for row in result]
+        updated = [change["data"]["message"] for change in changes if change["type"] == "message.updated"
+                   and isinstance(change["data"].get("message"), dict)]
+        self.add_reactions(updated, user)
+        return {"changes": changes,
                 "cursor": str(result[-1]["seq"] if result else after), "hasMore": len(rows) > limit}
 
     def register_bot(self, user, body):
@@ -222,10 +230,54 @@ class Store:
         self.emit("actor:"+user, "membership.changed", room)
         return {}
 
-    def message(self, room, message_id):
+    def message(self, room, message_id, viewer=None):
         row = self.db.execute("SELECT body FROM messages WHERE room=? AND id=?", (room, message_id)).fetchone()
         check(row, "MESSAGE_NOT_FOUND", 404)
-        return json.loads(row[0])
+        result = json.loads(row[0])
+        if viewer is not None:
+            self.add_reactions([result], viewer)
+        return result
+
+    def add_reactions(self, messages, viewer):
+        if not messages:
+            return
+        by_id = {message["id"]: [] for message in messages}
+        for message in messages:
+            message["reactions"] = by_id[message["id"]]
+        placeholders = ",".join("?" for _ in by_id)
+        rows = self.db.execute(f"""SELECT message,emoji,count(*) AS total,
+            max(actor=?) AS mine FROM message_reactions WHERE message IN ({placeholders})
+            GROUP BY message,emoji ORDER BY message,emoji""", (viewer, *by_id))
+        for row in rows:
+            by_id[row["message"]].append({
+                "emoji": row["emoji"], "count": row["total"], "me": bool(row["mine"])})
+
+    def reactions(self, room, message_id, viewer, method, params):
+        self.message(room, message_id)
+        emoji = string(params.get("emoji"), 128)
+        try:
+            units = len(emoji.encode("utf-16-le")) // 2
+        except UnicodeEncodeError:
+            raise ApiError(400, "INVALID_PARAMS") from None
+        check(units <= 128)
+        if method == "GET":
+            limit = natural(params.get("limit", 100), 100)
+            check(limit > 0)
+            rows = self.db.execute("""SELECT actor FROM message_reactions
+                WHERE message=? AND emoji=? AND actor>? ORDER BY actor LIMIT ?""",
+                (message_id, emoji, params.get("after", ""), limit))
+            return [{"actor_id": row["actor"]} for row in rows]
+        present = params.get("present")
+        check(isinstance(present, bool))
+        if present:
+            change = self.db.execute("INSERT OR IGNORE INTO message_reactions VALUES(?,?,?)",
+                                     (message_id, emoji, viewer))
+        else:
+            change = self.db.execute("DELETE FROM message_reactions WHERE message=? AND emoji=? AND actor=?",
+                                     (message_id, emoji, viewer))
+        if change.rowcount:
+            self.emit("conversation:"+room, "reaction.changed", message_id, {"emoji": emoji, "present": present})
+        return {}
 
     def post(self, room, actor, body, *, depth=0, origin=None):
         allowed = {"operationId", "content", "mentions", "threadRootId", "deferExecution"}
@@ -264,7 +316,7 @@ class Store:
         self.work.enqueue(room, result, depth, origin)
         return result
 
-    def page(self, room, query):
+    def page(self, room, query, viewer=None):
         size = natural(query.get("limit", 100), 100)
         check(size > 0)
         before = natural(query.get("before", 2**63-1))
@@ -273,13 +325,16 @@ class Store:
             filters.append("root IS ?")
             params.append(query.get("threadRootId") or None)
         sql = "SELECT body FROM messages WHERE "+" AND ".join(filters)+" ORDER BY seq DESC LIMIT ?"
-        return [json.loads(r[0]) for r in self.db.execute(sql, (*params,size))]
+        messages = [json.loads(r[0]) for r in self.db.execute(sql, (*params,size))]
+        if viewer is not None:
+            self.add_reactions(messages, viewer)
+        return messages
 
     def snapshot(self, room, actor):
         row = self.db.execute("SELECT * FROM rooms WHERE id=?", (room,)).fetchone()
         reads = self.db.execute("SELECT thread,seq FROM reads WHERE room=? AND actor=?", (room,actor))
         return {"room": self.room_view(row), "members": self.members(room),
-                "messages": self.page(room, {}), "cursor": str(self.cursor("conversation:"+room)),
+                "messages": self.page(room, {}, actor), "cursor": str(self.cursor("conversation:"+room)),
                 "reads": [{"thread_key": r[0], "read_seq": str(r[1])} for r in reads]}
 
     def read(self, room, actor, body):

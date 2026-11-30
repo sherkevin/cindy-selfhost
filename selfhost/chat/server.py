@@ -8,6 +8,7 @@ from pathlib import Path
 
 from aiohttp import WSMsgType, web
 from auth_http import install_auth
+from supervisor import install_supervisor
 from auth import RateLimited
 
 from store import ApiError, Store, check, digest, encode, natural, string
@@ -47,10 +48,12 @@ def route(store, user, actor, method, parts, query, body):
     if resource == "executions" and len(tail) == 1 and method == "POST":
         return store.work.update(room, actor, tail[0], body)
     if resource == "messages":
+        if len(tail) == 2 and tail[1] == "reactions":
+            return store.reactions(room, tail[0], actor, method, query if method == "GET" else body)
         if method == "GET" and len(tail) == 1:
-            return store.message(room,tail[0])
+            return store.message(room,tail[0],actor)
         if not tail:
-            return store.page(room, query) if method == "GET" else store.post(room, actor, body)
+            return store.page(room, query, actor) if method == "GET" else store.post(room, actor, body)
     if not tail:
         if resource == "members":
             return store.members(room) if method == "GET" else store.change_member(room,user,actor,role,body)
@@ -178,6 +181,7 @@ def build_app(path, *, delivery=None, region=None):
         store.db.close()
     app.router.add_get("/v1/ws", live)
     install_auth(app,store,delivery=delivery,region=region)
+    install_supervisor(app,store)
     app.router.add_route("*", "/v1/{resource:.*}", handle)
     app.on_shutdown.append(shutdown)
     app.on_cleanup.append(cleanup)

@@ -8,11 +8,11 @@ A05	身份	凭据保存与账号恢复	source	apps/desktop/src/main/authCredenti
 C01	聊天	建群、邀请、退出与读权限	source	docs/product-rules/bot-group-chat.md	伙伴区发起群聊	两个人类账号、两个伙伴	创建两群，移除成员后验证历史和后续消息读取	局部	chat/test_contract.py
 C02	聊天	文本收发、历史、读位与离线补取	source	apps/mobile/src/chat/chatServerClient.ts	群聊消息区	两个测试客户端、持久库	发消息，另一端接收，断线期间发新消息，重连后一次补齐	局部	tests/upstream_mobile.py
 C03	聊天	群实时订阅、重连与授权范围	source	apps/mobile/src/chat/chatServerSubscription.ts	群详情实时事件	自有 HTTPS 与 WSS 服务	订阅、断线、重连，检查事件游标、补取与房间隔离	局部	tests/upstream_mobile.py
-C04	聊天	话题列表、成员搜索、反应与外链展示	release	docs/product-rules/bot-group-chat.md	群内话题和消息菜单	有话题与未读的测试群	查看话题未读分割，拼音查成员，表情反应与链接可点击	未验	-
+C04	聊天	话题列表、成员搜索、反应与外链展示	release	docs/product-rules/bot-group-chat.md	群内话题和消息菜单	有话题与未读的测试群	查看话题未读分割，拼音查成员，表情反应与链接可点击	局部	tests/UPSTREAM-MOBILE.zh-CN.md
 C05	聊天	图片、文件及移动媒体	source	apps/mobile/src/chat/chatServerUpload.ts	群消息上传与预览	测试附件、自有对象存储	由另一成员下载并校验内容，移除成员后下载授权失效	未验	-
 C06	聊天	定向点名、派工与幂等	source	docs/product-rules/bot-group-chat.md	在群内点名伙伴	目标伙伴、持久消息队列	检查消息目标与任务认领，重复提交得到同一消息并只执行一次	局部	chat/test_work_queue.py
 C07	聊天	群规划、分工、重试与验收	source	docs/product-rules/bot-group-chat.md	群内交办大任务	两种真实引擎、独立执行机	拆解、并行执行、返工、审核和验收可追溯，中途控制端退出	未验	-
-C08	聊天	群外管理与跨群会话隔离	requirement	docs/product-rules/bot-group-chat.md	外部负责人派单及查状态	分权限管理账号、同一伙伴两个群	外部不入群建群和派单，两个群运行同伙伴，并核对两个执行会话	未验	-
+C08	聊天	群外管理与跨群会话隔离	requirement	docs/product-rules/bot-group-chat.md	外部负责人派单及查状态	分权限管理账号、同一伙伴两个群	外部不入群建群和派单，两个群运行同伙伴，并核对两个执行会话	局部	supervisor-mcp/README.zh-CN.md
 C09	聊天	私聊、跨设备云伙伴与历史	source	docs/product-rules/cloud-companions.md	从两端打开同一伙伴私聊	自有身份与设备同步服务	私聊与群时间线分开，另一端可续聊并看见最新回复	未验	-
 C10	聊天	成员名片、个人代答与群内授权	source	docs/product-rules/bot-group-chat.md	群设置与伙伴授权	群主、成员及只聊天伙伴	切换群权限并在撤权后重试，对比个人代答和伙伴自己的回复	未验	-
 S01	任务	项目目录、命名、标签和侧栏	source	docs/product-rules/project-settings.md	项目设置、任务菜单与侧栏	两个测试项目	建项目、命名、加标签、换窗与搜索，重启后内容归属正确	未验	-
@@ -38,7 +38,7 @@ M06	模型	图片、视频生成与视觉输入	source	docs/custom-image-api.md	
 M07	模型	个人用量、积分和礼品卡	source	apps/desktop/src/main/billing	计费与账号面板	自建模拟账本与合成礼品码	重复兑换只记账一次，显示余额与明细，不产生真实付款	未验	-
 N01	设备	设备注册、发现、授权与连接	source	packages/device-link	设备管理与配对	两用户三设备、自有中转	建立同用户连接，尝试跨账号访问被拒，撤权后旧链路失效	局部	tests/DEVICE-LINK.zh-CN.md
 N10	设备	同账号双控制端配对与断线恢复（协议层）	source	scripts/device-link/interop.test.ts	上游 Device-Link 互通测试	Windows 单机回环、自建中转、测试主人和两个控制端	配对两端、核实断线补取和另一端并发读取，新旧 SDK 组合通过上游两项测试	已验	tests/DEVICE-LINK.zh-CN.md
-N02	设备	Agent-Net、文件与实时中转	source	docs/product-rules/agent-net.md	设备连接与文件传输	两端只允许向自有中转出站	传输合成数据，验证重传、完整性、撤权与连接恢复	未验	-
+N02	设备	Agent-Net、文件与实时中转	source	docs/product-rules/agent-net.md	设备连接与文件传输	两端只允许向自有中转出站	传输合成数据，验证重传、完整性、撤权与连接恢复	局部	tests/CROSS-HOST-RELAY.zh-CN.md
 N03	设备	远程桌面、接管与隐私屏	source	docs/remote-desktop.md	手机或桌面打开远程桌面	受控桌面与授权控制端	显示真实测试屏幕、输入及接管，关闭共享后停止控制	未验	-
 N04	设备	远程 SSH、文件终端与项目	source	packages/maker-remote-ssh	远程项目与 SSH 入口	隔离 Linux 主机	访问测试目录、执行任务和重新连接，显示所属主机	未验	-
 N05	设备	新设备设置迁移与剪贴板交接	source	docs/product-rules/new-device-setup-migration.md	迁移与输入交接入口	两台测试设备	迁移选定设置、传递测试文本，拒绝时两端继续可用	未验	-

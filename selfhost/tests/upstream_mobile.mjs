@@ -49,6 +49,7 @@ const scope = `conversation:${room.id}`;
 const snapshot = await request(`/conversations/${room.id}/snapshot`);
 const subscriptionReady = Promise.withResolvers();
 const messageEvent = Promise.withResolvers();
+const reactionEvent = Promise.withResolvers();
 const subscribe = subscribeChatServer({
   baseUrl: base.origin,
   token: async () => credentials,
@@ -63,6 +64,8 @@ const subscribe = subscribeChatServer({
   receive: frame => {
     const event = frame.changes.find(item => item.type === 'message.created');
     if (event) messageEvent.resolve({ scope: frame.scope, cursor: frame.cursor, event });
+    const reaction = frame.changes.find(item => item.type === 'reaction.changed');
+    if (reaction) reactionEvent.resolve(reaction);
   },
   changed: () => { throw new Error('Unexpected legacy reload'); },
 });
@@ -82,7 +85,6 @@ const received = await bounded(messageEvent.promise, 'message event');
 assert.equal(received.scope, scope);
 assert.equal(received.event.entityId, posted.id);
 assert(BigInt(received.cursor) > BigInt(snapshot.cursor));
-subscribe();
 assert.deepEqual(posted.mentions, [bot.id]);
 assert.equal(posted.authorId, process.env.MOBILE_TEST_OWNER);
 assert.deepEqual(posted.content, [{ type: 'text', text: input.text }]);
@@ -93,10 +95,16 @@ assert.deepEqual(messages.messages.map(msg => msg.id), [posted.id]);
 assert.equal(messages.before, null);
 const detail = await reader.message(room.id, posted.id);
 assert.deepEqual(detail, posted);
+await writer.react(room.id, posted.id, '👍', true, randomUUID());
+assert.equal((await bounded(reactionEvent.promise, 'reaction event')).entityId, posted.id);
+assert.deepEqual((await reader.message(room.id, posted.id)).reactions, [{ emoji: '👍', count: 1, me: true }]);
+await writer.react(room.id, posted.id, '👍', false, randomUUID());
+assert.deepEqual((await reader.message(room.id, posted.id)).reactions, []);
+subscribe();
 
 console.log(JSON.stringify({
   upstream: 'makecindy/cindy v0.1.150', commit: '49da5e4cefdedc7b486e1371c8e8bc5e5dcf2815',
-  result: 'PASS', clientMethods: ['me','list','send','history','message'],
-  checks: ['identity','room discovery','targeted mention','idempotent write','second-client history','message detail','WSS authenticated actor','WSS live message event'],
+  result: 'PASS', clientMethods: ['me','list','send','history','message','react'],
+  checks: ['identity','room discovery','targeted mention','idempotent write','second-client history','message detail','WSS authenticated actor','WSS live message event','reaction add/remove','WSS reaction event'],
   httpStatusCodes: requests.map(([, ,status]) => status),
 }));

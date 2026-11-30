@@ -28,7 +28,7 @@ sequenceDiagram
 | 会话和授权 | 每个伙伴持有自己的一份项目凭据。第二轮显式断言：每个角色的两次执行续用同一个原生会话，三个角色的会话编号彼此独立。每次都有续租，重复抓取不能多发回帖。 |
 | 负责人离线 | 从初次派单到群内收尾，工作进程可以自行领取和交接。测试驱动只读数据库观察终态。最终验收通过独立项目 HTTP 凭据写入。 |
 
-另两次实验将审核员移到 Windows，三个角色均连接自配模型。两台机器通过仅绑定回环的 SSH 通道相连，用时 33.1 秒和 42.7 秒。上述角色都在开始前配置。长任务、临时招募与图形客户端分别验收。[Windows 与 Linux 协作记录](HYBRID-TEAM.zh-CN.md) · [AgentNet 中转记录](../CROSS-HOST-RELAY.zh-CN.md)
+另两次实验将审核员移到 Windows，三个角色均连接自配模型。两台机器通过仅绑定回环的 SSH 通道相连，用时 33.1 秒和 42.7 秒。上述角色都在开始前配置。另有独立实验从一个 Codex Leader 开始，在群内临时招募两位 Claude Code 并同时开工。[动态组队与并行回执](../../docs/DYNAMIC-RECRUITMENT.zh-CN.md)。长任务和图形客户端分别验收。[Windows 与 Linux 协作记录](HYBRID-TEAM.zh-CN.md) · [AgentNet 中转记录](../CROSS-HOST-RELAY.zh-CN.md)
 
 ## 复跑
 

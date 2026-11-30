@@ -81,12 +81,15 @@ class GroupWork:
                         (status, now(), work))
         self.notify(room, bot, work, status)
 
-    def next_job(self, bot, target=None, *, project=None):
+    def next_job(self, bot, target=None, *, project=None, room=None):
         # One active turn per bot and conversation/topic; other rooms can run concurrently.
         # Ordinary chat databases need no project tables. Scoped runners select before LIMIT.
         scope = "" if project is None else """
             AND EXISTS (SELECT 1 FROM control_rooms r WHERE r.room=w.room AND r.project=?)"""
         args = (bot, self.clock(), target, target) + (() if project is None else (project,))
+        if room is not None:
+            scope += " AND w.room=?"
+            args += (room,)
         return self.db.execute("""SELECT w.* FROM group_work w
             JOIN members m ON m.room=w.room AND m.actor=w.bot
             WHERE w.bot=? AND (w.status='queued' OR (w.status='running' AND w.expires<=?))

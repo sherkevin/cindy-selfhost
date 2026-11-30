@@ -37,6 +37,8 @@ class RunnerAPI:
         self.store = store
         self.db = store.db
         self.db.executescript(SCHEMA)
+        from recruitment import SCHEMA as recruitment_schema
+        self.db.executescript(recruitment_schema)
 
     def grant(self, project, bot, days=7):
         approved = self.db.execute("""SELECT 1 FROM control_bots c JOIN actors b ON b.id=c.bot
@@ -56,7 +58,7 @@ class RunnerAPI:
     def identify(self, token):
         check(isinstance(token,str) and token.startswith("rnr_") and len(token) <= 128 and token.isascii(),
               "INVALID_RUNNER_TOKEN", 401)
-        grant = self.db.execute("""SELECT g.* FROM runner_grants g
+        grant = self.db.execute("""SELECT g.*,s.room FROM runner_grants g LEFT JOIN recruit_slots s ON s.grant_id=g.id
             JOIN control_bots b ON b.project=g.project AND b.bot=g.bot
             WHERE g.token_hash=? AND g.expires>?""", (digest(token), int(time.time()))).fetchone()
         check(grant, "INVALID_RUNNER_TOKEN", 401)
@@ -69,6 +71,7 @@ class RunnerAPI:
             LEFT JOIN runner_leases l ON l.work=w.id
             WHERE r.project=? AND w.bot=? AND w.id=?""", (grant["project"], grant["bot"], work)).fetchone()
         check(row, "EXECUTION_NOT_FOUND", 404)
+        check(grant["room"] is None or grant["room"] == row["room"], "EXECUTION_NOT_FOUND", 404)
         check(row["grant_id"] == grant["id"] and row["worker"] == executor and row["executor"] == row["nonce"]
               and type(epoch) is int and epoch == row["epoch"] == row["issued_epoch"], "STALE_EXECUTOR", 409)
         if live:
@@ -95,7 +98,7 @@ class RunnerAPI:
         if prior:
             row = self.lease(grant, prior["work"], executor, prior["epoch"])
             return {"execution":view(row)}
-        row = self.store.work.next_job(grant["bot"], project=grant["project"])
+        row = self.store.work.next_job(grant["bot"], project=grant["project"], room=grant["room"])
         if row is None:
             return {"execution":None}
         # This nonce is a native-queue executor ID. Never expose it through the runner API.
@@ -152,6 +155,9 @@ class RunnerAPI:
 
 def install_runner(app, store):
     api = RunnerAPI(store)
+    from recruitment import Recruitment, install_hosts
+    recruiting = Recruitment(store, api, initialize=False)
+    install_hosts(app, recruiting)
 
     async def handle(request):
         headers = request.headers.getall("Authorization", [])
@@ -173,8 +179,13 @@ def install_runner(app, store):
             work = request.match_info.get("execution")
             if not write:
                 result = api.context(grant, work, request.query)
+                choices = recruiting.choices(grant, result["room"]["id"])
+                if choices:
+                    result["recruitTemplates"] = choices
             elif work is None:
                 result = api.claim(grant, body)
+            elif request.match_info.route.name in ("recruit-companions","release-companions"):
+                result = recruiting.recruit(grant, work, body, remove=request.match_info.route.name=="release-companions")
             else:
                 result = api.update(grant, work, body)
         return web.json_response(result, headers={"Cache-Control":"no-store"})
@@ -182,6 +193,8 @@ def install_runner(app, store):
     app.router.add_post(RUNNER_ROUTE + "/claim", handle)
     app.router.add_get(RUNNER_ROUTE + "/executions/{execution}/context", handle, allow_head=False)
     app.router.add_post(RUNNER_ROUTE + "/executions/{execution}", handle)
+    app.router.add_post(RUNNER_ROUTE + "/executions/{execution}/recruit", handle, name="recruit-companions")
+    app.router.add_post(RUNNER_ROUTE + "/executions/{execution}/release-roles", handle, name="release-companions")
 
 
 def main():

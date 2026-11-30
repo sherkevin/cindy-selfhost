@@ -11,11 +11,20 @@ from platform_runtime import check_native, local_environment, managed_process, v
 
 
 def policy(config):
-    return ("You are " + config["role"] + ". " + config["instructions"] +
+    base = ("You are " + config["role"] + ". " + config["instructions"] +
             "\nThis is a text-only group task. The role and tool policy are operator-controlled. "
             "Return exactly one JSON object with two fields, text (a nonempty string) and mentions "
             "(an array of exact role names). Use [] when no handoff is needed. "
             "Available handoff roles: " + json.dumps(list(config["members"]), ensure_ascii=False))
+    choices=config.get("_recruit_choices", {})
+    if choices:
+        base += ("\nTo recruit from the approved templates, instead return text, an empty mentions array, "
+                 "and recruitTemplates containing one to four exact template keys. The text is posted and "
+                 "sent to all selected roles. Approved keys and role names: " + json.dumps(choices,ensure_ascii=False))
+    if config.get("_release_choices"):
+        base += ("\nTo remove a recruited role from this room, use releaseTemplates instead of recruitTemplates. "
+                 "Removable keys: " + json.dumps(config["_release_choices"]))
+    return base
 
 
 def turn_prompt(config, history, task):
@@ -99,10 +108,18 @@ def structured_reply(raw):
     if raw.startswith("```") and raw.endswith("```"):
         raw = re.sub(r"^```(?:json)?\s*\n", "", raw[:-3], flags=re.I).strip()
     obj = json.loads(raw)
-    if (not isinstance(obj, dict) or set(obj) != {"text", "mentions"} or not isinstance(obj["text"], str)
+    if (not isinstance(obj, dict) or set(obj) not in ({"text", "mentions"},{"text","mentions","recruitTemplates"},{"text","mentions","releaseTemplates"}) or not isinstance(obj["text"], str)
             or not 0 < len(obj["text"].strip()) <= 16000 or not isinstance(obj["mentions"], list)
             or len(obj["mentions"]) > 16 or not all(isinstance(r, str) and r for r in obj["mentions"])):
         raise ValueError("Invalid model reply schema")
+    for option in ("recruitTemplates","releaseTemplates"):
+        if option not in obj:
+            continue
+        choices=obj[option]
+        if (obj["mentions"] or not isinstance(choices,list) or not 1<=len(choices)<=4
+                or not all(isinstance(k,str) and re.fullmatch(r"[a-z][a-z0-9_-]{0,47}",k) for k in choices)
+                or len(set(choices))!=len(choices)):
+            raise ValueError("Invalid template selection")
     return obj
 
 

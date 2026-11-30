@@ -5,6 +5,7 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import secrets
 from pathlib import Path
 import sqlite3
@@ -20,19 +21,23 @@ from text_only_proxy import codex_text_only
 
 
 class ApiError(Exception):
-    def __init__(self, status):
+    def __init__(self, status, code=""):
         self.status = status
+        self.code = code
         super().__init__(f"runner API HTTP {status}")
 
 
 class Api:
-    def __init__(self, base, token):
+    def __init__(self, base, token, *, namespace="runner"):
         self.target = urlsplit(custom_url(base))
         self.token = token
+        if namespace not in ("runner","hosts"):
+            raise ValueError("Unsupported capability namespace")
+        self.namespace=namespace
 
     def request(self, method, route, payload=None):
         cls = http.client.HTTPSConnection if self.target.scheme == "https" else http.client.HTTPConnection
-        path = self.target.path.rstrip("/") + "/selfhost/v1/runner/" + route
+        path = self.target.path.rstrip("/") + "/selfhost/v1/" + self.namespace + "/" + route
         data = None if payload is None else json.dumps(payload).encode()
         for attempt in range(3):
             conn = cls(self.target.hostname, port=self.target.port, timeout=8)
@@ -44,7 +49,12 @@ class Api:
                     time.sleep(0.3 * (attempt + 1))
                     continue
                 if response.status != 200:
-                    raise ApiError(response.status)
+                    try:
+                        label=json.loads(body)["error"]["code"]
+                    except (ValueError, KeyError, TypeError):
+                        label=""
+                    code=label if isinstance(label,str) and re.fullmatch(r"[A-Z_]{1,64}",label) else ""
+                    raise ApiError(response.status,code)
                 if len(body) > 2_000_000:
                     raise ValueError("Excessive runner API response")
                 return json.loads(body)
@@ -78,6 +88,8 @@ class Worker:
             CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, lane TEXT NOT NULL, status TEXT NOT NULL,
                 native TEXT, result TEXT, mentions TEXT);
         """)
+        if "recruit" not in {r["name"] for r in self.db.execute("PRAGMA table_info(jobs)")}:
+            self.db.execute("ALTER TABLE jobs ADD COLUMN recruit TEXT")
 
     def report(self, **event):
         print(json.dumps({**event, "role":self.config["role"]}, ensure_ascii=False), flush=True)
@@ -128,7 +140,14 @@ class Worker:
                 history.append(entry)
             joined = {m["id"] for m in context["members"] if m.get("kind") == "bot"}
             allowed = {role: aid for role, aid in self.config["members"].items() if aid in joined and aid != actor}
-            scoped = {**self.config, "members":allowed}
+            for role in self.config.get("allowed_roles", []):
+                matches = [m["id"] for m in context["members"] if m["id"] in joined and m["id"] != actor and m["name"] == role]
+                if len(matches) == 1:
+                    allowed[role] = matches[0]
+            choices = {t["key"]:t["role"] for t in context.get("recruitTemplates", [])
+                       if t["key"] in self.config.get("recruit_keys", [])}
+            removable = [t["key"] for t in context.get("recruitTemplates", []) if t.get("joined") and t["key"] in choices]
+            scoped = {**self.config, "members":allowed, "_recruit_choices":choices,"_release_choices":removable}
             prompt = turn_prompt(scoped, history[::-1], message_view(source))
             previous = self.db.execute("SELECT native FROM sessions WHERE lane=?", (lane,)).fetchone()
             with self.db:
@@ -162,10 +181,18 @@ class Worker:
                         scoped = {**scoped, "codex_base_url":endpoint}
                     native, obj = native_turn(scoped, lane_dir, previous["native"] if previous else None, prompt, heartbeat)
                 mentions = list(dict.fromkeys(allowed[name] for name in obj["mentions"]))
+                recruits=obj.get("recruitTemplates")
+                if recruits is not None and not all(name in choices for name in recruits):
+                    raise ValueError("Template not offered for this group and local policy")
+                releases=obj.get("releaseTemplates")
+                if releases is not None and not all(name in removable for name in releases):
+                    raise ValueError("Role cannot be removed by the local policy")
+                decision = {"action":"recruit","keys":recruits} if recruits else (
+                    {"action":"release-roles","keys":releases} if releases else None)
                 with self.db:
                     self.db.execute("INSERT OR REPLACE INTO sessions VALUES(?,?)", (lane,native))
-                    self.db.execute("UPDATE jobs SET status='ready',native=?,result=?,mentions=? WHERE id=?",
-                                    (native,obj["text"].strip(),json.dumps(mentions),job_id))
+                    self.db.execute("UPDATE jobs SET status='ready',native=?,result=?,mentions=?,recruit=? WHERE id=?",
+                                    (native,obj["text"].strip(),json.dumps(mentions),json.dumps(decision) if decision else None,job_id))
             except ApiError:
                 raise
             except Exception as error:
@@ -178,7 +205,21 @@ class Worker:
                 return True
         row = self.db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
         mentions = json.loads(row["mentions"])
-        update("complete", content=[{"type":"text","text":row["result"]}], mentions=mentions)
+        if row["recruit"]:
+            decision=json.loads(row["recruit"])
+            request = {**base,"operationId":uuid.uuid4().hex,"templateKeys":decision["keys"],"text":row["result"]}
+            try:
+                recruited = self.api.request("POST",route+"/"+decision["action"],request)
+            except ApiError as error:
+                if error.code not in ("TEMPLATE_UNAVAILABLE","ROLE_NAME_IN_USE","HANDOFF_BUDGET_EXHAUSTED",
+                                      "RECRUITED_ROLE_NOT_IN_ROOM","ROOM_LEADER_REQUIRED"):
+                    raise
+                update("fail")
+                self.report(status="failed",jobId=job_id,roomId=room,reason=error.code)
+                return True
+            mentions = [r["actorId"] for r in recruited.get("roles",[])]
+        else:
+            update("complete", content=[{"type":"text","text":row["result"]}], mentions=mentions)
         self.report(status="completed", jobId=job_id, roomId=room, nativeSessionId=row["native"],
                     mentions=mentions, harness=self.config["harness"],model=self.config["model"],heartbeatCount=beats)
         return True

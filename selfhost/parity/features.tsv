@@ -24,7 +24,7 @@ S06	任务	任务迁移与远程交互	source	docs/product-rules/task-device-mig
 S07	任务	Git worktree、审查和变更	source	docs/dev-rules/worktree-recycle-boundaries.md	项目变更与工作树	一次性 Git 仓库	创建工作树、修改、审阅、合并或放弃，保护未提交数据	未验	-
 S08	任务	任务成本、用量与定价	source	docs/token-usage-attribution.md	用量及模型价格面板	带固定用量的模拟模型	每轮结算，核对跨设备与多引擎归属、计价币种和重复回调	未验	-
 S09	任务	历史、搜索、导入和导出	source	apps/desktop/src/main/session-import	任务历史与导入入口	两段测试对话与附件	导入、按词查找、导出并比对，防止跨用户搜索命中	未验	-
-B01	伙伴	伙伴创建、角色、头像、导入与归档	source	docs/product-rules/cindy-bots-runtime.md	伙伴创建与资料页	可用合成模型、测试头像	创建命名伙伴、更换角色、归档及恢复，保留身份关联	未验	-
+B01	伙伴	伙伴创建、角色、头像、导入与归档	source	docs/product-rules/cindy-bots-runtime.md	伙伴创建与资料页	可用合成模型、测试头像	创建命名伙伴、更换角色、归档及恢复，保留身份关联	局部	docs/DYNAMIC-RECRUITMENT.zh-CN.md
 B02	伙伴	长期记忆、Skill 与上下文权限	source	docs/product-rules/teammate-authority.md	伙伴设置和群授权	同一伙伴两群、不同权限	测试允许与拒绝的记忆读写，验证只聊天群不可读私人资料	未验	-
 B03	伙伴	独立审核、能力权限和授权卡	source	docs/product-rules/bot-authorization-cards.md	伙伴请求授权提示	两个测试用户	允许、拒绝、过期、撤销后重试，群内可见结果与权限一致	未验	-
 B04	伙伴	云伙伴、主力电脑与定时协同	release	docs/product-rules/cloud-companions.md	伙伴主力电脑与云执行入口	自建长驻计算节点、桌面 Worker	用户退出后定时任务和协同继续推进，桌面执行并回报	未验	-

@@ -32,6 +32,11 @@ export function untrustedNativeEndpoint(region: ClientEndpointRegion, endpoints:
     if (/[\\%\s]/.test(value) || url.search || url.hash || url.pathname.includes('//')) return key;
     if (key === 'chatApiBaseUrl' && profile.sharedChatOrigin === serviceOrigin) continue;
     if (serviceOrigin !== profile[region]) return key;
+    // Public group invitations use origin-root paths on the operator's own share service.
+    if (key === 'shareBaseUrl') {
+      if (url.pathname !== '/') return key;
+      continue;
+    }
     // When sharing one reverse proxy the two issuer paths must still be distinct.
     if (profile.cn === profile.global &&
         url.pathname !== `/${region}` && !url.pathname.startsWith(`/${region}/`)) return key;

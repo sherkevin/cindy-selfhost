@@ -150,6 +150,9 @@ test('shared regional origin requires separate realm prefixes; only chat may use
   const run = edit => shared.resolveResilientEndpointManifest({ region: 'cn', sourceUrl,
     fetchText: async () => body({schemaVersion: 1, region:'cn', authApiBaseUrl:cnBase + '/auth', ...edit}) });
   assert.equal((await run({chatApiBaseUrl:profile.sharedChatOrigin})).ok, true);
+  assert.equal((await run({shareBaseUrl:profile.cn})).ok, true);
+  assert.equal((await run({shareBaseUrl:profile.sharedChatOrigin})).ok, false);
+  assert.equal((await run({shareBaseUrl:profile.cn + '/cn/share'})).ok, false);
   for (const path of ['/global/auth','/cn-other/auth','/cn/%2e%2e/global','/auth','/cn//auth'])
     assert.equal((await run({authApiBaseUrl:profile.cn + path})).ok, false);
 });

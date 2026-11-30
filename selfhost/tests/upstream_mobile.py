@@ -24,7 +24,7 @@ SUBSCRIPTION = "apps/mobile/src/chat/chatServerSubscription.ts"
 SUBSCRIPTION_BLOB = "d418f57bd0707777d2199ebf2db19a6b930c5fd0"
 
 
-def build_client(upstream, workspace, esbuild, *, media=False):
+def build_client(upstream, workspace, esbuild, *, media=False, invitations=False):
     ancestry = subprocess.run(
         ["git", "-C", str(upstream), "merge-base", "--is-ancestor", REVISION, "HEAD"],
         capture_output=True, text=True,
@@ -35,6 +35,10 @@ def build_client(upstream, workspace, esbuild, *, media=False):
             "Use the release or a descendant with the connecting Git history available locally."
         )
     checked = [(CLIENT, CLIENT_BLOB), (SUBSCRIPTION, SUBSCRIPTION_BLOB)]
+    invite_share = "apps/mobile/src/chat/chatInviteShare.ts"
+    if invitations:
+        checked.extend([(invite_share,"bffa3b8ad1e2150ec39bc35f128102d044ca7a10"),
+                        ("packages/device-link/src/chatInvitation.ts","f74558ea8b1ac3dbec88d4205f6537a812f02900")])
     upload = "apps/mobile/src/chat/chatServerUpload.ts"
     if media:
         checked.extend([(upload,"3fa96a42946ee0a749551fba4d040379c77a7405"),
@@ -66,6 +70,8 @@ module.exports = { t: unsupported, mobileMarkdownPreviewText: unsupported, noteC
         "i18next": [display.as_posix()],
     }
     config = workspace / "tsconfig.json"
+    if invitations:
+        aliases["@/config/env"] = [display.as_posix()]
     if media:
         aliases.update({
             "@/session/*":[(upstream / "apps/mobile/src/session/*").as_posix()],
@@ -76,6 +82,8 @@ module.exports = { t: unsupported, mobileMarkdownPreviewText: unsupported, noteC
     config.write_text(json.dumps({"compilerOptions": {"paths": aliases}}), encoding="utf-8")
     bundle = workspace / "client.cjs"
     targets = [(CLIENT, bundle), (SUBSCRIPTION, workspace / "subscription.cjs")]
+    if invitations:
+        targets.append((invite_share, workspace / "share.cjs"))
     if media:
         targets.append((upload, workspace / "upload.cjs"))
     for path, out in targets:

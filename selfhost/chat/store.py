@@ -96,6 +96,7 @@ class Store:
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(SCHEMA)
+        self.share_invites = None
         from auth import EmailAuth
         self.auth = EmailAuth(self)
         from work_queue import GroupWork
@@ -146,6 +147,7 @@ class Store:
 
     def room_view(self, row):
         return {"id": row["id"], "name": row["name"], "kind": "group", "state": "joined",
+                **({"allow_member_invites":self.share_invites.members_may_invite(row["id"])} if self.share_invites else {}),
                 "topic": "", "description": "", "response_mode": "mentioned", "speaking_mode": "auto",
                 "created_at": row["created"], "updated_at": row["updated"], "revision": row["revision"],
                 "head": str(row["seq"]), "archived": False, "assistant": False}
@@ -221,7 +223,10 @@ class Store:
         else:
             check(role == "owner", "FORBIDDEN", 403)
             check(action in ("invite", "remove"), "UNSUPPORTED_CAPABILITY", 400)
-            self.owned_bot(user, target)
+            if action == "invite" or self.actor(target)["kind"] == "bot":
+                self.owned_bot(user, target)
+            else:
+                check(self.role(room,target) != "owner","FORBIDDEN",403)
         if action == "invite":
             self.db.execute("INSERT OR IGNORE INTO members VALUES(?,?,'member')", (room, target))
         else:
@@ -230,6 +235,9 @@ class Store:
         self.db.execute("UPDATE rooms SET revision=revision+1, updated=? WHERE id=?", (now(),room))
         self.emit("conversation:"+room, "membership.changed", target)
         self.emit("actor:"+user, "membership.changed", room)
+        target_owner = self.actor(target)["owner"]
+        if target_owner != user:
+            self.emit("actor:"+target_owner, "membership.changed", room)
         return {}
 
     def message(self, room, message_id, viewer=None):

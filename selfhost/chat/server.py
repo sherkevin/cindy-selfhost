@@ -9,6 +9,7 @@ from pathlib import Path
 from aiohttp import WSMsgType, web
 from auth_http import install_auth
 from media import install_media
+from invitations import install_invitations
 from supervisor import install_supervisor
 from runner_api import install_runner
 from auth import RateLimited
@@ -24,7 +25,8 @@ def route(store, user, actor, method, parts, query, body):
         return store.work.availability(user, body)
     if parts == ["me"] and method == "GET":
         return {"actor": store.actor_view(store.actor(user)),
-                "capabilities": {"groupTeammateMentions": 1, "workAvailabilityVersion": 1}}
+                "capabilities": {"groupTeammateMentions": 1, "workAvailabilityVersion": 1,
+                                 **({"groupMemberInvites":1} if store.share_invites else {})}}
     if parts == ["changes"] and method == "GET":
         limit = natural(query.get("limit", 100), 100)
         check(limit > 0)
@@ -87,7 +89,7 @@ async def errors(request, handler):
         return web.json_response({"error": {"code": "RETRY_LATER"}}, status=503)
 
 
-def build_app(path, *, delivery=None, region=None, objects=None):
+def build_app(path, *, delivery=None, region=None, objects=None, share_config=None):
     store = Store(path)
     app = web.Application(middlewares=[errors], client_max_size=128*1024)
     sockets = set()
@@ -184,6 +186,7 @@ def build_app(path, *, delivery=None, region=None, objects=None):
     app.router.add_get("/v1/ws", live)
     install_auth(app,store,delivery=delivery,region=region)
     install_media(app,store,objects)
+    install_invitations(app,store,config=share_config,realm=region)
     install_supervisor(app,store)
     install_runner(app,store)
     app.router.add_route("*", "/v1/{resource:.*}", handle)

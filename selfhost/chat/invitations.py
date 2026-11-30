@@ -56,6 +56,7 @@ class Invitations:
         return bool(row and row[0])
 
     def permit(self, room, actor):
+        check(not self.store.direct_room(room),"FIXED_DIRECT_ROOM",403)
         role = self.store.role(room,actor)
         check(role in ("owner","admin") or self.members_may_invite(room),"FORBIDDEN",403)
 
@@ -223,6 +224,7 @@ def install_invitations(app, store, *, config=None, realm=None):
         operation = string(body["operationId"],200)
         with store.transaction(True):
             _,actor = identity(request)
+            check(not store.direct_room(room),"FIXED_DIRECT_ROOM",403)
             check(store.role(room,actor) in ("owner","admin"),"FORBIDDEN",403)
             key = (actor,request.path,operation)
             fingerprint = digest(encode(body))

@@ -66,6 +66,14 @@ CREATE TABLE IF NOT EXISTS members (
     room TEXT NOT NULL REFERENCES rooms(id), actor TEXT NOT NULL REFERENCES actors(id),
     role TEXT NOT NULL, PRIMARY KEY(room,actor)
 );
+CREATE TABLE IF NOT EXISTS companion_rooms (
+    room TEXT PRIMARY KEY REFERENCES rooms(id), owner TEXT NOT NULL REFERENCES actors(id),
+    bot TEXT NOT NULL UNIQUE REFERENCES actors(id)
+);
+CREATE TABLE IF NOT EXISTS companion_imports (
+    room TEXT NOT NULL REFERENCES companion_rooms(room), source TEXT NOT NULL,
+    message TEXT NOT NULL REFERENCES messages(id), fingerprint TEXT NOT NULL, PRIMARY KEY(room,source)
+);
 CREATE TABLE IF NOT EXISTS messages (
     room TEXT NOT NULL REFERENCES rooms(id), id TEXT PRIMARY KEY, seq INTEGER NOT NULL,
     root TEXT REFERENCES messages(id), body TEXT NOT NULL, UNIQUE(room,seq)
@@ -93,6 +101,7 @@ class Store:
     def __init__(self, path):
         self.db = sqlite3.connect(path, isolation_level=None, timeout=5)
         self.db.row_factory = sqlite3.Row
+        self.db.create_function("unicode_fold",1,lambda value: value.casefold() if isinstance(value,str) else "",deterministic=True)
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(SCHEMA)
@@ -145,9 +154,13 @@ class Store:
         check(row, "NOT_MEMBER", 403)
         return row[0]
 
+    def direct_room(self, room):
+        return self.db.execute("SELECT owner,bot FROM companion_rooms WHERE room=?",(room,)).fetchone()
+
     def room_view(self, row):
-        return {"id": row["id"], "name": row["name"], "kind": "group", "state": "joined",
-                **({"allow_member_invites":self.share_invites.members_may_invite(row["id"])} if self.share_invites else {}),
+        direct = self.direct_room(row["id"])
+        return {"id": row["id"], "name": row["name"], "kind": "direct" if direct else "group", "state": "joined",
+                **({"allow_member_invites":self.share_invites.members_may_invite(row["id"])} if self.share_invites and not direct else {}),
                 "topic": "", "description": "", "response_mode": "mentioned", "speaking_mode": "auto",
                 "created_at": row["created"], "updated_at": row["updated"], "revision": row["revision"],
                 "head": str(row["seq"]), "archived": False, "assistant": False}
@@ -201,6 +214,21 @@ class Store:
         return self.actor_view(a)
 
     def create_room(self, user, body):
+        if body.get("kind") == "direct":
+            check(set(body) == {"kind","operationId","name","participants","sourceId"})
+            bot = self.owned_bot(user,body.get("sourceId"))["id"]
+            check(body["participants"] == [bot])
+            name = string(body.get("name"),160,True)
+            existing = self.db.execute("SELECT room FROM companion_rooms WHERE owner=? AND bot=?",(user,bot)).fetchone()
+            if existing:
+                return {"id":existing["room"]}
+            room, stamp = uid(), now()
+            self.db.execute("INSERT INTO rooms(id,name,created,updated) VALUES(?,?,?,?)",(room,name,stamp,stamp))
+            self.db.execute("INSERT INTO companion_rooms VALUES(?,?,?)",(room,user,bot))
+            self.db.executemany("INSERT INTO members VALUES(?,?,?)",[(room,user,"owner"),(room,bot,"member")])
+            self.emit("actor:"+user,"membership.changed",room)
+            self.emit("conversation:"+room,"conversation.updated",room)
+            return {"id":room}
         check(body.get("kind") == "group")
         name = string(body.get("name"), 40, True)
         participants = body.get("participants", [])
@@ -216,6 +244,7 @@ class Store:
         return {"id": room}
 
     def change_member(self, room, user, actor, role, body):
+        check(not self.direct_room(room),"FIXED_DIRECT_ROOM",403)
         target = string(body.get("actorId"), 100)
         action = body.get("action")
         if action == "leave":
@@ -289,7 +318,7 @@ class Store:
             self.emit("conversation:"+room, "reaction.changed", message_id, {"emoji": emoji, "present": present})
         return {}
 
-    def post(self, room, actor, body, *, depth=0, origin=None):
+    def post(self, room, actor, body, *, depth=0, origin=None, historical_at=None):
         allowed = {"operationId", "content", "mentions", "threadRootId", "deferExecution"}
         check(not (set(body)-allowed) and not body.get("deferExecution"), "UNSUPPORTED_CAPABILITY", 400)
         blocks = body.get("content")
@@ -319,7 +348,7 @@ class Store:
         seq = self.db.execute("SELECT seq FROM rooms WHERE id=?", (room,)).fetchone()[0]
         result = {"id": mid, "seq": str(seq), "authorId": actor,
                   "author": {"kind": a["kind"], "name": a["name"]}, "content": blocks,
-                  "createdAt": stamp, "deleted": False, "revision": 1, "threadRootId": root,
+                  "createdAt": historical_at or stamp, "deleted": False, "revision": 1, "threadRootId": root,
                   "mentions": list(dict.fromkeys(mentions)), "reactions": [], "replyCount": 0}
         self.db.execute("INSERT INTO messages VALUES(?,?,?,?,?)", (room,mid,seq,root,encode(result)))
         if root:
@@ -327,7 +356,55 @@ class Store:
             self.db.execute("UPDATE messages SET body=? WHERE room=? AND id=?", (encode(original),room,root))
             self.emit("conversation:"+room, "message.updated", root, {"message": original})
         self.emit("conversation:"+room, "message.created", mid, {"message": result})
-        self.work.enqueue(room, result, depth, origin)
+        if historical_at is not None:
+            return result
+        direct = self.direct_room(room)
+        if direct:
+            if actor == direct["owner"]:
+                self.work.enqueue(room,result,depth,origin,targets=[direct["bot"]])
+        else:
+            self.work.enqueue(room,result,depth,origin)
+        return result
+
+    def import_direct(self, room, user, body):
+        direct = self.direct_room(room)
+        check(direct and direct["owner"] == user,"FORBIDDEN",403)
+        batch = body.get("messages")
+        check(set(body) == {"messages","operationId"} and isinstance(batch,list) and 0 < len(batch) <= 50)
+        count = 0
+        for entry in batch:
+            check(isinstance(entry,dict) and set(entry) == {"sourceId","authorId","createdAt","content"})
+            source = string(entry["sourceId"],200)
+            check(entry["authorId"] in (user,direct["bot"]),"INVALID_IMPORT_AUTHOR",403)
+            stamp = string(entry["createdAt"],40)
+            try:
+                parsed = datetime.fromisoformat(stamp)
+                check(parsed.utcoffset() is not None)
+            except (ValueError,OverflowError):
+                raise ApiError(400,"INVALID_IMPORT_DATE") from None
+            fingerprint = digest(encode(entry))
+            known = self.db.execute("SELECT fingerprint FROM companion_imports WHERE room=? AND source=?",(room,source)).fetchone()
+            if known:
+                check(known[0] == fingerprint,"IMPORT_SOURCE_CONFLICT",409)
+                continue
+            message = self.post(room,entry["authorId"],{"content":entry["content"]},historical_at=stamp)
+            self.db.execute("INSERT INTO companion_imports VALUES(?,?,?,?)",(room,source,message["id"],fingerprint))
+            count += 1
+        return {"imported":count}
+
+    def search(self, room, query, viewer):
+        term = string(query.get("q"),200,True).casefold()
+        limit = natural(query.get("limit",50),100)
+        check(limit > 0)
+        before = natural(query.get("before",2**63-1))
+        rows = self.db.execute("""SELECT body FROM messages WHERE room=? AND seq<?
+            AND coalesce(json_extract(body,'$.deleted'),0)=0 AND EXISTS (
+              SELECT 1 FROM json_each(body,'$.content') b
+              WHERE json_extract(b.value,'$.type')='text'
+                AND instr(unicode_fold(json_extract(b.value,'$.text')),?)>0)
+            ORDER BY seq DESC LIMIT ?""",(room,before,term,limit))
+        result = [json.loads(r[0]) for r in rows]
+        self.add_reactions(result,viewer)
         return result
 
     def page(self, room, query, viewer=None):

@@ -24,7 +24,7 @@ SUBSCRIPTION = "apps/mobile/src/chat/chatServerSubscription.ts"
 SUBSCRIPTION_BLOB = "d418f57bd0707777d2199ebf2db19a6b930c5fd0"
 
 
-def build_client(upstream, workspace, esbuild, *, media=False, invitations=False):
+def build_client(upstream, workspace, esbuild, *, media=False, invitations=False, direct=False):
     ancestry = subprocess.run(
         ["git", "-C", str(upstream), "merge-base", "--is-ancestor", REVISION, "HEAD"],
         capture_output=True, text=True,
@@ -36,6 +36,11 @@ def build_client(upstream, workspace, esbuild, *, media=False, invitations=False
         )
     checked = [(CLIENT, CLIENT_BLOB), (SUBSCRIPTION, SUBSCRIPTION_BLOB)]
     invite_share = "apps/mobile/src/chat/chatInviteShare.ts"
+    companion = "apps/desktop/src/main/companion-cloud/"
+    desktop_reads = {"room":"5e37d2476d46dd2f711ee993182cf964e3e09c68","directRoom":"66153cd2eb932b4b98a0fbe4fc808818f17fb055",
+                     "mirror":"3e0b3a489d62098d2c5754c302d9d75781a5f8b0"}
+    if direct:
+        checked.extend((companion+name+".ts",blob) for name,blob in desktop_reads.items())
     if invitations:
         checked.extend([(invite_share,"bffa3b8ad1e2150ec39bc35f128102d044ca7a10"),
                         ("packages/device-link/src/chatInvitation.ts","f74558ea8b1ac3dbec88d4205f6537a812f02900")])
@@ -82,6 +87,8 @@ module.exports = { t: unsupported, mobileMarkdownPreviewText: unsupported, noteC
     config.write_text(json.dumps({"compilerOptions": {"paths": aliases}}), encoding="utf-8")
     bundle = workspace / "client.cjs"
     targets = [(CLIENT, bundle), (SUBSCRIPTION, workspace / "subscription.cjs")]
+    if direct:
+        targets.extend((companion+name+".ts",workspace/(name+".cjs")) for name in desktop_reads)
     if invitations:
         targets.append((invite_share, workspace / "share.cjs"))
     if media:
@@ -95,12 +102,13 @@ module.exports = { t: unsupported, mobileMarkdownPreviewText: unsupported, noteC
     return bundle
 
 
-async def exercise(upstream, workspace, esbuild, openssl):
-    bundle = build_client(upstream, workspace, esbuild)
+async def exercise(upstream, workspace, esbuild, openssl, *, direct=False):
+    bundle = build_client(upstream, workspace, esbuild,direct=direct)
     db = workspace / "fixture.sqlite"
     store = Store(db)
     try:
         owner = store.create_user("Mobile test owner")
+        outsider = store.create_user("Separate test account") if direct else None
     finally:
         store.db.close()
     cert, key = workspace / "localhost.pem", workspace / "localhost.key"
@@ -115,8 +123,10 @@ async def exercise(upstream, workspace, esbuild, openssl):
         env = {**os.environ, "MOBILE_TEST_BASE": str(server.make_url("/v1")),
                "NODE_EXTRA_CA_CERTS": str(cert),
                "MOBILE_TEST_TOKEN": owner["token"], "MOBILE_TEST_OWNER": owner["actorId"]}
-        proc = await asyncio.create_subprocess_exec(
-            "node", str(HERE / "upstream_mobile.mjs"), str(bundle), env=env)
+        if direct:
+            env["MOBILE_TEST_OTHER"] = outsider["token"]
+        proc = await asyncio.create_subprocess_exec("node", str(HERE / ("upstream_direct.mjs" if direct else "upstream_mobile.mjs")),
+                                                  str(bundle),env=env)
         try:
             result = await asyncio.wait_for(proc.wait(), timeout=45)
         finally:
@@ -132,8 +142,9 @@ async def exercise(upstream, workspace, esbuild, openssl):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--upstream", required=True, type=Path, help="Cindy v0.1.150 source checkout")
+    parser.add_argument("--direct",action="store_true",help="Exercise a separate private conversation and desktop transcript")
     parser.add_argument("--esbuild", default="esbuild", help="Path to the esbuild executable")
     parser.add_argument("--openssl", default="openssl", help="OpenSSL CLI used for a one-day loopback test certificate")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="cindy-mobile-wire-") as work:
-        asyncio.run(exercise(args.upstream.resolve(), Path(work), args.esbuild, args.openssl))
+        asyncio.run(exercise(args.upstream.resolve(), Path(work), args.esbuild, args.openssl,direct=args.direct))

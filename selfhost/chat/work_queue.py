@@ -50,12 +50,13 @@ class GroupWork:
         self.store.emit("conversation:"+room, "execution.changed", work,
                         {"status": status, "botId": bot, "conversationId": room})
 
-    def enqueue(self, room, message, depth=0, origin=None):
-        if depth > MAX_HANDOFFS or not message["mentions"]:
+    def enqueue(self, room, message, depth=0, origin=None, *, targets=None):
+        targets = message["mentions"] if targets is None else targets
+        if depth > MAX_HANDOFFS or not targets:
             return
         origin = origin or message["id"]
         queued = self.db.execute("SELECT COUNT(*) FROM work_chain WHERE origin=?", (origin,)).fetchone()[0]
-        for target in message["mentions"]:
+        for target in targets:
             if queued >= MAX_JOBS_PER_ORIGIN:
                 break
             if target == message["authorId"] or self.store.actor(target)["kind"] != "bot":
@@ -82,12 +83,14 @@ class GroupWork:
                         (status, now(), work))
         self.notify(room, bot, work, status)
 
-    def next_job(self, bot, target=None, *, project=None, room=None):
+    def next_job(self, bot, target=None, *, project=None, room=None, include_direct=False):
         # One active turn per bot and conversation/topic; other rooms can run concurrently.
         # Ordinary chat databases need no project tables. Scoped runners select before LIMIT.
         scope = "" if project is None else """
             AND EXISTS (SELECT 1 FROM control_rooms r WHERE r.room=w.room AND r.project=?)"""
         args = (bot, self.clock(), target, target) + (() if project is None else (project,))
+        if not include_direct:
+            scope += " AND NOT EXISTS (SELECT 1 FROM companion_rooms d WHERE d.room=w.room)"
         if room is not None:
             scope += " AND w.room=?"
             args += (room,)
@@ -111,6 +114,7 @@ class GroupWork:
         operation = string(body.get("operationId"), 200)
         check(self.store.actor(bot)["kind"] == "bot", "BOT_REQUIRED", 403)
         target = body.get("executionId")
+        include_direct = type(body.get("directRoomVersion")) is int and body["directRoomVersion"] == 1
         if target is not None:
             string(target, 100)
         # A lost response may replay the same live claim, never a superseded lease.
@@ -119,10 +123,11 @@ class GroupWork:
             check(receipt["executor"] == executor and target == receipt["target"], "OPERATION_CONFLICT", 409)
             old = self.db.execute("SELECT * FROM group_work WHERE id=?", (receipt["work"],)).fetchone()
             self.store.role(old["room"], bot)
+            check(include_direct or not self.store.direct_room(old["room"]),"DIRECT_ROOM_VERSION_REQUIRED",409)
             check(old["epoch"] == receipt["epoch"] and old["status"] == "running"
                   and old["expires"] > self.clock(), "STALE_EXECUTOR", 409)
             return {"execution": view(old)}
-        row = self.next_job(bot, target)
+        row = self.next_job(bot,target,include_direct=include_direct)
         if row is None:
             return {"execution": None}
         execution = self.start(row, executor)
@@ -137,7 +142,8 @@ class GroupWork:
         items = []
         for bot in ids:
             self.store.owned_bot(user, bot)
-            items.append({"botId":bot, "pending":self.next_job(bot) is not None, "enabled":True})
+            direct = type(body.get("directRoomVersion")) is int and body["directRoomVersion"] == 1
+            items.append({"botId":bot, "pending":self.next_job(bot,include_direct=direct) is not None, "enabled":True})
         return {"items":items}
 
     def list_room(self, room):

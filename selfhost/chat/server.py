@@ -59,6 +59,11 @@ def route(store, user, actor, method, parts, query, body):
         if not tail:
             return store.page(room, query, actor) if method == "GET" else store.post(room, actor, body)
     if not tail:
+        if resource == "import" and method == "POST":
+            check(actor == user,"FORBIDDEN",403)
+            return store.import_direct(room,user,body)
+        if resource == "search" and method == "GET":
+            return store.search(room,query,actor)
         if resource == "members":
             return store.members(room) if method == "GET" else store.change_member(room,user,actor,role,body)
         if resource == "read" and method == "POST":
@@ -107,7 +112,8 @@ def build_app(path, *, delivery=None, region=None, objects=None, share_config=No
         if write:
             check(request.content_type == "application/json", "INVALID_CONTENT_TYPE", 415)
             try:
-                body = await request.json()
+                source = request.clone(client_max_size=256*1024) if len(parts) == 3 and parts[2] == "import" else request
+                body = await source.json()
             except (ValueError, UnicodeError, RecursionError):
                 raise ApiError(400, "INVALID_JSON") from None
             check(isinstance(body,dict))

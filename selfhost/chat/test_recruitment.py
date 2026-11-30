@@ -22,7 +22,8 @@ class RecruitmentTests(unittest.IsolatedAsyncioTestCase):
         self.ctl = Supervisor(self.store)
         self.run = RunnerAPI(self.store)
         self.recruit = Recruitment(self.store, self.run, initialize=False)
-        self.owner = self.store.create_user("Synthetic owner")["actorId"]
+        identity = self.store.create_user("Synthetic owner")
+        self.owner, self.owner_token = identity["actorId"], identity["token"]
         self.leader = self.bot("Lead")
         self.member = self.bot("Existing member")
         self.project = self.ctl.create_project(self.owner, "A", [self.leader, self.member])["projectId"]
@@ -258,3 +259,17 @@ class RecruitmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(actual["epoch"], previous["epoch"])
         await self.finish(new["runnerToken"], actual)
         self.assertIsNone(await self.assignment(self.host))
+
+    async def test_managed_role_requires_its_assigned_host_for_queue_delivery(self):
+        from store import ApiError
+        lead = await self.trigger(self.room, self.leader, self.lead_token)
+        bot = (await self.do_recruit(self.lead_token, lead, ["review"]))["roles"][0]["actorId"]
+        with self.assertRaises(ApiError) as rejected:
+            self.run.grant(self.project, bot)
+        self.assertEqual(rejected.exception.code, "TEMPLATE_HOST_REQUIRED")
+        async with self.client.post("/v1/executions/claim", json={"operationId":uid(),"executorId":"legacy"},
+            headers={"Authorization":"Bearer "+self.owner_token,"X-Chat-Actor":bot}) as response:
+            self.assertEqual(response.status,403)
+            self.assertEqual((await response.json())["error"]["code"],"TEMPLATE_HOST_REQUIRED")
+        grant = await self.assignment(self.host)
+        self.assertEqual((await self.claim(grant["runnerToken"]))["bot_id"],bot)

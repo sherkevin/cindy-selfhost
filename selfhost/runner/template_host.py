@@ -15,7 +15,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from model_adapters import trusted_config_file
-from platform_runtime import managed_process, private_dir, state_lock, verify_access
+from platform_runtime import managed_process, private_dir, protect_new_windows_path, state_lock, verify_access
 from text_runner import Api, ApiError
 
 
@@ -51,6 +51,8 @@ class TemplateHost:
             private_dir(home)
             with tempfile.TemporaryDirectory(dir=self.state, prefix="slot-") as tmp:
                 root = Path(tmp)
+                if os.name == "nt":
+                    protect_new_windows_path(root)
                 private_dir(root)
                 cfg = {**local, "actor_id": actor, "base_url": self.config["base_url"]}
                 cfg.setdefault("members", {})
@@ -115,7 +117,7 @@ class TemplateHost:
                             f.result()
                         except (ApiError, OSError, ValueError, RuntimeError, HTTPException) as error:
                             print("Slot failed: " + type(error).__name__, file=sys.stderr, flush=True)
-                            if once:
+                            if once or isinstance(error,(ValueError,RuntimeError)):
                                 raise
                 if len(active) < self.limit:
                     worker = uuid.uuid4().hex

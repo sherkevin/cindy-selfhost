@@ -32,7 +32,8 @@ def run(args, work):
     check_native(binary)
     scripts=Path(__file__).resolve().parent
     relay=(scripts/"hybrid_review_model.py").read_text("utf-8")
-    host=(scripts/"hybrid_team_host.py").read_text("utf-8")
+    module = "hybrid_dynamic_host.py" if args.dynamic else "hybrid_team_host.py"
+    host=(scripts/module).read_text("utf-8")
     shipped=("import sys,types\nmodule=types.ModuleType('hybrid_review_model')\n"
              "sys.modules[module.__name__]=module\nexec("+repr(relay)+",module.__dict__)\nexec("+repr(host)+")")
     remote=["env","PYTHONDONTWRITEBYTECODE=1","PYTHONPATH="+args.remote_pythonpath,args.remote_python,"-u","-c",shipped,
@@ -46,7 +47,7 @@ def run(args, work):
         hostlines=queue.Queue()
         threading.Thread(target=stream,args=(linux,hostlines),daemon=True).start()
         ready=next_message(hostlines,35)
-        assert ready["status"]=="ready" and ready["reviewGrant"].startswith("rnr_")
+        assert ready["status"]=="ready" and ready["reviewGrant"].startswith("hst_" if args.dynamic else "rnr_")
         prt1,prt2=free_port(),free_port()
         while prt1==prt2:
             prt2=free_port()
@@ -74,15 +75,24 @@ def run(args, work):
         model_file.write_text(json.dumps({"model":args.model,"env":{"ANTHROPIC_BASE_URL":f"http://127.0.0.1:{prt2}",
                               "ANTHROPIC_AUTH_TOKEN":ready.pop("modelGrant")}}),encoding="utf-8")
         role="Review engineer"
-        config={"base_url":f"http://127.0.0.1:{prt1}","actor_id":ready["actors"][role],"role":role,"harness":"claude",
-                "binary":str(binary),"model":args.model,"settings_file":str(model_file),"members":ready["actors"],
+        config={"base_url":f"http://127.0.0.1:{prt1}","role":role,"harness":"claude",
+                "binary":str(binary),"model":args.model,"settings_file":str(model_file),"members":ready.get("actors",{}),
                 "instructions":"Check the synthetic submission and pass back the review in the agreed JSON format."}
         if args.git_bash:
             config["git_bash_path"]=str(args.git_bash.resolve(strict=True))
+        entry=args.runner.resolve(strict=True)
+        if args.dynamic:
+            config["allowed_roles"]=["Project lead","Implementation engineer"]
+            local_role=work/"review.json"
+            local_role.write_text(json.dumps(config),encoding="utf-8")
+            config={"base_url":config["base_url"],"max_workers":1,"templates":{"review":str(local_role)}}
+            entry=entry.with_name("template_host.py")
+        else:
+            config["actor_id"]=ready["actors"][role]
         config_file.write_text(json.dumps(config),encoding="utf-8")
-        cmd=[sys.executable,str(args.runner.resolve(strict=True)),"--config",str(config_file),"--state",
+        cmd=[sys.executable,str(entry),"--config",str(config_file),"--state",
              str(work/"state"),"--token-file",str(grant)]
-        worker=subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,encoding="utf-8",
+        worker=subprocess.Popen(cmd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL if args.dynamic else None,encoding="utf-8",
                                 env={**os.environ,"PYTHONUNBUFFERED":"1"})
         running.callback(stop,worker)
         turns,deadlines=[],time.monotonic()+380
@@ -102,12 +112,17 @@ def run(args, work):
                 print("Windows reviewer completed turn "+str(len(turns)),file=sys.stderr,flush=True)
         if len(turns)!=2:
             raise TimeoutError("Windows reviewer did not complete two turns")
-        final=next_message(hostlines,90)
+        final=next_message(hostlines,180 if args.dynamic else 90)
         assert final["status"]=="completed" and final["accepted"]=="accepted"
-        assert len({t["nativeSessionId"] for t in turns})==1 and all(t["heartbeatCount"]>=1 for t in turns)
+        assert len({t["nativeSessionId"] for t in turns})==1
+        if args.dynamic:
+            assert {t["jobId"] for t in turns}==set(final["windowsReviewJobs"])
+            assert final["recovery"]["newNativeSession"]!=turns[0]["nativeSessionId"]
+        else:
+            assert all(t["heartbeatCount"]>=1 for t in turns)
         receipts=turns+final["linuxTurns"]
         assert set(final["jobs"])=={t["jobId"] for t in receipts}
-        assert len({t["nativeSessionId"] for t in receipts})==3
+        assert len({t["nativeSessionId"] for t in receipts})==(4 if args.dynamic else 3)
         linux.stdin.close()
         assert linux.wait(timeout=15)==0
         return {"result":"PASS","windowsHarness":subprocess.check_output([str(binary),"--version"],text=True).strip(),
@@ -124,11 +139,20 @@ if __name__=="__main__":
     for name in ("local-lab","runner","claude"):
         p.add_argument("--"+name,type=Path,required=True)
     p.add_argument("--git-bash",type=Path)
+    p.add_argument("--dynamic",action="store_true",help="Recruit named templates on two hosts, then revoke Windows and recover on Linux")
     p.add_argument("--receipt-file",type=Path,help="Write the completed, credential-free JSON receipt")
     args=p.parse_args()
     args.local_lab.mkdir(parents=True,exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=args.local_lab,prefix="hybrid-") as directory:
-        base=Path(directory).resolve()
+    lab=args.local_lab.resolve(strict=True)
+    # Native Claude embeds the working path in transcript filenames. Give
+    # Python's cleanup the Windows long-path form, but pass ordinary paths to
+    # the native executable. Only this fresh child of the requested lab is used.
+    raw=str(lab)
+    extended="\\\\?\\UNC\\"+raw[2:] if raw.startswith("\\\\") else "\\\\?\\"+raw
+    with tempfile.TemporaryDirectory(dir=extended,prefix="hybrid-") as directory:
+        base=lab/Path(directory).name
+        if base.resolve(strict=True).parent != lab or base.is_symlink():
+            raise ValueError("Unexpected fixture directory")
         protect_new_windows_path(base)
         verify_access(base,True)
         result=run(args,base)

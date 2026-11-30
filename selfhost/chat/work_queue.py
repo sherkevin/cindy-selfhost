@@ -43,6 +43,7 @@ class GroupWork:
         self.store = store
         self.db = store.db
         self.clock = clock
+        self.host_managed = None
         self.db.executescript(SCHEMA)
 
     def notify(self, room, bot, work, status):
@@ -105,6 +106,7 @@ class GroupWork:
         return view(self.db.execute("SELECT * FROM group_work WHERE id=?", (row["id"],)).fetchone())
 
     def claim(self, bot, body):
+        check(self.host_managed is None or not self.host_managed(bot), "TEMPLATE_HOST_REQUIRED", 403)
         executor = string(body.get("executorId"), 256)
         operation = string(body.get("operationId"), 200)
         check(self.store.actor(bot)["kind"] == "bot", "BOT_REQUIRED", 403)

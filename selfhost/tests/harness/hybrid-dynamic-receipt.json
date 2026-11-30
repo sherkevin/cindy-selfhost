@@ -1,0 +1,132 @@
+{
+  "result": "PASS",
+  "windowsHarness": "2.1.332 (Claude Code)",
+  "windowsAccountsUsed": 0,
+  "windowsTurns": [
+    {
+      "role": "Review engineer",
+      "status": "completed",
+      "jobId": "e1d0e005-3309-430d-8a41-5adc4ed02f4a",
+      "roomId": "5a4fd2e5-fbe0-46f4-9b31-fb275f3fa034",
+      "nativeSessionId": "840baa7f-ad90-4813-b65f-81da644862e4"
+    },
+    {
+      "role": "Review engineer",
+      "status": "completed",
+      "jobId": "cb85327b-c93d-4c19-8320-478a8cb24555",
+      "roomId": "5a4fd2e5-fbe0-46f4-9b31-fb275f3fa034",
+      "nativeSessionId": "840baa7f-ad90-4813-b65f-81da644862e4"
+    }
+  ],
+  "status": "completed",
+  "accepted": "accepted",
+  "firstPhaseAccepted": "accepted",
+  "roomId": "5a4fd2e5-fbe0-46f4-9b31-fb275f3fa034",
+  "jobs": [
+    "9cf0a84b-2f33-40f9-915a-dce809d91282",
+    "ca210e93-a4c9-4200-99cc-99e69fdd5ffe",
+    "1969eb52-becc-4bcf-a1fa-71dbbc00fb47",
+    "f50c32ba-e0d5-4358-aa51-0aef912f3d04",
+    "cb85327b-c93d-4c19-8320-478a8cb24555",
+    "661901f7-4c45-4a19-86fc-55b14161b1e7",
+    "e1d0e005-3309-430d-8a41-5adc4ed02f4a",
+    "c7b3b453-31ce-4be3-9199-e145e4d62ddf",
+    "3c43c202-e7b7-4087-bc57-2553705d5940"
+  ],
+  "linuxTurns": [
+    {
+      "role": "Project lead",
+      "jobId": "3c43c202-e7b7-4087-bc57-2553705d5940",
+      "roomId": "5a4fd2e5-fbe0-46f4-9b31-fb275f3fa034",
+      "nativeSessionId": "01a22cb0-eb3e-7a63-bbda-008a13cf2f32",
+      "status": "completed"
+    },
+    {
+      "role": "Implementation engineer",
+      "jobId": "c7b3b453-31ce-4be3-9199-e145e4d62ddf",
+      "roomId": "5a4fd2e5-fbe0-46f4-9b31-fb275f3fa034",
+      "nativeSessionId": "d74ef89d-848b-4655-b465-db5e5ac3c589",
+      "status": "completed"
+    },
+    {
+      "role": "Implementation engineer",
+      "jobId": "661901f7-4c45-4a19-86fc-55b14161b1e7",
+      "roomId": "5a4fd2e5-fbe0-46f4-9b31-fb275f3fa034",
+      "nativeSessionId": "d74ef89d-848b-4655-b465-db5e5ac3c589",
+      "status": "completed"
+    },
+    {
+      "role": "Project lead",
+      "jobId": "f50c32ba-e0d5-4358-aa51-0aef912f3d04",
+      "roomId": "5a4fd2e5-fbe0-46f4-9b31-fb275f3fa034",
+      "nativeSessionId": "01a22cb0-eb3e-7a63-bbda-008a13cf2f32",
+      "status": "completed"
+    },
+    {
+      "role": "Project lead",
+      "jobId": "1969eb52-becc-4bcf-a1fa-71dbbc00fb47",
+      "roomId": "5a4fd2e5-fbe0-46f4-9b31-fb275f3fa034",
+      "nativeSessionId": "01a22cb0-eb3e-7a63-bbda-008a13cf2f32",
+      "status": "completed"
+    },
+    {
+      "role": "Review engineer",
+      "jobId": "ca210e93-a4c9-4200-99cc-99e69fdd5ffe",
+      "roomId": "5a4fd2e5-fbe0-46f4-9b31-fb275f3fa034",
+      "nativeSessionId": "12a0b16b-5b0c-4934-8978-97d5022d8215",
+      "status": "completed"
+    },
+    {
+      "role": "Project lead",
+      "jobId": "9cf0a84b-2f33-40f9-915a-dce809d91282",
+      "roomId": "5a4fd2e5-fbe0-46f4-9b31-fb275f3fa034",
+      "nativeSessionId": "01a22cb0-eb3e-7a63-bbda-008a13cf2f32",
+      "status": "completed"
+    }
+  ],
+  "firstPhaseJobs": 6,
+  "firstPhaseSeconds": 18.7,
+  "firstPhasePeakRecruitedRunning": 2,
+  "firstPhaseMessages": 7,
+  "initialAssignedBots": 1,
+  "recruitedOn": {
+    "engineering": "Linux",
+    "review": "Windows"
+  },
+  "windowsReviewJobs": [
+    "cb85327b-c93d-4c19-8320-478a8cb24555",
+    "e1d0e005-3309-430d-8a41-5adc4ed02f4a"
+  ],
+  "roleOrder": [
+    "Project lead",
+    "Review engineer",
+    "Implementation engineer",
+    "Implementation engineer",
+    "Review engineer",
+    "Project lead",
+    "External project dispatch",
+    "Project lead",
+    "Review engineer",
+    "Project lead"
+  ],
+  "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
+  "windowsActualModelInputs": [
+    "REV_ONE 41",
+    "REV_TWO 42"
+  ],
+  "recovery": {
+    "oldHostHttpStatus": 401,
+    "roleRemovedOnRevocation": true,
+    "requiredNewRoomInvite": true,
+    "standby": "Linux",
+    "actorId": "7a32d6a5-37f9-442b-b432-56964c82db9f",
+    "sameActorId": true,
+    "confirmedGroupHistory": true,
+    "newNativeSession": "12a0b16b-5b0c-4934-8978-97d5022d8215"
+  },
+  "managerDisconnectedDuringWork": true,
+  "messageCount": 11,
+  "elapsedSeconds": 30.1,
+  "finalMessageId": "040c2216-f8bb-4de4-b979-edbe2c168d0e",
+  "privateFixtureRemoved": true
+}

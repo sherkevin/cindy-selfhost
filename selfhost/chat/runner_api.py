@@ -39,8 +39,13 @@ class RunnerAPI:
         self.db.executescript(SCHEMA)
         from recruitment import SCHEMA as recruitment_schema
         self.db.executescript(recruitment_schema)
+        self.store.work.host_managed = self.is_host_managed
+
+    def is_host_managed(self, bot):
+        return self.db.execute("SELECT 1 FROM recruit_templates WHERE bot=?", (bot,)).fetchone() is not None
 
     def grant(self, project, bot, days=7):
+        check(not self.is_host_managed(bot), "TEMPLATE_HOST_REQUIRED", 403)
         approved = self.db.execute("""SELECT 1 FROM control_bots c JOIN actors b ON b.id=c.bot
             WHERE c.project=? AND c.bot=? AND b.kind='bot'""", (project, bot)).fetchone()
         check(approved, "BOT_NOT_APPROVED", 403)

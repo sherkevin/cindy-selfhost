@@ -1,0 +1,228 @@
+"""Pull-only, project- and bot-scoped execution credentials for external text runners."""
+import argparse
+import json
+import os
+from pathlib import Path
+import secrets
+import sqlite3
+import time
+
+from aiohttp import web
+from store import ApiError, Store, check, digest, encode, natural, string, uid
+from work_queue import view
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS runner_grants (
+    id TEXT PRIMARY KEY, project TEXT NOT NULL REFERENCES control_projects(id),
+    bot TEXT NOT NULL REFERENCES actors(id), token_hash TEXT UNIQUE, expires INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS runner_leases (
+    work TEXT PRIMARY KEY REFERENCES group_work(id), epoch INTEGER NOT NULL,
+    grant_id TEXT NOT NULL REFERENCES runner_grants(id), executor TEXT NOT NULL,
+    nonce TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS runner_operations (
+    grant_id TEXT NOT NULL REFERENCES runner_grants(id), op TEXT NOT NULL, fingerprint TEXT NOT NULL,
+    work TEXT NOT NULL REFERENCES group_work(id), epoch INTEGER NOT NULL,
+    PRIMARY KEY(grant_id,op)
+);
+"""
+HISTORY_LIMIT = 50
+RUNNER_ROUTE = "/selfhost/v1/runner"
+
+
+class RunnerAPI:
+    def __init__(self, store):
+        self.store = store
+        self.db = store.db
+        self.db.executescript(SCHEMA)
+
+    def grant(self, project, bot, days=7):
+        approved = self.db.execute("""SELECT 1 FROM control_bots c JOIN actors b ON b.id=c.bot
+            WHERE c.project=? AND c.bot=? AND b.kind='bot'""", (project, bot)).fetchone()
+        check(approved, "BOT_NOT_APPROVED", 403)
+        check(type(days) is int and 1 <= days <= 90)
+        gid, secret, expires = uid(), "rnr_" + secrets.token_urlsafe(48), int(time.time()) + days * 86400
+        self.db.execute("INSERT INTO runner_grants VALUES(?,?,?,?,?)", (gid, project, bot, digest(secret), expires))
+        return {"grantId":gid, "projectId":project, "botId":bot, "expiresAt":expires}, secret
+
+    def revoke(self, project, gid):
+        changed = self.db.execute("""UPDATE runner_grants SET token_hash=NULL
+            WHERE project=? AND id=? AND token_hash IS NOT NULL""", (project, gid)).rowcount
+        check(changed, "GRANT_NOT_FOUND", 404)
+        return {"revokedGrantId":gid}
+
+    def identify(self, token):
+        check(isinstance(token,str) and token.startswith("rnr_") and len(token) <= 128 and token.isascii(),
+              "INVALID_RUNNER_TOKEN", 401)
+        grant = self.db.execute("""SELECT g.* FROM runner_grants g
+            JOIN control_bots b ON b.project=g.project AND b.bot=g.bot
+            WHERE g.token_hash=? AND g.expires>?""", (digest(token), int(time.time()))).fetchone()
+        check(grant, "INVALID_RUNNER_TOKEN", 401)
+        return grant
+
+    def lease(self, grant, work, executor, epoch, *, live=True):
+        row = self.db.execute("""SELECT w.*,l.grant_id,l.executor AS worker,l.nonce,l.epoch AS issued_epoch
+            FROM group_work w JOIN control_rooms r ON r.room=w.room
+            JOIN members m ON m.room=w.room AND m.actor=w.bot
+            LEFT JOIN runner_leases l ON l.work=w.id
+            WHERE r.project=? AND w.bot=? AND w.id=?""", (grant["project"], grant["bot"], work)).fetchone()
+        check(row, "EXECUTION_NOT_FOUND", 404)
+        check(row["grant_id"] == grant["id"] and row["worker"] == executor and row["executor"] == row["nonce"]
+              and type(epoch) is int and epoch == row["epoch"] == row["issued_epoch"], "STALE_EXECUTOR", 409)
+        if live:
+            check(row["status"] == "running" and row["expires"] > self.store.work.clock(), "STALE_EXECUTOR", 409)
+        return row
+
+    def receipt(self, grant, operation, fingerprint):
+        row = self.db.execute("SELECT * FROM runner_operations WHERE grant_id=? AND op=?",
+                              (grant["id"], operation)).fetchone()
+        if row:
+            check(row["fingerprint"] == fingerprint, "OPERATION_CONFLICT", 409)
+        return row
+
+    def remember(self, grant, operation, fingerprint, work, epoch):
+        self.db.execute("INSERT INTO runner_operations VALUES(?,?,?,?,?)",
+                        (grant["id"], operation, fingerprint, work, epoch))
+
+    def claim(self, grant, body):
+        check(set(body) == {"executorId","operationId"})
+        executor = string(body["executorId"], 256)
+        operation = string(body["operationId"], 200)
+        fingerprint = digest(encode(["claim", body]))
+        prior = self.receipt(grant, operation, fingerprint)
+        if prior:
+            row = self.lease(grant, prior["work"], executor, prior["epoch"])
+            return {"execution":view(row)}
+        row = self.store.work.next_job(grant["bot"], project=grant["project"])
+        if row is None:
+            return {"execution":None}
+        # This nonce is a native-queue executor ID. Never expose it through the runner API.
+        nonce = secrets.token_urlsafe(32)
+        execution = self.store.work.start(row, nonce)
+        self.db.execute("""INSERT INTO runner_leases VALUES(?,?,?,?,?)
+            ON CONFLICT(work) DO UPDATE SET epoch=excluded.epoch, grant_id=excluded.grant_id,
+            executor=excluded.executor, nonce=excluded.nonce""",
+            (row["id"], execution["epoch"], grant["id"], executor, nonce))
+        self.remember(grant, operation, fingerprint, row["id"], execution["epoch"])
+        return {"execution":execution}
+
+    def context(self, grant, work, query):
+        check(set(query) == {"executorId","epoch"} and len(query) == 2)
+        executor, epoch = string(query["executorId"], 256), natural(query["epoch"])
+        row = self.lease(grant, work, executor, epoch)
+        room, bot = row["room"], grant["bot"]
+        thread = row["lane"]
+        limit = HISTORY_LIMIT - 1 if thread else HISTORY_LIMIT
+        page = {"before":row["seq"]+1, "threadRootId":thread, "limit":limit}
+        history = list(reversed(self.store.page(room, page, bot)))
+        if thread:
+            history.insert(0, self.store.message(room, thread, bot))
+        room_row = self.db.execute("SELECT * FROM rooms WHERE id=?", (room,)).fetchone()
+        return {"execution":view(row), "room":self.store.room_view(room_row), "members":self.store.members(room),
+                "message":self.store.message(room,row["source"],bot), "history":history}
+
+    def update(self, grant, work, body):
+        check(not set(body) - {"operationId","executorId","epoch","action","content","mentions"})
+        executor = string(body.get("executorId"), 256)
+        operation = string(body.get("operationId"), 200)
+        epoch, action = body.get("epoch"), body.get("action")
+        check(type(epoch) is int and epoch > 0 and action in ("heartbeat","complete","fail","cancel"))
+        if action != "complete":
+            check("content" not in body and "mentions" not in body)
+        elif "content" in body or "mentions" in body:
+            check(isinstance(body.get("content"),list) and body["content"])
+        fingerprint = digest(encode(["update", work, body]))
+        prior = self.receipt(grant, operation, fingerprint)
+        row = self.lease(grant, work, executor, epoch, live=not prior or action == "heartbeat")
+        if prior:
+            return {}
+        mentions = body.get("mentions", [])
+        check(isinstance(mentions, list) and len(mentions) <= 100)
+        for target in mentions:
+            actor = self.store.actor(string(target,100))
+            if actor["kind"] == "bot":
+                check(self.db.execute("SELECT 1 FROM control_bots WHERE project=? AND bot=?",
+                      (grant["project"], target)).fetchone(), "BOT_NOT_APPROVED", 403)
+        self.store.work.update(row["room"], grant["bot"], work, {**body, "executorId":row["nonce"]})
+        self.remember(grant, operation, fingerprint, work, epoch)
+        return {}
+
+
+def install_runner(app, store):
+    api = RunnerAPI(store)
+
+    async def handle(request):
+        headers = request.headers.getall("Authorization", [])
+        check(len(headers) == 1 and headers[0][:7].lower() == "bearer ", "INVALID_RUNNER_TOKEN", 401)
+        check("X-Chat-Actor" not in request.headers, "ACTOR_OVERRIDE_FORBIDDEN", 403)
+        token = headers[0][7:]
+        api.identify(token)
+        write = request.method == "POST"
+        if write:
+            check(not request.query)
+            check(request.content_type == "application/json", "INVALID_CONTENT_TYPE", 415)
+            try:
+                body = await request.json()
+            except (ValueError, UnicodeError, RecursionError):
+                raise ApiError(400, "INVALID_JSON") from None
+            check(isinstance(body, dict))
+        with store.transaction(write):
+            grant = api.identify(token)
+            work = request.match_info.get("execution")
+            if not write:
+                result = api.context(grant, work, request.query)
+            elif work is None:
+                result = api.claim(grant, body)
+            else:
+                result = api.update(grant, work, body)
+        return web.json_response(result, headers={"Cache-Control":"no-store"})
+
+    app.router.add_post(RUNNER_ROUTE + "/claim", handle)
+    app.router.add_get(RUNNER_ROUTE + "/executions/{execution}/context", handle, allow_head=False)
+    app.router.add_post(RUNNER_ROUTE + "/executions/{execution}", handle)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--db", required=True, type=Path)
+    commands = parser.add_subparsers(dest="action", required=True)
+    grant = commands.add_parser("grant")
+    grant.add_argument("project")
+    grant.add_argument("bot")
+    grant.add_argument("--days", type=int, default=7)
+    grant.add_argument("--token-file", type=Path, required=True)
+    revoke = commands.add_parser("revoke")
+    revoke.add_argument("project")
+    revoke.add_argument("grant")
+    args = parser.parse_args()
+    os.umask(0o077)
+    if not args.db.is_file():
+        parser.exit(1, "Project database does not exist\n")
+    store = Store(args.db)
+    created = False
+    try:
+        from supervisor import Supervisor
+        Supervisor(store)
+        api = RunnerAPI(store)
+        with store.transaction(True):
+            if args.action == "grant":
+                result, secret = api.grant(args.project, args.bot, args.days)
+                with args.token_file.open("x", encoding="ascii") as output:
+                    created = True
+                    output.write(secret + "\n")
+            else:
+                result = api.revoke(args.project, args.grant)
+    except (ApiError,OSError,sqlite3.Error) as error:
+        if created:
+            args.token_file.unlink(missing_ok=True)
+        parser.exit(1, "Runner administration failed: " + (error.code if isinstance(error,ApiError)
+                    else type(error).__name__) + "\n")
+    finally:
+        store.db.close()
+    print(json.dumps(result))
+
+
+if __name__ == "__main__":
+    main()

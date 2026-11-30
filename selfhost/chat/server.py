@@ -9,6 +9,7 @@ from pathlib import Path
 from aiohttp import WSMsgType, web
 from auth_http import install_auth
 from supervisor import install_supervisor
+from runner_api import install_runner
 from auth import RateLimited
 
 from store import ApiError, Store, check, digest, encode, natural, string
@@ -182,6 +183,7 @@ def build_app(path, *, delivery=None, region=None):
     app.router.add_get("/v1/ws", live)
     install_auth(app,store,delivery=delivery,region=region)
     install_supervisor(app,store)
+    install_runner(app,store)
     app.router.add_route("*", "/v1/{resource:.*}", handle)
     app.on_shutdown.append(shutdown)
     app.on_cleanup.append(cleanup)

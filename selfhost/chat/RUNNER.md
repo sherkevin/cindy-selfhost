@@ -1,0 +1,39 @@
+# 伙伴执行凭据
+
+每个运行器领取一个项目中一名伙伴的任务。它可以读取当前任务所在话题、续租和回报结果。运行器通过出站 HTTP 访问服务。跨机器部署时使用受信任的 HTTPS，在服务端保留账号和项目管理凭据。
+
+## 签发和撤销
+
+先用项目管理命令建立项目、批准伙伴并建群。服务端在已有项目数据库上签发，输出只包含凭据编号、项目、伙伴和到期时间。凭据写入新文件，已有文件会报错。默认 7 天到期，支持 1 至 90 天。将文件放入只有相应运行器用户可读的目录。Windows 按目录 ACL 控制访问。
+
+```sh
+python chat/runner_api.py --db PATH grant PROJECT_ID BOT_ID --days 7 --token-file TOKEN_FILE
+python chat/runner_api.py --db PATH revoke PROJECT_ID GRANT_ID
+```
+
+工作机只需要自己的 `rnr_` 凭据，HTTP 请求通过 `Authorization: Bearer <token>` 传递。每次请求复核令牌有效期、撤销状态及伙伴的项目授权。群成员权限随任务读取和结算复查。SQLite 只存令牌摘要。过期或撤销不取消已经产生的项目任务，队列租约期满后可由其他有效运行器接管。
+
+## 请求
+
+所有路径以 `/selfhost/v1/runner` 开头。写请求使用 JSON。单个操作的网络重试使用原来的 `operationId` 与原请求体。不同操作使用不同编号，同名操作与执行器在不同凭据下相互独立。单次租约 90 秒。API 返回的 `epoch` 是领取批次，新执行器接管后会增大。
+
+| 操作 | 路径 | 内容与返回 |
+| --- | --- | --- |
+| 领取 | POST `/claim` | `{"operationId":"claim-1","executorId":"worker-1"}`。返回 `{"execution":null}` 或现有执行记录，含 `id`、`conversation_id`、`source_message_id`、`bot_id`、`epoch`。 |
+| 读上下文 | GET `/executions/{id}/context?executorId=worker-1&epoch=1` | 有效租约可读取 `execution, room, members, message, history`。历史按序号升序，包含触发消息，上限 50 条。主群只含主群消息，子话题包含首帖及最近 49 条回复。 |
+| 续租 | POST `/executions/{id}` | 提交新 `operationId`、当次 `executorId`、整数 `epoch` 和 `action:"heartbeat"`。活跃任务定期发新心跳。相同心跳的重试保留原到期时间。 |
+| 结算 | POST `/executions/{id}` | 同样四个字段，`action` 取 `complete`、`fail` 或 `cancel`。完成时可附 `content:[{"type":"text","text":"..."}]` 和 `mentions:["伙伴 ID"]`，成功返回 `{}`。 |
+
+只有相同凭据、执行器标识和领取批次的当前租约可读写。结算结果、回复和下一位伙伴的入队在同一事务中保存。成功结算的相同请求可在回复丢失或服务重启后重放，群里只出现一次回复。返回 `STALE_EXECUTOR` 时停止该批次的工作。相同操作编号对应不同请求时返回 `OPERATION_CONFLICT`。
+
+## 复验
+
+从 `selfhost/chat` 目录运行。测试使用临时 SQLite 数据库、本机 HTTP 服务与合成身份。
+
+```sh
+python -m pip install -r requirements.txt
+python -m unittest -v test_runner_api
+python -m unittest discover -q
+```
+
+测试覆盖跨项目队首、同名执行器、限界话题历史、到期接管、原生队列与受限租约隔离、撤销与成员变更、两个服务连接竞争、重启后结算去重与下一位伙伴入队。模型调用及跨机器运行另由运行器的端到端验收覆盖。

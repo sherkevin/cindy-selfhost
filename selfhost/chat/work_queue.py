@@ -81,15 +81,25 @@ class GroupWork:
                         (status, now(), work))
         self.notify(room, bot, work, status)
 
-    def next_job(self, bot, target=None):
+    def next_job(self, bot, target=None, *, project=None):
         # One active turn per bot and conversation/topic; other rooms can run concurrently.
+        # Ordinary chat databases need no project tables. Scoped runners select before LIMIT.
+        scope = "" if project is None else """
+            AND EXISTS (SELECT 1 FROM control_rooms r WHERE r.room=w.room AND r.project=?)"""
+        args = (bot, self.clock(), target, target) + (() if project is None else (project,))
         return self.db.execute("""SELECT w.* FROM group_work w
             JOIN members m ON m.room=w.room AND m.actor=w.bot
             WHERE w.bot=? AND (w.status='queued' OR (w.status='running' AND w.expires<=?))
-            AND (? IS NULL OR w.id=?) AND NOT EXISTS (
+            AND (? IS NULL OR w.id=?)""" + scope + """ AND NOT EXISTS (
                SELECT 1 FROM group_work prior WHERE prior.bot=w.bot AND prior.room=w.room
                AND prior.lane=w.lane AND prior.seq<w.seq AND prior.status IN ('queued','running')
-            ) ORDER BY w.rowid LIMIT 1""", (bot, self.clock(), target, target)).fetchone()
+            ) ORDER BY w.rowid LIMIT 1""", args).fetchone()
+
+    def start(self, row, executor):
+        self.db.execute("""UPDATE group_work SET status='running',epoch=epoch+1,executor=?,
+            expires=?,updated=? WHERE id=?""", (executor, self.clock()+LEASE_SECONDS, now(), row["id"]))
+        self.notify(row["room"], row["bot"], row["id"], "running")
+        return view(self.db.execute("SELECT * FROM group_work WHERE id=?", (row["id"],)).fetchone())
 
     def claim(self, bot, body):
         executor = string(body.get("executorId"), 256)
@@ -110,12 +120,10 @@ class GroupWork:
         row = self.next_job(bot, target)
         if row is None:
             return {"execution": None}
-        self.db.execute("""UPDATE group_work SET status='running',epoch=epoch+1,executor=?,
-            expires=?,updated=? WHERE id=?""", (executor, self.clock()+LEASE_SECONDS, now(), row["id"]))
+        execution = self.start(row, executor)
         self.db.execute("INSERT INTO work_claims VALUES(?,?,?,?,?,?)",
                         (bot,operation,executor,target,row["id"],row["epoch"]+1))
-        self.notify(row["room"], bot, row["id"], "running")
-        return {"execution": view(self.db.execute("SELECT * FROM group_work WHERE id=?", (row["id"],)).fetchone())}
+        return {"execution": execution}
 
     def availability(self, user, body):
         ids = body.get("botIds")

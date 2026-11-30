@@ -1,0 +1,208 @@
+"""Linux worker for one project-scoped runner credential. Group text cannot supply commands."""
+import argparse
+from contextlib import nullcontext
+import hashlib
+import http.client
+import json
+import os
+from pathlib import Path
+import sqlite3
+import sys
+import time
+from urllib.parse import quote, urlencode, urlsplit
+import uuid
+
+from model_adapters import custom_url, native_turn, trusted_config_file, turn_prompt
+from text_only_proxy import codex_text_only
+
+
+class ApiError(Exception):
+    def __init__(self, status):
+        self.status = status
+        super().__init__(f"runner API HTTP {status}")
+
+
+class Api:
+    def __init__(self, base, token):
+        self.target = urlsplit(custom_url(base))
+        self.token = token
+
+    def request(self, method, route, payload=None):
+        cls = http.client.HTTPSConnection if self.target.scheme == "https" else http.client.HTTPConnection
+        path = self.target.path.rstrip("/") + "/selfhost/v1/runner/" + route
+        data = None if payload is None else json.dumps(payload).encode()
+        for attempt in range(3):
+            conn = cls(self.target.hostname, port=self.target.port, timeout=8)
+            try:
+                conn.request(method, path, data, {"Authorization": "Bearer " + self.token, "Content-Type":"application/json"})
+                response = conn.getresponse()
+                body = response.read(2_000_001)
+                if response.status >= 500 and attempt < 2:
+                    time.sleep(0.3 * (attempt + 1))
+                    continue
+                if response.status != 200:
+                    raise ApiError(response.status)
+                if len(body) > 2_000_000:
+                    raise ValueError("Excessive runner API response")
+                return json.loads(body)
+            except (OSError, http.client.HTTPException):
+                if attempt == 2:
+                    raise
+                time.sleep(0.3 * (attempt + 1))
+            finally:
+                conn.close()
+
+
+def message_view(message):
+    return {"authorId": message["authorId"], "text": "\n".join(
+        x["text"] for x in message["content"] if x.get("type") == "text" and isinstance(x.get("text"), str))}
+
+
+class Worker:
+    def __init__(self, config, state, token):
+        self.config, self.state = config, state
+        urls = config["members"]
+        if (not isinstance(urls, dict) or not all(isinstance(k, str) and isinstance(v, str)
+                                                  for k, v in urls.items()) or len(set(urls.values())) != len(urls)):
+            raise ValueError("Expected distinct operator-approved roles and actor IDs")
+        self.api = Api(config["base_url"], token)
+        self.executor = "text-" + uuid.uuid4().hex
+        self.db = sqlite3.connect(state / "worker.sqlite")
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript("""
+            CREATE TABLE IF NOT EXISTS sessions(lane TEXT PRIMARY KEY, native TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, lane TEXT NOT NULL, status TEXT NOT NULL,
+                native TEXT, result TEXT, mentions TEXT);
+        """)
+
+    def report(self, **event):
+        print(json.dumps({**event, "role":self.config["role"]}, ensure_ascii=False), flush=True)
+
+    def once(self):
+        job = self.api.request("POST", "claim", {"operationId":uuid.uuid4().hex,"executorId":self.executor})["execution"]
+        if not job:
+            return False
+        job_id = job["id"]
+        route = "executions/" + quote(job_id, safe="")
+        base = {"executorId":self.executor,"epoch":job["epoch"]}
+        def update(action, **fields):
+            return self.api.request("POST", route, {**fields, **base, "action":action, "operationId":uuid.uuid4().hex})
+        context = self.api.request("GET", route + "/context?" + urlencode(base))
+        room = job["conversation_id"]
+        actor = self.config["actor_id"]
+        if (context["execution"]["id"] != job_id or context["room"]["id"] != room or job["bot_id"] != actor
+                or context["message"]["id"] != job["source_message_id"]):
+            raise ValueError("Worker identity or context mismatch")
+        source = context["message"]
+        lane = hashlib.sha256(json.dumps([actor, room, source.get("threadRootId") or ""],
+                                         separators=(",",":")).encode()).hexdigest()
+        prior = self.db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if prior and prior["lane"] != lane:
+            raise ValueError("Job previously bound to a different lane")
+        beats = 0
+        def heartbeat():
+            nonlocal beats
+            update("heartbeat")
+            beats += 1
+        if prior and prior["status"] != "ready":
+            # A former worker may have submitted a paid model turn before it died.
+            # Drop the possibly advanced conversation and require a new group task.
+            with self.db:
+                self.db.execute("DELETE FROM sessions WHERE lane=?", (lane,))
+            update("fail")
+            self.report(status="failed",jobId=job_id, reason="ambiguous previous model turn")
+            return True
+        if not prior:
+            history, used = [], 0
+            for record in reversed(context["history"]):
+                if record["id"] == source["id"]:
+                    continue
+                entry = message_view(record)
+                used += len(entry["text"])
+                if used > 24000:
+                    break
+                history.append(entry)
+            joined = {m["id"] for m in context["members"] if m.get("kind") == "bot"}
+            allowed = {role: aid for role, aid in self.config["members"].items() if aid in joined and aid != actor}
+            scoped = {**self.config, "members":allowed}
+            prompt = turn_prompt(scoped, history[::-1], message_view(source))
+            previous = self.db.execute("SELECT native FROM sessions WHERE lane=?", (lane,)).fetchone()
+            with self.db:
+                self.db.execute("INSERT INTO jobs(id,lane,status) VALUES(?,?,'starting')", (job_id, lane))
+            try:
+                heartbeat()
+                lane_dir = self.state / "sessions" / lane
+                lane_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+                guard = codex_text_only(scoped["codex_base_url"]) if scoped["harness"] == "codex" else nullcontext()
+                with guard as endpoint:
+                    if endpoint:
+                        scoped = {**scoped, "codex_base_url":endpoint}
+                    native, obj = native_turn(scoped, lane_dir, previous["native"] if previous else None, prompt, heartbeat)
+                mentions = list(dict.fromkeys(allowed[name] for name in obj["mentions"]))
+                with self.db:
+                    self.db.execute("INSERT OR REPLACE INTO sessions VALUES(?,?)", (lane,native))
+                    self.db.execute("UPDATE jobs SET status='ready',native=?,result=?,mentions=? WHERE id=?",
+                                    (native,obj["text"].strip(),json.dumps(mentions),job_id))
+            except ApiError:
+                raise
+            except Exception as error:
+                with self.db:
+                    self.db.execute("DELETE FROM sessions WHERE lane=?", (lane,))
+                update("fail")
+                self.report(status="failed", jobId=job_id, roomId=room, errorCategory=type(error).__name__)
+                return True
+        row = self.db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+        mentions = json.loads(row["mentions"])
+        update("complete", content=[{"type":"text","text":row["result"]}], mentions=mentions)
+        self.report(status="completed", jobId=job_id, roomId=room, nativeSessionId=row["native"],
+                    mentions=mentions, harness=self.config["harness"],model=self.config["model"],heartbeatCount=beats)
+        return True
+
+
+def main():
+    import fcntl
+    args = argparse.ArgumentParser(description=__doc__)
+    for name in ("config","state","token-file"):
+        args.add_argument("--" + name, type=Path, required=True)
+    args.add_argument("--once", action="store_true")
+    options = args.parse_args()
+    os.umask(0o077)
+    file = trusted_config_file(options.config.absolute())
+    token_file = trusted_config_file(options.token_file.absolute())
+    if token_file.stat().st_mode & 0o077:
+        raise ValueError("Runner token file must be readable only by its operator")
+    token = token_file.read_text().strip()
+    if not token.startswith("rnr_"):
+        raise ValueError("Expected a runner credential")
+    state = options.state.resolve()
+    state.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if state.stat().st_mode & 0o077 or state.stat().st_uid != os.geteuid():
+        raise ValueError("Runner state directory must be private")
+    with (state / "worker.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        worker = Worker(json.loads(file.read_text()), state, token)
+        try:
+            while True:
+                try:
+                    active = worker.once()
+                except ApiError as error:
+                    if options.once or error.status in (401, 403):
+                        raise
+                    print(str(error), file=sys.stderr, flush=True)
+                    active = False
+                except (OSError, http.client.HTTPException):
+                    if options.once:
+                        raise
+                    active = False
+                if options.once:
+                    if not active:
+                        worker.report(status="idle")
+                    break
+                if not active:
+                    time.sleep(2)
+        finally:
+            worker.db.close()
+
+
+if __name__ == "__main__":
+    main()

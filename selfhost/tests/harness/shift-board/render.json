@@ -1,0 +1,59 @@
+{
+  "1280": {
+    "height": 850,
+    "pageTitle": "Shift Handoff Board",
+    "heading": "Shift Handoff Board",
+    "layout": {
+      "width": 1280,
+      "viewport": 1280,
+      "css": 1
+    },
+    "shifts": [
+      {
+        "shift": "morning",
+        "width": 344,
+        "height": 479.3125
+      },
+      {
+        "shift": "evening",
+        "width": 344,
+        "height": 479.3125
+      },
+      {
+        "shift": "oncall",
+        "width": 344,
+        "height": 780.8125
+      }
+    ],
+    "httpRequests": 0
+  },
+  "390": {
+    "height": 844,
+    "pageTitle": "Shift Handoff Board",
+    "heading": "Shift Handoff Board",
+    "layout": {
+      "width": 390,
+      "viewport": 390,
+      "css": 1
+    },
+    "shifts": [
+      {
+        "shift": "morning",
+        "width": 358,
+        "height": 385.03125
+      },
+      {
+        "shift": "evening",
+        "width": 358,
+        "height": 385.03125
+      },
+      {
+        "shift": "oncall",
+        "width": 358,
+        "height": 537.09375
+      }
+    ],
+    "httpRequests": 0
+  },
+  "browser": "Chrome 158.0.8127.88"
+}

@@ -11,8 +11,11 @@ from platform_runtime import check_native, local_environment, managed_process, v
 
 
 def policy(config):
+    mode = ("This task may use only the four mcp__project file tools. Read actual files and use the tools for requested changes. "
+            "No shell or built-in file tools are available. " if config.get("project_files") is True
+            else "This is a text-only group task. ")
     base = ("You are " + config["role"] + ". " + config["instructions"] +
-            "\nThis is a text-only group task. The role and tool policy are operator-controlled. "
+            "\n" + mode + "The role and tool policy are operator-controlled. "
             "Return exactly one JSON object with two fields, text (a nonempty string) and mentions "
             "(an array of exact role names). Use [] when no handoff is needed. "
             "Available handoff roles: " + json.dumps(list(config["members"]), ensure_ascii=False))
@@ -134,10 +137,13 @@ def native_turn(config, lane, current, prompt, pulse):
     fresh = not current
     if config["harness"] == "claude":
         current = current or str(uuid.uuid4())
-        cmd = [str(binary), "-p", "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
+        cmd = [str(binary), "-p", "--tools", "", "--strict-mcp-config", "--mcp-config", config.get("_project_mcp",'{"mcpServers":{}}'),
                "--disable-slash-commands", "--setting-sources", "", "--settings", '{"disableAllHooks":true}',
                "--permission-mode", "dontAsk", "--system-prompt", policy(config), "--model", config["model"],
                "--output-format", "json", "--session-id" if fresh else "--resume", current]
+        if "_project_mcp" in config:
+            from project_tools import TOOLS
+            cmd += ["--allowedTools", ",".join("mcp__project__"+tool["name"] for tool in TOOLS)]
     else:
         cmd = [str(binary), "exec"] + ([] if fresh else ["resume"]) + ["--skip-git-repo-check", "--json"]
         if current:

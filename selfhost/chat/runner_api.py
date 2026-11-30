@@ -160,6 +160,9 @@ class RunnerAPI:
 
 def install_runner(app, store):
     api = RunnerAPI(store)
+    from delivery import Delivery, install as install_delivery
+    delivery = Delivery(store, api)
+    install_delivery(app, delivery)
     from recruitment import Recruitment, install_hosts
     recruiting = Recruitment(store, api, initialize=False)
     install_hosts(app, recruiting)
@@ -189,6 +192,8 @@ def install_runner(app, store):
                     result["recruitTemplates"] = choices
             elif work is None:
                 result = api.claim(grant, body)
+            elif request.match_info.route.name == "project-file-tool":
+                result = delivery.actions(grant, work, body)
             elif request.match_info.route.name in ("recruit-companions","release-companions"):
                 result = recruiting.recruit(grant, work, body, remove=request.match_info.route.name=="release-companions")
             else:
@@ -198,6 +203,7 @@ def install_runner(app, store):
     app.router.add_post(RUNNER_ROUTE + "/claim", handle)
     app.router.add_get(RUNNER_ROUTE + "/executions/{execution}/context", handle, allow_head=False)
     app.router.add_post(RUNNER_ROUTE + "/executions/{execution}", handle)
+    app.router.add_post(RUNNER_ROUTE + "/executions/{execution}/files", handle, name="project-file-tool")
     app.router.add_post(RUNNER_ROUTE + "/executions/{execution}/recruit", handle, name="recruit-companions")
     app.router.add_post(RUNNER_ROUTE + "/executions/{execution}/release-roles", handle, name="release-companions")
 

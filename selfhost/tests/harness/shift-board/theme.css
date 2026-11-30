@@ -1,0 +1,303 @@
+/* Shift Handoff Board — offline stylesheet
+   Local CSS only: no imports, no external fonts, no remote assets. */
+
+:root {
+  --paper: #f5f2ea;
+  --paper-deep: #ece7db;
+  --card: #fffdf8;
+  --ink: #1e2227;
+  --ink-soft: #3b4148;
+  --muted: #6a6f76;
+  --line: #ddd7c8;
+  --line-soft: #e9e4d8;
+
+  --morning: #a85f0c;
+  --morning-soft: #fbf1e1;
+  --morning-line: #ecd7b6;
+
+  --evening: #38466f;
+  --evening-soft: #eef0f7;
+  --evening-line: #d3d9e8;
+
+  --radius: 14px;
+  --maxw: 68rem;
+  --shadow: 0 1px 1px rgba(30, 34, 39, 0.04),
+            0 8px 20px -12px rgba(30, 34, 39, 0.22);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  padding: clamp(1.25rem, 4vw, 3.5rem) clamp(1rem, 4vw, 2.5rem);
+  background-color: var(--paper);
+  background-image: linear-gradient(180deg, #faf8f3 0%, var(--paper) 45%, var(--paper-deep) 100%);
+  background-attachment: fixed;
+  color: var(--ink);
+  font-family: "Segoe UI", "Helvetica Neue", Arial, Helvetica, sans-serif;
+  font-size: 100%;
+  line-height: 1.55;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---------- Page header ---------- */
+
+header {
+  max-width: var(--maxw);
+  margin: 0 auto clamp(1.75rem, 4vw, 3rem);
+  padding-bottom: clamp(1.25rem, 3vw, 1.9rem);
+  border-bottom: 1px solid var(--line);
+}
+
+h1 {
+  margin: 0 0 0.75rem;
+  font-family: Georgia, "Times New Roman", Times, serif;
+  font-size: clamp(1.85rem, 4.4vw, 2.85rem);
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+h1::after {
+  content: "";
+  display: block;
+  width: 3.25rem;
+  height: 4px;
+  margin-top: 0.85rem;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--morning) 0 50%, var(--evening) 50% 100%);
+}
+
+header p {
+  max-width: 62ch;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: clamp(0.98rem, 1.4vw, 1.05rem);
+  line-height: 1.65;
+}
+
+/* ---------- Board layout ---------- */
+
+main {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr));
+  gap: clamp(1rem, 2.4vw, 1.75rem);
+  align-items: start;
+  max-width: var(--maxw);
+  margin: 0 auto;
+}
+
+section {
+  position: relative;
+  padding: clamp(1.35rem, 2.6vw, 1.9rem);
+  background: var(--card);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+section::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 5px;
+  background: var(--muted);
+}
+
+section[data-shift="morning"] {
+  background: linear-gradient(180deg, var(--morning-soft) 0%, var(--card) 42%);
+  border-color: var(--morning-line);
+}
+
+section[data-shift="morning"]::before {
+  background: linear-gradient(90deg, var(--morning), #d08a33);
+}
+
+section[data-shift="evening"] {
+  background: linear-gradient(180deg, var(--evening-soft) 0%, var(--card) 42%);
+  border-color: var(--evening-line);
+}
+
+section[data-shift="evening"]::before {
+  background: linear-gradient(90deg, var(--evening), #6474a4);
+}
+
+/* ---------- Shift headings ---------- */
+
+h2 {
+  margin: 0 0 1.1rem;
+  padding-bottom: 0.7rem;
+  border-bottom: 1px solid var(--line-soft);
+  font-family: Georgia, "Times New Roman", Times, serif;
+  font-size: clamp(1.3rem, 2.2vw, 1.55rem);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+section[data-shift="morning"] h2 {
+  color: #7d4708;
+}
+
+section[data-shift="evening"] h2 {
+  color: #2c3757;
+}
+
+/* ---------- Handoff fields ---------- */
+
+dl {
+  display: grid;
+  grid-template-columns: minmax(6.25rem, max-content) minmax(0, 1fr);
+  gap: 0.95rem 1.4rem;
+  margin: 0;
+  align-items: baseline;
+}
+
+dt {
+  padding-top: 0.15rem;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+section[data-shift="morning"] dt {
+  color: #8a5a1c;
+}
+
+section[data-shift="evening"] dt {
+  color: #4a5578;
+}
+
+dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--ink-soft);
+  font-size: 0.97rem;
+  line-height: 1.62;
+  overflow-wrap: break-word;
+  hyphens: auto;
+}
+
+section[data-shift="morning"] dd {
+  color: #3a3227;
+}
+
+section[data-shift="evening"] dd {
+  color: #303642;
+}
+
+/* ---------- Touch and keyboard ---------- */
+
+:focus-visible {
+  outline: 3px solid #1c5f9e;
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+/* ---------- Narrow screens ---------- */
+
+@media (max-width: 40rem) {
+  body {
+    padding: 1.35rem 1rem 2.25rem;
+    background-attachment: scroll;
+  }
+
+  header {
+    margin-bottom: 1.5rem;
+  }
+
+  h1 {
+    font-size: clamp(1.6rem, 8vw, 2rem);
+  }
+
+  h1::after {
+    margin-top: 0.7rem;
+  }
+
+  main {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+
+  section {
+    padding: 1.15rem 1.1rem 1.3rem;
+    border-radius: 12px;
+    box-shadow: 0 1px 1px rgba(30, 34, 39, 0.04);
+  }
+
+  dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.3rem;
+  }
+
+  dt {
+    padding-top: 0.85rem;
+    border-top: 1px dashed var(--line-soft);
+    font-size: 0.7rem;
+  }
+
+  dl > dt:first-of-type {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  dd {
+    margin: 0 0 0.35rem;
+    font-size: 0.99rem;
+    line-height: 1.6;
+    hyphens: none;
+  }
+
+  h2 {
+    margin-bottom: 0.9rem;
+    font-size: 1.28rem;
+  }
+}
+
+@media (min-width: 40.01rem) and (max-width: 55rem) {
+  dl {
+    grid-template-columns: minmax(5.5rem, max-content) minmax(0, 1fr);
+    gap: 0.85rem 1.1rem;
+  }
+}
+
+/* ---------- Print ---------- */
+
+@media print {
+  body {
+    padding: 0;
+    background: #ffffff;
+    color: #000000;
+    font-size: 11pt;
+  }
+
+  header {
+    margin-bottom: 1.25rem;
+  }
+
+  main {
+    display: block;
+  }
+
+  section {
+    margin-bottom: 1rem;
+    box-shadow: none;
+    break-inside: avoid;
+  }
+}

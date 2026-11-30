@@ -73,6 +73,10 @@ def message_view(message):
 
 class Worker:
     def __init__(self, config, state, token):
+        if any(key.startswith("_") for key in config):
+            raise ValueError("Reserved worker settings are derived from the active task")
+        if type(config.get("project_files", False)) is not bool:
+            raise ValueError("project_files must be a boolean")
         self.config, self.state = config, state
         urls = config["members"]
         if (not isinstance(urls, dict) or not all(isinstance(k, str) and isinstance(v, str)
@@ -165,7 +169,13 @@ class Worker:
                     lane_dir = self.state / "sessions" / lane
                 lane_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
                 guard = nullcontext()
-                if scoped["harness"] == "codex":
+                if scoped.get("project_files") is True:
+                    if scoped["harness"] != "claude":
+                        raise ValueError("Project tools require a Claude Code template")
+                    from project_tools import project_tools
+                    guard = project_tools(lane_dir, lambda tool,args,op: self.api.request(
+                        "POST", route+"/files", {**base,"operationId":op,"tool":tool,"arguments":args}))
+                elif scoped["harness"] == "codex":
                     access_key = secrets.token_urlsafe(32)
                     scoped["_guard_key"] = access_key
                     if "settings_file" in scoped:
@@ -178,7 +188,8 @@ class Worker:
                         guard = codex_text_only(scoped["codex_base_url"], access_key=access_key)
                 with guard as endpoint:
                     if endpoint:
-                        scoped = {**scoped, "codex_base_url":endpoint}
+                        field="_project_mcp" if scoped.get("project_files") is True else "codex_base_url"
+                        scoped = {**scoped, field:endpoint}
                     native, obj = native_turn(scoped, lane_dir, previous["native"] if previous else None, prompt, heartbeat)
                 mentions = list(dict.fromkeys(allowed[name] for name in obj["mentions"]))
                 recruits=obj.get("recruitTemplates")

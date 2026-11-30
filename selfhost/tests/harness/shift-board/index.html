@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shift Handoff Board</title>
+<link rel="stylesheet" href="theme.css">
+</head>
+<body>
+<header>
+<h1>Shift Handoff Board</h1>
+<p>A static, offline handoff board for the support team. Each shift carries the same three fields so work can be picked up without re-reading every ticket.</p>
+</header>
+<main>
+<section data-shift="morning" aria-labelledby="morning-heading">
+<h2 id="morning-heading">Morning</h2>
+<dl>
+<dt>Owner</dt>
+<dd>Morning shift lead, first person on the support rota.</dd>
+<dt>Time window</dt>
+<dd>Start of day until the evening handover.</dd>
+<dt>Next action</dt>
+<dd>Read overnight incidents and escalations first, then pick the highest-priority open ticket for a first action and confirm anything promised for today.</dd>
+</dl>
+</section>
+<section data-shift="evening" aria-labelledby="evening-heading">
+<h2 id="evening-heading">Evening</h2>
+<dl>
+<dt>Owner</dt>
+<dd>Evening shift lead, last person on the support rota for the day.</dd>
+<dt>Time window</dt>
+<dd>Evening handover until the next morning.</dd>
+<dt>Next action</dt>
+<dd>Record what was completed and what still needs action, note tickets waiting on a customer reply, and flag any coverage gaps or follow-ups that must not be dropped.</dd>
+</dl>
+</section>
+<section data-shift="oncall" aria-labelledby="oncall-heading">
+<h2 id="oncall-heading">On-call</h2>
+<dl>
+<dt>Owner</dt>
+<dd>On-call engineer for the current rotation, with a named backup covering any gap in ownership.</dd>
+<dt>Time window</dt>
+<dd>Overnight and weekend coverage, handed back to the Morning shift at the start of the next working day.</dd>
+<dt>Next action</dt>
+<dd>Track every current critical and high-priority item with its severity and latest update, record the current system status, active alerts and any known workarounds, and keep escalation contacts, ownership and backup coverage beside the exact next step if an issue worsens.</dd>
+</dl>
+</section>
+</main>
+</body>
+</html>

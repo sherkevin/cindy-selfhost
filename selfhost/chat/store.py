@@ -55,6 +55,9 @@ CREATE TABLE IF NOT EXISTS actors (
     id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES actors(id), kind TEXT NOT NULL,
     name TEXT NOT NULL, external TEXT, UNIQUE(owner,external)
 );
+CREATE TABLE IF NOT EXISTS actor_profiles (
+    actor TEXT PRIMARY KEY REFERENCES actors(id) ON DELETE CASCADE, avatar TEXT, source TEXT
+);
 CREATE TABLE IF NOT EXISTS credentials (
     hash TEXT PRIMARY KEY, actor TEXT NOT NULL REFERENCES actors(id)
 );
@@ -144,10 +147,10 @@ class Store:
         check(row, "ACTOR_NOT_FOUND", 404)
         return row
 
-    @staticmethod
-    def actor_view(a):
+    def actor_view(self, a):
+        profile = self.db.execute("SELECT avatar,source FROM actor_profiles WHERE actor=?", (a["id"],)).fetchone()
         return {"id": a["id"], "kind": a["kind"], "name": a["name"], "externalId": a["external"],
-                "avatar": None}
+                "avatar": profile["avatar"] if profile else None, "avatarSource": profile["source"] if profile else None}
 
     def role(self, room, actor):
         row = self.db.execute("SELECT role FROM members WHERE room=? AND actor=?", (room, actor)).fetchone()

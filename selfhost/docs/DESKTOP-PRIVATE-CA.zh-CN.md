@@ -19,3 +19,7 @@
 在第二轮 Windows 11 原生 Electron 42.11.12 测试中，邮箱登录后从群输入框按 Enter 发送消息。合成审核员回信后 539 毫秒，原窗口已显示两条消息。中途测试网关重启，原生客户端重新建立了 WebSocket。用户退出后，服务器确认撤销登录，长连接关闭并回到邮箱登录页。此轮使用源码构建的原生窗口，测试回信由程序发送。安装程序及 Windows 系统级全流量另验。截图仅展示社区互操作测试中的上游界面。
 
 [窗口与协议时间线](../tests/native-windows-evidence/native-window-trace.json) · [真实群窗口](../tests/native-windows-evidence/native-room-reply.png) · [退出后的窗口](../tests/native-windows-evidence/native-signed-out.png)
+
+原生窗口第一次打开群时，资料刷新请求和伙伴资料更新分别 3 次和 2 次返回 HTTP 400。对照原版请求实现后，原生复测两个接口均返回 200。全新桌面资料重新登录后能读到先前的两条消息。测试中隔离代理拒绝了 Chromium 自身发往 `redirector.gvt1.com` 的两次请求。本记录区分应用成功的自建请求、被拦截的 Chromium 请求和全机出站。
+
+自建服务使用本地身份记录刷新个人资料，伙伴主人可更新名称和内置头像。两个群显示同一个伙伴名称，房间消息仍各自保存。如需发布自定义 HTTPS 头像，管理员须配置确实自有的 `OPEN_CINDY_AVATAR_ORIGIN`，此验收未覆盖实际的公共图片上传服务。[原生接口复测](../tests/native-windows-evidence/native-profile-retest.json)

@@ -46,6 +46,31 @@ class ChatContract(unittest.IsolatedAsyncioTestCase):
     def text(op, text, **options):
         return dict(operationId=op,content=[{"type":"text","text":text}],mentions=[],**options)
 
+    async def test_desktop_profile_refresh_and_one_bot_name_across_two_rooms(self):
+        bot = await self.bot()
+        rooms = [await self.room(name,[bot]) for name in ("Planning","Review")]
+        outsider = self.other
+        refreshed = await self.request("POST","/profile/refresh")
+        self.assertEqual(refreshed["actor"]["id"],self.owner["actorId"])
+        target = "/actors/"+bot+"/profile"
+        form = {"name":"Independent reviewer","avatar":"cindy://avatar/preset/cindy","avatarSource":None}
+        result = await self.request("POST",target,form)
+        self.assertEqual(result["id"], bot)
+        for room in rooms:
+            scope = "conversation:"+room
+            state = await self.request("GET","/conversations/"+room+"/snapshot")
+            member = next(m for m in state["members"] if m["id"] == bot)
+            self.assertEqual((member["displayName"],member["avatar"]),(form["name"],form["avatar"]))
+            before = state["cursor"]
+            await self.request("POST",target,form)
+            changes = await self.request("GET","/changes?scope="+scope+"&after="+before)
+            self.assertEqual(changes["changes"],[])
+        await self.request("POST",target,form,user=outsider,status=403)
+        await self.request("POST",target,form,actor=bot,status=403)
+        await self.request("POST",target,dict(form,avatar="https://other.example/portrait.png"),status=400)
+        empty = await self.request("POST",target,dict(form,avatar=None))
+        self.assertIsNone(empty["avatar"])
+
     async def test_identity_and_cross_account_boundaries(self):
         bot = await self.bot()
         room = await self.room("example",[bot])

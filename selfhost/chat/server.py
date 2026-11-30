@@ -10,6 +10,7 @@ from aiohttp import WSMsgType, web
 from auth_http import install_auth
 from media import install_media
 from invitations import install_invitations
+from profiles import update as update_actor_profile
 from supervisor import install_supervisor
 from runner_api import install_runner
 from auth import RateLimited
@@ -31,6 +32,13 @@ def route(store, user, actor, method, parts, query, body):
         limit = natural(query.get("limit", 100), 100)
         check(limit > 0)
         return store.changes(user, query.get("scope"), query.get("after", 0), limit)
+    if parts == ["profile","refresh"] and method == "POST":
+        check(user == actor and not body, "INVALID_PROFILE_REFRESH", 403)
+        # The authoritative personal identity and the chat actor share the same local row.
+        return {"actor":store.actor_view(store.actor(user))}
+    if len(parts) == 3 and parts[0] == "actors" and parts[2] == "profile" and method == "POST":
+        check(user == actor, "FORBIDDEN", 403)
+        return update_actor_profile(store,user,parts[1],body)
     if parts == ["actors"]:
         check(user == actor, "FORBIDDEN", 403)
         if method == "GET":
@@ -109,7 +117,11 @@ def build_app(path, *, delivery=None, region=None, objects=None, share_config=No
         parts = request.match_info["resource"].split("/")
         write = request.method == "POST"
         body = None
-        if write:
+        refresh = parts == ["profile","refresh"]
+        profile_write = len(parts) == 3 and parts[0] == "actors" and parts[2] == "profile"
+        if write and refresh and not request.can_read_body:
+            body = {}
+        elif write:
             check(request.content_type == "application/json", "INVALID_CONTENT_TYPE", 415)
             try:
                 source = request.clone(client_max_size=256*1024) if len(parts) == 3 and parts[2] == "import" else request
@@ -117,7 +129,7 @@ def build_app(path, *, delivery=None, region=None, objects=None, share_config=No
             except (ValueError, UnicodeError, RecursionError):
                 raise ApiError(400, "INVALID_JSON") from None
             check(isinstance(body,dict))
-        receipt = write and parts not in (["executions","availability"], ["executions","claim"]) and not (
+        receipt = write and not (refresh or profile_write) and parts not in (["executions","availability"], ["executions","claim"]) and not (
             len(parts) == 4 and parts[2] == "executions" and body.get("action") == "heartbeat")
         if receipt:
             operation = string(body.get("operationId"),200)

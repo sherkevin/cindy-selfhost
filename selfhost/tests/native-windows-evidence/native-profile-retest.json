@@ -1,0 +1,19 @@
+{
+  "client": "Windows Electron 42.11.12, original group UI in source build",
+  "priorFailures": "native-window-trace.json",
+  "afterServerFix": [
+    {
+      "at": "2026-11-30T14:30:00.573694+00:00",
+      "method": "POST",
+      "path": "/global/v1/profile/refresh",
+      "status": 200
+    },
+    {
+      "at": "2026-11-30T14:30:02.591781+00:00",
+      "method": "POST",
+      "path": "/global/v1/actors/{id}/profile",
+      "status": 200
+    }
+  ],
+  "roomAfterFreshSignIn": "opened the group and read the saved native message and the synthetic reviewer reply."
+}

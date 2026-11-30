@@ -46,7 +46,7 @@ N06	设备	设备文件浏览、预览、存取和权限	source	packages/remote-
 N07	设备	云主机租用、绑定、升级与停用	source	docs/cloud-instances.md	云主机管理入口	自建虚拟实例提供方、合成账本	创建测试实例、绑定设备、更新并释放，操作可查询且幂等	未验	-
 U01	客户端	桌面 Windows、macOS 与 Linux	source	apps/desktop	安装并启动对应平台客户端	各平台独立安装包及空配置	登录、建群、接收和重启恢复各完成一次，逐平台留证	未验	-
 U02	客户端	Android、iOS 与折叠屏	source	apps/mobile	各平台原生移动应用	原生包、模拟器及授权真机	在两端点名和接收手机推送，旋转与折叠后可继续操作	未验	-
-U03	客户端	Host Web 与浏览器任务界面	source	apps/host/src/web-client-build.mjs	自有服务器的 Web 客户端	独立浏览器账号与自有 Host	登录、阅读、发送、断线重连和退出，检查仅自有服务可用	未验	-
+U03	客户端	Host Web 与浏览器任务界面	source	apps/host/src/web-client-build.mjs	自有服务器的 Web 客户端	独立浏览器账号与自有 Host	登录、阅读、发送、断线重连和退出，检查仅自有服务可用	已验	docs/WEB-GROUPS.zh-CN.md
 U04	客户端	通知、任务胶囊、系统托盘及多窗口	release	docs/product-rules/notification-actions.md	通知中心、托盘或灵动岛	桌面和移动系统、推送测试配置	运行、失败、等待确认和点击返回任务，逐平台核对	未验	-
 U05	客户端	本地化、主题、壁纸与无障碍	source	apps/desktop/src/main/appearance	语言、桌面外观和无障碍设置	明暗主题、中英文及键盘	检查同一工作流的译文、阅读顺序、对比度和偏好持久化	未验	-
 U06	客户端	安装更新、灰度、断网回退和区域清单	source	docs/product-rules/region-and-editions.md	冷启动、设置中的更新	自有签名更新包与清单、断网开关	两区只连配置允许的来源，断网仍在受信任缓存内恢复	局部	tools/test_dev_config.py

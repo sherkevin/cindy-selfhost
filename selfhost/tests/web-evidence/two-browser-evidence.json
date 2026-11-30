@@ -1,0 +1,9 @@
+{
+  "marker": "Two-client proof 811872500",
+  "isolatedBrowserProfiles": 2,
+  "secondBrowserReceivedWithoutReload": true,
+  "observationMilliseconds": 407,
+  "reloadedAndRead": true,
+  "persistedRows": 1,
+  "blockedExternalNavigation": []
+}

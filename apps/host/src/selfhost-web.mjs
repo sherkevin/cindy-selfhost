@@ -1,0 +1,273 @@
+import WebSocket from 'ws';
+import { randomUUID } from 'node:crypto';
+import { CindyAuthClient } from '@cindy/auth-client';
+import { mapMembershipToAuthUser } from '../../desktop/src/shared/authUser.ts';
+import { groupAction } from './selfhost-web-groups.mjs';
+
+/** Credentials stay with one paired browser for the lifetime of the Host process. */
+export function createSelfhostWeb(
+  baseValue,
+  region = 'global',
+  fetchImpl = globalThis.fetch,
+) {
+  if (!baseValue) return null;
+  const base = new URL(baseValue);
+  if (
+    base.protocol !== 'https:' ||
+    base.username ||
+    base.password ||
+    base.search ||
+    base.hash ||
+    base.pathname !== '/'
+  )
+    throw new Error('CINDY_SELFHOST_WEB_ORIGIN must be an HTTPS origin');
+  const sessions = new Map();
+  function record(caller) {
+    let session = sessions.get(caller);
+    if (!session) {
+      const deviceId = randomUUID();
+      session = {
+        deviceId,
+        watches: new Set(),
+        flow: null,
+        pair: null,
+        generation: 0,
+        tail: Promise.resolve(),
+        client: new CindyAuthClient({
+          baseUrl: base.origin,
+          region,
+          deviceId,
+          clientType: 'web',
+          fetch: (url, options) =>
+            fetchImpl(url, {
+              ...options,
+              redirect: 'error',
+              signal: AbortSignal.timeout(8000),
+            }),
+        }),
+      };
+      sessions.set(caller, session);
+    }
+    return session;
+  }
+  function view(s) {
+    const user = s.pair ? mapMembershipToAuthUser(s.pair.membership) : null;
+    return {
+      user,
+      authenticated: !!user,
+      isAuthenticated: !!user,
+      canEnterApp: !!user,
+      dataOwnerId: user?.id ?? null,
+      owner: user?.id ?? null,
+      ownerGeneration: s.generation,
+      mode: user ? 'cloud' : 'signed-out',
+      realm: region,
+      deviceId: s.deviceId,
+      isCanary: false,
+      hasAccountDeletionReceipt: false,
+      accountDeletionRestored: false,
+    };
+  }
+  async function call(s, action, args) {
+    if (action === 'state') {
+      if (s.pair) {
+        try {
+          await s.client.getMe(s.pair.accessToken);
+        } catch (error) {
+          if (error?.statusCode !== 401) throw error;
+          try {
+            s.pair = await s.client.refresh(s.pair.refreshToken);
+          } catch (error) {
+            if (error?.statusCode !== 401) throw error;
+            s.pair = null;
+            s.flow = null;
+            s.generation++;
+          }
+        }
+      }
+      return view(s);
+    }
+    if (action === 'loginState') {
+      if (!s.flow)
+        s.flow = {
+          step: 'identifier',
+          providers: await s.client.getProviders(),
+        };
+      return { success: true, state: s.flow };
+    }
+    if (action === 'login') {
+      const input = args[0] || {};
+      try {
+        if (input.type === 'reset' || input.type === 'back') {
+          s.flow = {
+            step: 'identifier',
+            providers: await s.client.getProviders(),
+          };
+        } else if (input.type === 'discover' || input.type === 'request-code') {
+          const email = input.email || input.identifier;
+          if (input.type === 'request-code' && input.kind !== 'email')
+            throw new Error('NOT_SUPPORTED');
+          if (input.type === 'discover') {
+            const discovery = await s.client.discover(email);
+            if (!discovery.some((m) => m.type === 'email_code'))
+              throw new Error('NOT_SUPPORTED');
+          }
+          await s.client.requestCode('email', email);
+          s.flow = {
+            step: 'verification-code',
+            kind: 'email',
+            identifier: email,
+          };
+        } else if (
+          input.type === 'verify-code' &&
+          input.kind === 'email' &&
+          s.flow?.step === 'verification-code' &&
+          s.flow.identifier === input.identifier
+        ) {
+          const verified = await s.client.verifyCode(
+            'email',
+            input.identifier,
+            input.code,
+          );
+          if (verified.status !== 'ok') throw new Error('NOT_SUPPORTED');
+          if (s.pair) {
+            await s.client.logout(verified.accessToken);
+            throw new Error('ALREADY_SIGNED_IN');
+          }
+          s.pair = verified;
+          s.generation++;
+          s.flow = { step: 'completed', membership: s.pair.membership };
+        } else throw new Error('NOT_SUPPORTED');
+        return { success: true, state: s.flow };
+      } catch (e) {
+        return {
+          success: false,
+          code: e.code || 'LOGIN_ACTION_FAILED',
+          state: s.flow,
+        };
+      }
+    }
+    if (action === 'logout') {
+      for (const close of s.watches) close();
+      if (s.pair) {
+        try {
+          await s.client.logout(s.pair.accessToken);
+        } catch (error) {
+          if (error?.statusCode !== 401) throw error;
+          try {
+            s.pair = await s.client.refresh(s.pair.refreshToken);
+            await s.client.logout(s.pair.accessToken);
+          } catch (refreshError) {
+            if (refreshError?.statusCode !== 401) throw refreshError;
+          }
+        }
+      }
+      s.pair = null;
+      s.flow = null;
+      s.generation++;
+      return { success: true };
+    }
+    if (!s.pair)
+      throw Object.assign(new Error('Sign in required'), { status: 401 });
+    async function request(path, method = 'GET', body) {
+      if (!path.startsWith('/v1/')) throw new Error('INVALID_PATH');
+      const options = {
+        method,
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer ' + s.pair.accessToken,
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+        redirect: 'error',
+        signal: AbortSignal.timeout(12000),
+      };
+      let res = await fetchImpl(new URL(path, base), options);
+      if (res.status === 401) {
+        try {
+          s.pair = await s.client.refresh(s.pair.refreshToken);
+        } catch (error) {
+          if (error?.statusCode === 401) {
+            s.pair = null;
+            s.flow = null;
+            s.generation++;
+          }
+          throw error;
+        }
+        options.headers.authorization = 'Bearer ' + s.pair.accessToken;
+        res = await fetchImpl(new URL(path, base), options);
+      }
+      if (!res.ok)
+        throw Object.assign(new Error('Chat action failed'), {
+          status: res.status,
+        });
+      return res.json();
+    }
+    return groupAction(action, args, s.pair.membership, request);
+  }
+  return {
+    run(caller, action, args) {
+      const s = record(caller);
+      const job = s.tail.then(() => call(s, action, args));
+      s.tail = job.catch(() => {});
+      return job;
+    },
+    watch(caller, room, after, notify, finish) {
+      const s = sessions.get(caller);
+      if (
+        !s?.pair ||
+        s.watches.size >= 4 ||
+        !/^[0-9a-f-]{36}$/i.test(room) ||
+        !/^[0-9]{1,19}$/.test(after)
+      )
+        return null;
+      const address = new URL('/v1/ws', base);
+      address.protocol = 'wss:';
+      const ws = new WebSocket(address, {
+        followRedirects: false,
+        handshakeTimeout: 8000,
+        maxPayload: 1024 * 1024,
+      });
+      const scope = 'conversation:' + room;
+      const close = () => {
+        s.watches.delete(close);
+        ws.terminate();
+      };
+      s.watches.add(close);
+      ws.on('open', () =>
+        ws.send(JSON.stringify({ type: 'auth', token: s.pair?.accessToken })),
+      );
+      ws.on('message', (packet) => {
+        try {
+          const msg = JSON.parse(packet.toString());
+          if (msg.type === 'ready' && msg.actorId === s.pair?.membership.id)
+            ws.send(JSON.stringify({ type: 'subscribe', scope, after }));
+          else if (
+            msg.type === 'changes' &&
+            msg.scope === scope &&
+            /^[0-9]{1,19}$/.test(msg.cursor)
+          ) {
+            notify(msg.cursor);
+            ws.send(JSON.stringify({ type: 'ack', scope, cursor: msg.cursor }));
+          }
+        } catch {
+          close();
+        }
+      });
+      ws.on('error', () => {});
+      ws.on('close', () => {
+        s.watches.delete(close);
+        finish();
+      });
+      return close;
+    },
+    forget(caller) {
+      const session = sessions.get(caller);
+      sessions.delete(caller);
+      if (session) for (const close of session.watches) close();
+      if (session)
+        void session.tail
+          .then(() => call(session, 'logout', []))
+          .catch(() => {});
+    },
+  };
+}

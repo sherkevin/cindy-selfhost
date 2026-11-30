@@ -370,6 +370,7 @@ const rendererConfig = {
       ...(nativeProfileBuild.loadNativeEndpointProfile() ? {
         './analytics/tapdbClient': path.resolve(__dirname, 'src/renderer/analytics/tapdbDisabled.ts'),
       } : {}),
+      '@cindy/maker-shared/client-endpoints': path.resolve(__dirname, '../../packages/maker-shared/src/clientEndpoints.ts'),
       '@': path.resolve(__dirname, 'src/renderer'),
     },
     // ProseMirror and CodeMirror both rely on instanceof checks for runtime

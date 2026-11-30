@@ -1178,7 +1178,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
   const VALUE_CHANNELS = Object.freeze({
     'hostConnection.client': 'browser',
     'osRelease': window.__cindyBoot?.osRelease ?? '',
-    'clientEndpoints.websiteUrl': 'https://cindy.app',
+    'clientEndpoints.websiteUrl': boot.selfhostWeb ? location.origin : 'https://cindy.app',
     'appDisplayVersion': appVersion,
     'appDisplayVersionDetail': `cindy-host (${appVersion})`,
     'preferredSystemLocale': 'zh-CN',
@@ -1222,6 +1222,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
         const full = path ? `${path}.${String(prop)}` : String(prop);
         if (full in VALUE_CHANNELS && path !== '') return VALUE_CHANNELS[full];
         if (path === '' && full in VALUE_CHANNELS) return VALUE_CHANNELS[full];
+        if (boot.selfhostWeb && (full==='maker.botGroupOutboxCommand' || full==='maker.botGroupOutbox')) return undefined;
         if (prop === 'then') return undefined;
         if (typeof prop === 'symbol') return undefined;
         // Keep Function.prototype members intact: callers legitimately use
@@ -1248,6 +1249,60 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     return proxy;
   }
 
+  if (boot.selfhostWeb) {
+    let watcher=null, watched=null, lastCursor='0', retryTimer=null;
+    const changed=()=>{if(watched) emit('maker.onBotGroupChanged',{groupId:watched,change:'message'});};
+    function connect() {
+      watcher?.close();
+      clearTimeout(retryTimer);
+      if(!watched || !navigator.onLine) return;
+      const stream=new EventSource('/selfhost-web/events?room='+encodeURIComponent(watched)+'&after='+encodeURIComponent(lastCursor));
+      watcher=stream;
+      stream.onmessage=event=>{
+        if(watcher!==stream) return;
+        if(/^[0-9]{1,19}$/.test(event.lastEventId)) lastCursor=event.lastEventId;
+        changed();
+      };
+      stream.onerror=()=>{
+        if(watcher===stream && stream.readyState===EventSource.CLOSED && navigator.onLine) {
+          retryTimer=setTimeout(connect,1800);
+        }
+      };
+    }
+    window.addEventListener('offline',()=>{watcher?.close();clearTimeout(retryTimer);});
+    window.addEventListener('online',()=>{connect();changed();});
+    const call=(action,args=[])=>requestHost('/selfhost-web/rpc',{action,args});
+    const state=async()=>{
+      const info=await call('state');
+      boot.auth={...boot.auth,user:info.user,ownerId:info.dataOwnerId};
+      return info;
+    };
+    Object.assign(routes,{
+      authGetLoginState:()=>call('loginState'),
+      authInitialize:state,authRefresh:state,
+      authDispatchLoginAction:async args=>{
+        const result=await call('login',args);
+        if(result.success && result.state.step==='completed') {
+          await state(); location.reload();
+        }
+        return result;
+      },
+      authLogout:async()=>{await call('logout');location.reload();},
+      'maker.listBotGroups':()=>call('groups'),
+      'maker.getBotGroup':async args=>{
+        const result=await call('group',args);
+        if(result.ok && watched!==args[0]) {
+          watched=args[0];lastCursor=result.group.selfhostCursor||'0';connect();
+        }
+        return result;
+      },
+      'maker.sendBotGroupMessage':async args=>{
+        const result=await call('send',args);
+        if(result.ok) emit('maker.onBotGroupChanged',{groupId:args[0].groupId,change:'message'});
+        return result;
+      },
+    });
+  }
   window.electronAPI = makeNode('');
   window.__cindyShim = true;
   /**

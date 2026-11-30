@@ -7,6 +7,7 @@ import { createHostService } from './service.mjs';
  * so another local account cannot read task data through a stray request.
  */
 
+import { createSelfhostWeb } from './selfhost-web.mjs';
 import { createServer } from 'node:http';
 import { WebSocketServer } from 'ws';
 import fs from 'node:fs';
@@ -74,6 +75,9 @@ function serveWebApp(request, response, deps, urlPath) {
   response.writeHead(200, {
     'content-type': MIME[path.extname(file)] ?? 'application/octet-stream',
     'cache-control': 'no-store',
+    ...(deps.selfhostWeb && relative === '/index.html' ? {
+      'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: data:; font-src 'self' data:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    } : {}),
   });
   if (request?.method === 'HEAD') {
     response.end();
@@ -84,6 +88,8 @@ function serveWebApp(request, response, deps, urlPath) {
 
 export function createHostServer(input) {
   const deps = { ...input, webAuth: input.webAuth ?? createWebAuth() };
+  const selfhost = createSelfhostWeb(process.env.CINDY_SELFHOST_WEB_ORIGIN, process.env.CINDY_HOST_REGION);
+  if (selfhost) deps.webAuth.onSessionRevoke(caller => selfhost.forget(caller));
   const service = input.service ?? createHostService(deps);
   // One compilation per Host, shared by concurrent page loads. A failed build
   // may be retried after its source/dependency is repaired.
@@ -249,6 +255,37 @@ export function createHostServer(input) {
         return;
       }
 
+      if (selfhost && url.pathname.startsWith('/selfhost-web/')) {
+        const boot=typeof deps.bootValues==='function' ? deps.bootValues() : deps.bootValues;
+        if (boot?.auth?.user || !process.env.CINDY_HOST_DATA_DIR) {send(response,409,{error:'dedicated_profile_required'});return;}
+      }
+      if (selfhost && request.method==='GET' && url.pathname==='/selfhost-web/events') {
+        const caller = deps.webAuth.caller(request.headers.cookie);
+        if (!caller) { send(response, 403, { error: 'paired_session_required' }); return; }
+        const state = await selfhost.run(caller, 'state', []);
+        if (!state.canEnterApp) { send(response, 401, { error: 'sign_in_required' }); return; }
+        const stop=selfhost.watch(caller,url.searchParams.get('room')||'',request.headers['last-event-id']||url.searchParams.get('after')||'0',
+          cursor=>response.write('id: '+cursor+'\ndata: changed\n\n'),()=>response.end());
+        if(!stop) {send(response,403,{error:'authorized_room_subscription_required'});return;}
+        response.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store','X-Accel-Buffering':'no'});
+        response.write(': connected\n\n');
+        response.on('close',stop);return;
+      }
+      if (selfhost && request.method === 'POST' && url.pathname === '/selfhost-web/rpc') {
+        const caller = deps.webAuth.caller(request.headers.cookie);
+        if (!caller || !request.headers.origin || request.headers.origin !== 'http://' + request.headers.host) {
+          send(response, 403, { error: 'paired_same_origin_required' }); return;
+        }
+        if (stopping || ownerPaused || logoutFlight) { send(response, 409, {error:'owner_runtime_unavailable'}); return; }
+        if (!request.headers['content-type']?.startsWith('application/json')) { send(response,415,{error:'invalid_content_type'}); return; }
+        const body = await readJson(request);
+        if (!body || typeof body.action !== 'string' || !Array.isArray(body.args) || body.args.length > 3) {
+          send(response, 400, { error:'invalid_request' }); return;
+        }
+        try { send(response,200,await selfhost.run(caller,body.action,body.args)); }
+        catch (e) { send(response,Number.isInteger(e?.status) && e.status >= 400 && e.status < 600 ? e.status : 502,{error:'selfhost_request_failed'}); }
+        return;
+      }
       // Resolve the bundle per request: a desktop build can remove and rebuild it
       // while the host keeps running, and a restart should not be required.
       const webRoot = typeof deps.webDir === 'function' ? deps.webDir() : deps.webDir;
@@ -267,7 +304,9 @@ export function createHostServer(input) {
           response.end(request.method === 'HEAD' ? undefined : shim);
           return;
         }
-        serveWebApp(request, response, { ...deps, webDir: webRoot }, url.pathname);
+        serveWebApp(request, response, { ...deps, webDir: webRoot, selfhostWeb: !!selfhost, ...(selfhost ? {bootValues:() => ({
+          ...(typeof deps.bootValues === 'function' ? deps.bootValues() : deps.bootValues), selfhostWeb: true
+        })} : {}) }, url.pathname);
         return;
       }
 

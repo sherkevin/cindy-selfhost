@@ -1,0 +1,22 @@
+{
+  "milestone": "stock renderer opt-in email and group text",
+  "sourceBase": "73d4049d37a75322a3e932319453eea88cef980b",
+  "backendRequestTotalsAcrossTestAttempts": {
+    "GET /api/auth/providers 200": 9,
+    "GET /api/me 200": 29,
+    "GET /v1/conversations 200": 41,
+    "GET /v1/conversations/:room/snapshot 200": 107,
+    "GET /v1/ws 101": 20,
+    "POST /api/auth/discovery 200": 6,
+    "POST /api/auth/email/request-code 200": 6,
+    "POST /api/auth/email/verify-code 200": 6,
+    "POST /api/auth/logout 200": 2,
+    "POST /v1/conversations/:room/messages 200": 7
+  },
+  "nodeNonLoopbackGuardRecordedDestinations": [],
+  "osPacketCapture": false,
+  "upstreamAndExtensionTests": 61,
+  "stockRendererBuild": "Vite 6.4.3, 1m 3s",
+  "testNode": "24.13.0",
+  "pnpm": "11.28.9"
+}

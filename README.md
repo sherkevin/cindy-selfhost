@@ -2,7 +2,7 @@
 
 An independent community fork of Cindy v0.1.150. Host email-code sign-in, chat, attachments and a persistent mention queue on your own servers. In two isolated runs a Linux Codex lead, a Linux Claude Code engineer and a Windows Claude Code reviewer used an operator-configured model, submitted work, requested changes and accepted the revision after the external supervisor disconnected. The feature matrix tracks each test and the remaining work on the full apps.
 
-[Self-hosted edition and quick start](selfhost/README.md) · [Feature matrix](selfhost/docs/PARITY.zh-CN.md) · [Cross-host run and receipts](selfhost/tests/harness/HYBRID-TEAM.zh-CN.md) · [Self-hosted attachments](selfhost/chat/MEDIA.zh-CN.md)
+[Self-hosted edition and quick start](selfhost/README.md) · [Original Web chat with two browsers](selfhost/docs/WEB-GROUPS.zh-CN.md) · [Feature matrix](selfhost/docs/PARITY.zh-CN.md) · [Cross-host run and receipts](selfhost/tests/harness/HYBRID-TEAM.zh-CN.md) · [Self-hosted attachments](selfhost/chat/MEDIA.zh-CN.md)
 
 ## Upstream Cindy documentation
 

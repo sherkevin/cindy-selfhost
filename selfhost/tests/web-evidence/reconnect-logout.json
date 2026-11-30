@@ -1,0 +1,9 @@
+{
+  "missedMessageWasAbsentWhileBrowserOffline": true,
+  "receivedAfterRestoringNetworkWithoutManualReload": true,
+  "loggedOutBrowserGroupReadReturned": 401,
+  "previousGroupUrlRequiredLogin": true,
+  "serverSessionCountDelta": -1,
+  "secondCredentialIndependent": true,
+  "blockedExternalNavigation": []
+}

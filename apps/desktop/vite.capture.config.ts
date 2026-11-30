@@ -4,6 +4,9 @@ import path from 'node:path';
 // Separate module graph: no App, Markdown, plugins, React providers or chat preload.
 export default defineConfig({
   root: path.resolve(__dirname, 'src/capture-renderer'),
+  resolve: { alias: {
+    '@cindy/maker-shared/client-endpoints': path.resolve(__dirname, '../../packages/maker-shared/src/clientEndpoints.ts'),
+  } },
   base: './',
   // Never reuse the main renderer's prebundle: it has a different module graph.
   cacheDir: path.resolve(__dirname, 'node_modules/.vite/desktop-capture'),

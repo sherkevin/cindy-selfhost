@@ -169,3 +169,22 @@ export function mobileClientBundleProcessEnv({
   }
   return env;
 }
+
+
+/** Desktop build tools can use an explicitly supplied mirror or the configured self-host region. */
+export function ownedBinaryMirrorBase({ env = process.env, repoRoot = REPO_ROOT } = {}) {
+  const profile = profileBuild.loadNativeEndpointProfile(repoRoot);
+  const region = resolveClientBuildRegion(env.CINDY_AUTH_REGION);
+  const value = env.XDT_CDN_BASE_URL?.trim().replace(/\/+$/, '') ||
+    (profile ? profileBuild.nativeBuildBase(region, profile) : '');
+  if (!value) throw new Error('No operator binary mirror configured');
+  const url = new URL(value);
+  const host = url.hostname.toLowerCase().replace(/\.$/, '');
+  const loopback = ['127.0.0.1', '[::1]', 'localhost'].includes(host);
+  if (!(url.protocol === 'https:' || (loopback && url.protocol === 'http:')) ||
+      /(?:^|\.)(?:cindy\.app|cindy\.cn|cindy\.com\.cn)$/.test(host) ||
+      url.username || url.password || url.search || url.hash ||
+      (profile && url.origin !== profile[region]))
+    throw new Error('Build mirror must be an operator-controlled origin for this region');
+  return value;
+}

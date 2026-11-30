@@ -25,14 +25,11 @@ import { createGunzip } from 'node:zlib';
 import { pipeline } from 'node:stream/promises';
 
 import { fetchJsonWithTimeout, downloadToFileWithTimeout, createDownloadProgressLogger } from '../tools/shared/fetch-with-timeout.mjs';
-import { loadEndpointManifestBaseUrl } from './shared/client-endpoint-build-env.mjs';
+import { ownedBinaryMirrorBase } from './shared/client-endpoint-build-env.mjs';
 
 /** 每次调用读 env，便于 home→office 切换与测试注入（语义对齐 manifestService.getBaseUrl）。 */
 function getCdnBase() {
-  return (
-    process.env.XDT_CDN_BASE_URL?.trim().replace(/\/+$/, '') ||
-    loadEndpointManifestBaseUrl({ authRegion: process.env.CINDY_AUTH_REGION })
-  );
+  return ownedBinaryMirrorBase();
 }
 
 // kind → CDN 路径前缀 / 二进制基名 / manifest 顶层字段
@@ -66,7 +63,7 @@ async function tryGetManifestAsset(manifestField, platformKey, version) {
   for (const suffix of ['-canary', '']) {
     const url = `${cdnBase}/manifest-${platformKey}${suffix}.json?t=${encodeURIComponent(version)}`;
     try {
-      const manifest = await fetchJsonWithTimeout(url, {}, { totalTimeoutMs: 10_000 });
+      const manifest = await fetchJsonWithTimeout(url, {redirect: 'error'}, { totalTimeoutMs: 10_000 });
       const asset = manifest?.[manifestField];
       if (asset && asset.version === version) return asset;
     } catch {
@@ -106,7 +103,7 @@ export async function downloadFromCdn({ kind, version, platformKey, binPath }) {
     //    CDN 已是最后一道，嫌它慢也没有更快的去处，掐断只会让整体失败。
     const progress = createDownloadProgressLogger(`${kind} ${platformKey} CDN`);
     try {
-      await downloadToFileWithTimeout(gzUrl, gzTmp, {}, {
+      await downloadToFileWithTimeout(gzUrl, gzTmp, {redirect: 'error'}, {
         connectTimeoutMs: 15_000,
         stallTimeoutMs: 20_000,
         totalTimeoutMs: 1_800_000,

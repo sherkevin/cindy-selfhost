@@ -54,7 +54,7 @@ import {
 import { sha256File, sha256Hex, assertSha256 } from '../../../tools/shared/verify-sha256.mjs';
 // OSS 兜底的基址与 agent 二进制那条链路同源:同一份 config/endpoint*.json 的
 // cdnBaseUrl,同一套 region 切换(cn → hotfix.cindy.com.cn,global → hotfix.cindy.app)。
-import { loadEndpointManifestBaseUrl } from '../../../scripts/shared/client-endpoint-build-env.mjs';
+import { ownedBinaryMirrorBase } from '../../../scripts/shared/client-endpoint-build-env.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
@@ -134,10 +134,7 @@ export function downloadUrlFor(platformKey, version) {
  * agent-binary-cdn-fallback 的 getCdnBase)。
  */
 export function resolveOssBaseUrl() {
-  return (
-    process.env.XDT_CDN_BASE_URL?.trim().replace(/\/+$/, '') ||
-    loadEndpointManifestBaseUrl({ authRegion: process.env.CINDY_AUTH_REGION })
-  );
+  return ownedBinaryMirrorBase();
 }
 
 /**
@@ -305,7 +302,7 @@ export async function ensureAndroidPlatformTools({
           await downloadToFileWithTimeout(
             url,
             tmpZip,
-            {},
+            source === 'oss' ? {redirect: 'error'} : {},
             isLastSource
               ? {
                   connectTimeoutMs: 15_000,

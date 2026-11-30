@@ -4,7 +4,7 @@ function origin(value) {
     throw new Error('Native profile expects a canonical HTTPS origin');
   const url = new URL(value);
   if (value !== url.origin || !url.hostname || url.port === '0' || !/^[a-z0-9.:[\]-]+$/i.test(url.hostname) ||
-      url.hostname.endsWith('.') || /(?:^|\.)(?:cindy\.app|cindy\.com\.cn)$/.test(url.hostname)) {
+      url.hostname.endsWith('.') || /(?:^|\.)(?:cindy\.app|cindy\.cn|cindy\.com\.cn)$/.test(url.hostname)) {
     throw new Error('Native profile requires a dedicated self-hosted HTTPS origin without a path');
   }
   return url.origin;

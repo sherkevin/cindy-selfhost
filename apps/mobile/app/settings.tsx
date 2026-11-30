@@ -32,6 +32,7 @@ import {
   subscribeAnalyticsConsent,
 } from '@/analytics/analyticsConsentStore';
 import { initMobileTapdb, setTapdbUser, stopMobileTapdbReporting } from '@/analytics/mobileTapdb';
+import { nativeEndpointProfile, nativeServiceStatus } from '@cindy/maker-shared/client-endpoints';
 import { hasPrivacyConsent } from '@/update/updateConsentGate';
 import { CLASSICAL_REPLY_STYLES, isClassicalReplyStyle } from '@cindy/maker-shared/classical-reply';
 import { SUPPORTED_LOCALES, type LocalePreference } from '@/i18n';
@@ -165,7 +166,7 @@ export default function SettingsScreen() {
   const router = useRouter();
   const push = useGuardedPush();
   const auth = useAuth();
-  const { t } = useTranslation();
+  const { t, i18n: translations } = useTranslation();
   const wallpaperLabel = t('settings.appearance.wallpaper.title');
   const wallpaperName = t(`settings.appearance.wallpaper.options.${wallpaper}`);
   const { locale, effectiveLocale, setLocale, classicalStyle, setClassicalStyle } = useLocale();
@@ -1106,21 +1107,21 @@ export default function SettingsScreen() {
         </SettingsGroup>
 
         <SettingsGroup
-          footer={t('settings.legal.analyticsHint')}
+          footer={nativeEndpointProfile ? nativeServiceStatus(translations.language) : t('settings.legal.analyticsHint')}
           messages={[analyticsMessage ? { text: analyticsMessage, testID: 'settings.analyticsMessage' } : null]}
         >
           <SettingsSwitchRow
             accessibilityLabel={t('settings.legal.analytics')}
-            disabled={analyticsBusy || !analyticsReady}
+            disabled={Boolean(nativeEndpointProfile) || analyticsBusy || !analyticsReady}
             key="analytics-toggle"
             label={t('settings.legal.analytics')}
             onValueChange={() => void toggleAnalytics()}
             switchTestID="settings.analyticsToggle"
             testID="settings.analyticsToggleRow"
-            value={analyticsEnabled}
+            value={!nativeEndpointProfile && analyticsEnabled}
           />
         </SettingsGroup>
-        {analyticsCustomized ? (
+        {analyticsCustomized && !nativeEndpointProfile ? (
           <SettingsGroup>
             <ActionInfoRow
               accessibilityLabel={t('settings.legal.analyticsReset')}

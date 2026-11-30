@@ -630,7 +630,9 @@ export let OTA_SERVER_BASE_URL = '';
 // 真实更新地址只来自 endpoint 清单,不能拿它反推包身份,否则会破坏 EAS / 自建两条线隔离。
 // EXPO_PUBLIC_ 前缀保证该标志会被 inline 进 JS bundle,
 // 与包的真实身份严格对齐。
-export const IS_OTA_SELFHOST = process.env.EXPO_PUBLIC_XDT_OTA_SELFHOST === '1';
+// The independent profile uses Expo's native checks at its baked HTTPS feed.
+// The legacy JS bridge can override that URL and is only used by upstream variants.
+export const IS_OTA_SELFHOST = !nativeEndpointProfile && process.env.EXPO_PUBLIC_XDT_OTA_SELFHOST === '1';
 
 // 二级版本号:本次自建线打包所配对的桌面产品线版本(如 `0.0.147`)。仅自建线发版脚本
 // 会经 selfhostEnv() 注入该值(取自桌面 CDN manifest 的当前版本),EAS beta/prod 不注入。

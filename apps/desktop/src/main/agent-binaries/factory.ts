@@ -14,6 +14,7 @@
  * decompressGz 内嵌自 ccdManager.ts:97-102（6 行复刻，无 export）
  */
 
+import { nativeEndpointProfile } from '@cindy/maker-shared/client-endpoints';
 import path from 'node:path';
 import fs from 'node:fs';
 import { createGunzip } from 'node:zlib';
@@ -444,6 +445,7 @@ export function createBinaryProvisioner(config: BinaryProvisionerConfig): Binary
         });
         if (!prepared) await download({
           url,
+          ...(nativeEndpointProfile ? { redirect: 'error' as const } : {}),
           targetPath: downloadDest,
           sha256: asset.sha256.toLowerCase(),
           expectedSize: asset.size,

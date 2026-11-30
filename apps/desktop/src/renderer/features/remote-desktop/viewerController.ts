@@ -1,3 +1,4 @@
+import { nativeEndpointProfile } from '@cindy/maker-shared/client-endpoints';
 import {
   DESKTOP_KEY_CODES,
   REMOTE_DESKTOP_NETWORK,
@@ -250,7 +251,7 @@ export class DesktopViewerController {
     this.runtime = mountRemoteDesktopViewer(root, (message) => this.message(message), {
       desktop: true,
       net: REMOTE_DESKTOP_NETWORK,
-      iceServers: REMOTE_DESKTOP_ICE_SERVERS,
+      iceServers: nativeEndpointProfile ? [] : REMOTE_DESKTOP_ICE_SERVERS,
       keyCodes: DESKTOP_KEY_CODES,
     });
     this.unsubscribers = [

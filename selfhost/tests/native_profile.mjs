@@ -121,7 +121,8 @@ test('desktop build env, Expo config, mobile bundle and peer select exact region
 test('invalid profile values stop the build', () => {
   const {parseNativeEndpointProfile} = require(path.join(own.dir, 'packages/maker-shared/src/nativeEndpointProfile.mjs'));
   for (const bad of ['http://cn.example', 'https://cn.example/a', 'https://cn.example:444?x',
-    'https://cn.example/#x', 'https://test@cn.example', 'https://auth.cindy.app', 'https://*.example', 'https://cn.example:0'])
+    'https://cn.example/#x', 'https://test@cn.example', 'https://auth.cindy.app', 'https://cindy.cn',
+    'https://auth.cindy.cn', 'https://*.example', 'https://cn.example:0'])
     assert.throws(() => parseNativeEndpointProfile({ ...profile, cn: bad }));
   assert.throws(() => parseNativeEndpointProfile({ mode: 'upstrem' }));
   assert.throws(() => parseNativeEndpointProfile({ ...profile, extra: true }));

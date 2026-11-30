@@ -61,6 +61,7 @@
 
 import type { CindyRegion } from '@cindy/maker-shared/brand-identity';
 import TapDBAPI from '@/vendor/tapdb/tapdb.esm.min.js';
+import { nativeEndpointProfile } from '@cindy/maker-shared/client-endpoints';
 import { createLogger } from '@/lib/logger';
 import { makerChatStore } from '@/lib/makerChatStore';
 import type { AuthStateObserver } from '@/lib/authService';
@@ -280,6 +281,7 @@ function syncWorkingReport(): void {
  * 本函数**不碰 TapDB SDK** —— 是否初始化完全取决于 main 回报的 allowed。
  */
 export function initTapdb(auth: AuthStateObserver): void {
+  if (nativeEndpointProfile) return;
   if (gateMounted) return;
   gateMounted = true;
 

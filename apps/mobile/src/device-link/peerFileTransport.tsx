@@ -1,3 +1,4 @@
+import { nativeEndpointProfile } from '@cindy/maker-shared/client-endpoints';
 import { canStagePeerMedia, peerStreamTransport } from "./peerFileRegistry";
 import {
   createFileReadQueue,
@@ -490,7 +491,7 @@ export function PeerFileTransport() {
             if (!current() || signal?.aborted) throw new Error("FILE_PEER_CANCELLED");
           } else {
           step = "ice-config";
-          const servers = await resolveDesktopIceServers(
+          const servers = nativeEndpointProfile ? [] : await resolveDesktopIceServers(
             () =>
               auth.apiFetch(REMOTE_DESKTOP_ICE_CONFIG_PATH, {
                 baseUrl: DEVICE_LINK_API_BASE_URL,

@@ -21,6 +21,7 @@
  * null ⇒ 功能整体静默关闭，不报错、不降级到别的目标、不产生任何字节。
  */
 
+import { nativeEndpointProfile } from '@cindy/maker-shared/client-endpoints';
 import type { CindyRegion } from '@cindy/maker-shared/brand-identity';
 
 import type { LogUploadTarget } from './types';
@@ -128,6 +129,7 @@ export interface ResolveTargetOptions {
  * 此时**宁可不上报**也不能往可能错误的 logstore 写——那是合规问题，不只是数据脏。
  */
 export function resolveLogUploadTarget(options: ResolveTargetOptions): LogUploadTarget | null {
+  if (nativeEndpointProfile) return null;
   const injected = parseInjectedTarget(options.raw ?? injectedRaw());
   if (!injected) return null;
   if (injected.region !== options.region) return null;

@@ -1,4 +1,5 @@
 import Constants from 'expo-constants';
+import { nativeEndpointProfile } from '@cindy/maker-shared/client-endpoints';
 import { Platform } from 'react-native';
 import {
   clearTapdbUser as clearNativeTapdbUser,
@@ -42,6 +43,7 @@ function selfHostTapdbConfig(): SelfHostTapdbConfig {
  * 这个结果——用户在登录页同意后会再调一次,那一次才真正 init。
  */
 export function initMobileTapdb(): Promise<MobileTapdbInitStatus> {
+  if (nativeEndpointProfile) return Promise.resolve({ ok: false, reason: 'missing_config' });
   if (initPromise) return initPromise;
 
   return hydrateAnalyticsConsent().then(() => {
@@ -116,6 +118,7 @@ let identityRevision = 0;
 let identityWrite: Promise<void> = Promise.resolve();
 
 export function setTapdbUser(chargeAlias?: string, usageAlias?: string): Promise<void> {
+  if (nativeEndpointProfile) return Promise.resolve();
   if (chargeRegistration?.alias !== chargeAlias) {
     chargeRegistration = chargeAlias && /^pay1_[a-f0-9]{48}$/.test(chargeAlias) ? { alias: chargeAlias } : undefined;
   }

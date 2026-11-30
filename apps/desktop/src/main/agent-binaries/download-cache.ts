@@ -1,3 +1,4 @@
+import { nativeEndpointProfile } from '@cindy/maker-shared/client-endpoints';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -73,6 +74,7 @@ export function prefetchBinaryDownload(vendor: VendorKey, asset: VendorAsset, si
       backgroundDownload ??= createDownloader();
       await backgroundDownload({
         url: `${getBaseUrl()}/${asset.file}`,
+        ...(nativeEndpointProfile ? { redirect: 'error' as const } : {}),
         targetPath: path.join(directory, 'archive'),
         sha256: asset.sha256.toLowerCase(),
         expectedSize: asset.size,

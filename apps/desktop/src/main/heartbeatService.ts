@@ -22,6 +22,7 @@
  *  - 即便 heartbeat-server 完全挂了,这里也不会影响 App 启动或任何业务
  */
 
+import { nativeEndpointProfile } from '@cindy/maker-shared/client-endpoints';
 import { app } from 'electron';
 import { createHeartbeatClient, type HeartbeatHandle } from '@cindy/heartbeat-client';
 import * as authManager from './authManager';
@@ -55,7 +56,9 @@ function startCloudHeartbeat(uid: string): void {
     endpoint,
     intervalMs: DEFAULT_INTERVAL_MS,
     // 走吃系统代理的通道:代理网络下裸 undici 直连会让心跳恒失败(静默 warn)。
-    fetchImpl: outboundFetch,
+    fetchImpl: nativeEndpointProfile
+      ? (input, init) => outboundFetch(input, { ...init, redirect: 'error' })
+      : outboundFetch,
     host: {
       // 每次 tick 读活的 auth 状态:离开 cloud 后旧 handle 立刻拿不到 uid
       // (client 对 null 跳过本次上报),不依赖 stop 的时序竞争。

@@ -1,3 +1,4 @@
+import { nativeEndpointProfile } from '@cindy/maker-shared/client-endpoints';
 import { trackMobileNotification, mobileNotificationDismissalBatch, acknowledgeMobileNotificationDismissals, onMobileNotificationDismissalsChanged } from './notificationDismissalHost.js';
 import { RemoteControlConsent, REMOTE_CONTROL_CONSENT_CHANNEL, consentDeviceName } from './remoteControlConsent.js';
 import { promptRemoteControlConsent } from './remoteControlConsentPrompt.js';
@@ -1167,6 +1168,7 @@ export function initDeviceLinkService(options: DeviceLinkServiceOptions = {}): v
     },
   }, {
     // 自建中转不转发跨账号帧:共享任务与供应商分享改走这条官方连接,见 routedClient.ts。
+    disabled: Boolean(nativeEndpointProfile),
     active: () => (activeSelfHostedRelay() !== null || isAgentNetActive()) && agentNetAllowsLegacy(),
     useLegacyConnection: () => activeSelfHostedRelay() === null && isAgentNetActive(),
     options: {

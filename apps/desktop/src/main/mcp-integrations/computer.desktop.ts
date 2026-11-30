@@ -1,3 +1,4 @@
+import { nativeEndpointProfile } from '@cindy/maker-shared/client-endpoints';
 import { CURRENT_CINDY_REGION } from '../../shared/brandRegion.js';
 import { app, powerMonitor } from 'electron';
 import { outboundFetch } from '../maker-host/outbound-fetch.desktop.js';
@@ -45,6 +46,7 @@ export const {
   cleanupAllComputerDriverSessions,
   getComputerMcpDeps
 } = createComputerRuntime({
+  managedDriverDownloads: !nativeEndpointProfile,
   downloadEdition: CURRENT_CINDY_REGION,
   // Preserve Desktop's lazy load of the native input handoff helpers.
   isSecureTarget: async target => (await import('../input-handoff/macDriver.js')).isSecureInputTarget(target),

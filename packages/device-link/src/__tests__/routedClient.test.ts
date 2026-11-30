@@ -42,7 +42,7 @@ const RELAY = 'wss://relay.example/ws';
 const OFFICIAL = 'wss://official.example/ws';
 const SHARED_PEER = sharedTaskHostPeer('task-a', 'host-device');
 
-function harness(selfHosted: { value: boolean }) {
+function harness(selfHosted: { value: boolean }, disabled = false) {
   const sockets: FakeWs[] = [];
   const common: Pick<DeviceLinkClientOptions, 'getHello' | 'createWebSocket'> = {
     getHello: () => ({ capabilities: [], deviceName: 'd', platform: 'test', appVersion: '1', remoteControlEnabled: true, busy: false }),
@@ -58,6 +58,7 @@ function harness(selfHosted: { value: boolean }) {
     getToken: async () => (selfHosted.value ? 'relay-credential' : 'account-token'),
     authorizationScheme: () => (selfHosted.value ? 'CindyRelay' : 'Bearer'),
   }, {
+    disabled,
     active: () => selfHosted.value,
     options: { ...common, getWsUrl: () => OFFICIAL, getToken: async () => 'account-token' },
   });
@@ -81,6 +82,25 @@ async function onlineSelfHosted() {
 }
 
 describe('RoutedDeviceLinkClient', () => {
+  it('keeps ordinary peers connected and refuses separate, pinned and primary cross-account routes in the self-hosted build', async () => {
+    const h = harness({ value: true }, true);
+    const peer = sharedTaskHostPeer('fixture', 'host');
+    h.client.start();
+    await h.tick();
+    h.socketTo(RELAY).ack();
+    await h.tick();
+    h.client.preferPrimaryScopedConnection(() => true);
+    const unregister = h.client.registerScopedConnection({ kind: 'shared-task', resourceId: 'fixture' }, 'primary');
+    const stopped = h.client.crossAccountConnection();
+    expect(h.client.connectionFor(peer)).toBe(stopped);
+    expect(h.client.connectionFor('same-account-device')).toBe(h.client);
+    expect(stopped).not.toBe(h.client);
+    stopped.connectNow('explicit-retry');
+    await h.tick();
+    expect(h.sockets.map(s => s.url)).toEqual([RELAY]);
+    unregister();
+    h.client.stop();
+  });
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
   // PR #9937: Host history bases subscribe to the routed facade, not its inner

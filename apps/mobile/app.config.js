@@ -25,7 +25,7 @@ const {
 
 // 本地 Xcode / Simulator 与 self-host release 共用同一份地区构建配置。EAS 云端看不到
 // gitignored 的真文件,因此不启用 CINDY_USE_LOCAL_REGION_CONFIG 时继续走 eas.json / EAS env。
-function loadRegionBuildConfig(region, { selfHosted = false } = {}) {
+function loadRegionBuildConfig(region, { selfHosted = false, nativeProfile = null } = {}) {
   const dir = path.join(__dirname, 'scripts');
   const configured = process.env.CINDY_SELF_HOST_REGIONS_FILE?.trim();
   const real = configured
@@ -60,7 +60,7 @@ function loadRegionBuildConfig(region, { selfHosted = false } = {}) {
   // TapDB 只在自建发布线强制非空:漏填会静默发出无统计的正式包。本地 Xcode /
   // Simulator 构建允许留空——运行时统计模块对缺失配置自动 no-op(mobileTapdb.ts),
   // 外部开发者无需 TapDB 账号即可本地构建。
-  if (selfHosted && !(block.tapdb?.clientId?.trim() && block.tapdb?.clientToken?.trim())) {
+  if (selfHosted && !nativeProfile && !(block.tapdb?.clientId?.trim() && block.tapdb?.clientToken?.trim())) {
     throw new Error(
       `${path.basename(file)} 缺少 region "${region}" 的 tapdb.clientId/clientToken`,
     );
@@ -71,7 +71,7 @@ function loadRegionBuildConfig(region, { selfHosted = false } = {}) {
   const google = block.google;
   const googleFields = ['webClientId', 'iosClientId', 'iosUrlScheme'];
   const hasGoogleConfig = googleFields.every((key) => google?.[key]?.trim());
-  if (region === 'global' && selfHosted && !hasGoogleConfig) {
+  if (region === 'global' && selfHosted && !nativeProfile && !hasGoogleConfig) {
     throw new Error(
       `${path.basename(file)} 缺少 global.google.webClientId/iosClientId/iosUrlScheme`,
     );
@@ -269,7 +269,7 @@ module.exports = (context = {}) => {
     process.env.CINDY_USE_LOCAL_REGION_CONFIG === '1';
   const usesRegionConfig = selfHosted || usesLocalRegionConfig;
   const regionBuildConfig = usesRegionConfig
-    ? loadRegionBuildConfig(region, { selfHosted })
+    ? loadRegionBuildConfig(region, { selfHosted, nativeProfile })
     : null;
   const builtInRegional = REGION_CONFIG[region];
   let regional = builtInRegional;
@@ -292,14 +292,14 @@ module.exports = (context = {}) => {
     regional = { ...builtInRegional, iosBundleIdentifier, androidPackage };
   }
   const regionGoogle = regionBuildConfig?.google;
-  const regionTapdb = regionBuildConfig?.tapdb;
+  const regionTapdb = nativeProfile ? null : regionBuildConfig?.tapdb;
   resolveAppStoreId(region);
   // EAS 账号绑定不入仓:owner / eas.projectId / updates.url 由构建期环境变量注入
   // (EAS_OWNER / EAS_PROJECT_ID)。官方发布环境注回原值 → resolved ExpoConfig 逐字节不变
   // → runtime fingerprint 不变、不触发冷更;缺省(dev / 外部 fork)不带账号绑定,由使用者
   // 用自己的 Expo 项目(eas init)填 env。详见 docs/dev-rules/mobile-development.md。
-  const easOwner = process.env.EAS_OWNER?.trim();
-  const easProjectId = process.env.EAS_PROJECT_ID?.trim();
+  const easOwner = !nativeProfile && process.env.EAS_OWNER?.trim();
+  const easProjectId = !nativeProfile && process.env.EAS_PROJECT_ID?.trim();
   let next = {
     ...baseConfig,
     ...(easOwner ? { owner: easOwner } : {}),
@@ -374,7 +374,7 @@ module.exports = (context = {}) => {
   // 自建门控用 EXPO_PUBLIC_XDT_OTA_SELFHOST:同一个 EXPO_PUBLIC 标志既在此决定
   // bundleId / 原生 OTA 策略,又被 inline 进 JS 供运行时 IS_OTA_SELFHOST 判定,
   // 构建与运行时严格对齐。原生恢复模式另用非 EXPO_PUBLIC 构建开关显式启用。
-  if (selfHosted) {
+  if (selfHosted && !nativeProfile) {
     const nativeOta = process.env.CINDY_MOBILE_OTA_NATIVE?.trim();
     if (nativeOta && nativeOta !== '0' && nativeOta !== '1') {
       throw new Error('CINDY_MOBILE_OTA_NATIVE must be 0 or 1');
@@ -428,5 +428,24 @@ module.exports = (context = {}) => {
     }
   }
 
+  if (nativeProfile) {
+    // Native OTA checks retain the platform's update verification and rollback protection.
+    // Never pick an ambient EAS project or the legacy runtime URL override.
+    next.updates = {
+      ...baseConfig.updates,
+      enabled: true,
+      url: `${nativeProfile[region]}/${region}/updates/manifest`,
+      checkAutomatically: 'ON_LOAD',
+      disableAntiBrickingMeasures: false,
+    };
+    delete next.updates.requestHeaders;
+    delete next.android.googleServicesFile;
+    delete next.extra.eas;
+    delete next.owner;
+    next.plugins = [...next.plugins, './plugins/with-native-profile-notification-policy'];
+    next.ios = { ...next.ios, infoPlist: { ...next.ios.infoPlist,
+      FirebaseMessagingAutoInitEnabled: false, FIREBASE_ANALYTICS_COLLECTION_ENABLED: false,
+    } };
+  }
   return next;
 };

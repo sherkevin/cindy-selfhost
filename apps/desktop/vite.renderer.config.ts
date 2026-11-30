@@ -1,3 +1,4 @@
+import nativeProfileBuild from '../../scripts/shared/client-endpoint-build-env.cjs';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
@@ -331,6 +332,7 @@ function omitDockPreviewAssetsPlugin(): Plugin {
   };
 }
 
+
 export default defineConfig(({ command }) => {
   if (command === 'serve') invalidateStalePrebundleCache();
   if (command !== 'build') return rendererConfig;
@@ -365,6 +367,9 @@ const rendererConfig = {
   plugins: [react(), pdfjsAssetsPlugin()],
   resolve: {
     alias: {
+      ...(nativeProfileBuild.loadNativeEndpointProfile() ? {
+        './analytics/tapdbClient': path.resolve(__dirname, 'src/renderer/analytics/tapdbDisabled.ts'),
+      } : {}),
       '@': path.resolve(__dirname, 'src/renderer'),
     },
     // ProseMirror and CodeMirror both rely on instanceof checks for runtime

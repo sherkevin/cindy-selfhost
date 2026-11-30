@@ -1,3 +1,4 @@
+import { nativeEndpointProfile } from '@cindy/maker-shared/client-endpoints';
 import Constants from 'expo-constants';
 import { DirectLinkTransport } from './DirectLinkTransport';
 import { tryMobilePeerInvoke, resetMobilePeer } from './peerFileRegistry';
@@ -1482,6 +1483,7 @@ export function DeviceLinkProvider({ children }: { children: ReactNode }) {
       },
     }, {
       // 自建中转不转发跨账号帧:共享任务改走这条官方连接,见 @cindy/device-link 的 routedClient。
+      disabled: Boolean(nativeEndpointProfile),
       active: () => (getActiveSelfHostedRelay() !== null || isMobileAgentNetActive()) && mobileAgentNetAllowsLegacy(),
       useLegacyConnection: () => isMobileAgentNetActive() && getActiveSelfHostedRelay() === null,
       options: {

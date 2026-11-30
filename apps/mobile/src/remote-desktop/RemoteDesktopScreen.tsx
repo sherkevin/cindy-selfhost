@@ -1,3 +1,4 @@
+import { nativeEndpointProfile } from '@cindy/maker-shared/client-endpoints';
 import { RemoteKeyboardLayout, useRemoteKeyboardMotion } from "./RemoteKeyboardLayout";
 import { deviceDisplayName } from "@/device-link/deviceName";
 import {
@@ -724,7 +725,7 @@ export function RemoteDesktopSession({
                         ],
                       }
                     : REMOTE_DESKTOP_NETWORK,
-                iceServers: REMOTE_DESKTOP_ICE_SERVERS,
+                iceServers: nativeEndpointProfile ? [] : REMOTE_DESKTOP_ICE_SERVERS,
                 diagnostics: mobileDebugEnabled(),
               }
             : {}),
@@ -921,7 +922,7 @@ export function RemoteDesktopSession({
   const authRef = useRef(auth);
   authRef.current = auth;
   const loadIceServers = (attemptId: string) =>
-    resolveDesktopIceServers(
+    nativeEndpointProfile ? Promise.resolve([]) : resolveDesktopIceServers(
       () =>
         authRef.current.apiFetch(REMOTE_DESKTOP_ICE_CONFIG_PATH, {
           baseUrl: DEVICE_LINK_API_BASE_URL,

@@ -44,6 +44,8 @@ function scopedKey(peer: string): string | null {
 }
 
 export interface CrossAccountConnectionOptions {
+  /** A native build without cross-account service never routes private shares on its primary relay. */
+  disabled?: boolean;
   /** 主连接这一轮是否走自建中转。 */
   active(): boolean;
   /** On the official V2 route, old scoped and ordinary peers share the one V1
@@ -73,6 +75,7 @@ export interface LegacyPeerConnectionOptions {
 }
 
 export class RoutedDeviceLinkClient extends DeviceLinkClient {
+  private readonly crossAccountDisabled: boolean;
   private readonly crossAccount: DeviceLinkClient | null;
   private readonly crossAccountActive: () => boolean;
   private readonly crossAccountUsesLegacy: () => boolean;
@@ -95,8 +98,12 @@ export class RoutedDeviceLinkClient extends DeviceLinkClient {
     super(options);
     // A retired pin remains an explicit stopped destination. A transient loss
     // must never reroute private business data to an account-wide fallback.
-    this.retiredScopedConnection = new DeviceLinkClient({ ...options, scopedPeersOnly: true });
-    this.crossAccount = crossAccount
+    this.crossAccountDisabled = crossAccount?.disabled === true;
+    this.retiredScopedConnection = new DeviceLinkClient({
+      ...options, scopedPeersOnly: true,
+      ...(this.crossAccountDisabled ? { transportAllowed: () => false, getToken: async () => null } : {}),
+    });
+    this.crossAccount = crossAccount && !this.crossAccountDisabled
       ? new DeviceLinkClient({ ...crossAccount.options, scopedPeersOnly: true })
       : null;
     this.crossAccountActive = crossAccount ? () => crossAccount.active() : () => false;
@@ -120,6 +127,7 @@ export class RoutedDeviceLinkClient extends DeviceLinkClient {
    * Resource identity remains independent from the currently selected relay.
    * Returning the disposer retires, rather than forgets, that routing decision. */
   registerScopedConnection(scope: ScopedConnectionScope, options: DeviceLinkClientOptions | DeviceLinkClient | 'primary' | 'blocked'): () => void {
+    if (this.crossAccountDisabled) return () => {};
     if (!['shared-task', 'provider-share'].includes(scope.kind) || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(scope.resourceId))
       throw new Error('INVALID_SCOPED_CONNECTION');
     const key = scope.kind + ':' + scope.resourceId;
@@ -178,6 +186,7 @@ export class RoutedDeviceLinkClient extends DeviceLinkClient {
   }
 
   private routed(peer: string): DeviceLinkClient | null {
+    if (this.crossAccountDisabled && isScopedPeer(peer)) return this.retiredScopedConnection;
     const key = scopedKey(peer), scoped = key && this.scopedConnections.get(key);
     if (scoped) return !scoped.live ? this.retiredScopedConnection : scoped.connection === this ? null : scoped.connection;
     if (this.legacyRunning && this.crossAccountUsesLegacy() && isScopedPeer(peer)) return this.legacy;
@@ -224,6 +233,7 @@ export class RoutedDeviceLinkClient extends DeviceLinkClient {
   }
 
   override crossAccountConnection(): DeviceLinkClient {
+    if (this.crossAccountDisabled) return this.retiredScopedConnection;
     if (this.primaryScopedPreference()) return this;
     if (this.legacyRunning && this.crossAccountUsesLegacy()) return this.legacy!;
     return (this.crossAccountRunning ? this.crossAccount : null) ?? this;

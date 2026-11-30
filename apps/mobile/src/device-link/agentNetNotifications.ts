@@ -1,3 +1,4 @@
+import { nativeEndpointProfile } from '@cindy/maker-shared/client-endpoints';
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex } from '@noble/hashes/utils';
 import { CERT_LIFETIME_MS, notificationKeyPayload, notificationPayload, type DeviceView } from '@cindy/agent-net-protocol';
@@ -114,6 +115,7 @@ export function updateMobileAgentNetNotificationTrust(
   identity: PreparedMobileAgentNetIdentity, devices: DeviceView[], guard: () => void, expiresAt = Date.now() + CERT_LIFETIME_MS,
 ): void {
   guard();
+  if (nativeEndpointProfile) return;
   if (!agentNetNative?.beginNotificationScope || !agentNetNative.configureNotifications) return;
   const trust = buildTrustSnapshot(identity, devices, expiresAt);
   if (!active || active.guard !== guard) {

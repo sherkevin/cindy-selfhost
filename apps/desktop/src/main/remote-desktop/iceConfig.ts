@@ -1,3 +1,4 @@
+import { nativeEndpointProfile } from '@cindy/maker-shared/client-endpoints';
 import {
   REMOTE_DESKTOP_ICE_CONFIG_PATH,
   REMOTE_DESKTOP_ICE_CONFIG_TIMEOUT_MS,
@@ -6,6 +7,7 @@ import {
 import { deviceLinkApiFetch } from '../device-link/deviceLinkApi.desktop.js';
 
 export function loadDesktopIceServers() {
+  if (nativeEndpointProfile) return Promise.resolve([]);
   return resolveDesktopIceServers(() =>
     // 自建中转不提供 TURN(返回 404),按既有逻辑退回公共 STUN。
     deviceLinkApiFetch(REMOTE_DESKTOP_ICE_CONFIG_PATH, {

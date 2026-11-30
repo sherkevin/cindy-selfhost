@@ -8,6 +8,7 @@
  * `window.electronAPI.openExternal`,channel `shell:open-external` 只放行 http(s))。
  */
 
+import { nativeEndpointProfile } from '@cindy/maker-shared/client-endpoints';
 import { CURRENT_CINDY_REGION } from './brandRegion';
 
 export interface LegalLinks {
@@ -35,6 +36,11 @@ const GLOBAL_LEGAL_LINKS: LegalLinks = {
 };
 
 /** 本构建区域的协议链接(dev 区域归 cn 系,与登录 identifier 形态同口径)。 */
-export const LEGAL_LINKS: LegalLinks =
-  CURRENT_CINDY_REGION === 'global' ? GLOBAL_LEGAL_LINKS : CN_LEGAL_LINKS;
+const region = CURRENT_CINDY_REGION === 'global' ? 'global' : 'cn';
+const operatorBase = nativeEndpointProfile ? `${nativeEndpointProfile[region]}/${region}` : null;
+export const LEGAL_LINKS: LegalLinks = operatorBase ? {
+  termsOfService: operatorBase + '/terms',
+  privacyPolicy: operatorBase + '/privacy',
+  giftCardTerms: operatorBase + '/gift-card-terms',
+} : region === 'global' ? GLOBAL_LEGAL_LINKS : CN_LEGAL_LINKS;
 

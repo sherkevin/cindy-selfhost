@@ -13,6 +13,7 @@ import { aboutSettings } from './AboutSection.settings-search';
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { nativeEndpointProfile, nativeServiceStatus } from '@cindy/maker-shared/client-endpoints';
 import { ExternalLink } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
@@ -353,7 +354,7 @@ function AgentVersionRow({
 }
 
 export function AboutSection() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
 
   return (
     <AboutSectionView
@@ -367,16 +368,20 @@ export function AboutSection() {
           />
         )}
         <AutoUpdateToggleRow />
-        <AnalyticsToggleRow />
+        {nativeEndpointProfile
+          ? <p role="note" className="px-4 py-2 text-12 text-[var(--settings-section-sublabel)]">{nativeServiceStatus(i18n.language)}</p>
+          : <AnalyticsToggleRow />}
         <AgentVersionsRows />
         <DebugLogToggleRow />
         <SettingsBlock id={aboutSettings.logsDirLabel.targetId} className="p-0">
           <OpenLogsRow />
         </SettingsBlock>
-        <CrashAutoUploadToggleRow />
-        <SettingsBlock id={aboutSettings.logUploadUploadLabel.targetId} className="p-0">
-          <UploadLogsRow />
-        </SettingsBlock>
+        {!nativeEndpointProfile && <>
+          <CrashAutoUploadToggleRow />
+          <SettingsBlock id={aboutSettings.logUploadUploadLabel.targetId} className="p-0">
+            <UploadLogsRow />
+          </SettingsBlock>
+        </>}
         <LegalLinksRows />
         </>
       }

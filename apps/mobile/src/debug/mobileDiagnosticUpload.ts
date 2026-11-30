@@ -1,4 +1,5 @@
 import Constants from "expo-constants";
+import { nativeEndpointProfile } from "@cindy/maker-shared/client-endpoints";
 import * as Crypto from "expo-crypto";
 import { fetch } from "expo/fetch";
 import { Platform } from "react-native";
@@ -11,7 +12,7 @@ import {
   type DiagnosticUploadResult,
 } from "./diagnosticUpload";
 
-const rawTarget = process.env.EXPO_PUBLIC_CINDY_LOG_UPLOAD_TARGET ?? "";
+const rawTarget = nativeEndpointProfile ? "" : process.env.EXPO_PUBLIC_CINDY_LOG_UPLOAD_TARGET ?? "";
 let uploading = false;
 export function diagnosticUploadConfigured(): boolean {
   return parseDiagnosticUploadTarget(rawTarget, AUTH_REGION) !== null;

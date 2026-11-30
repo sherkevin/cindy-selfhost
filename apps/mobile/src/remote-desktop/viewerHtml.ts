@@ -1,3 +1,4 @@
+import { nativeEndpointProfile } from '@cindy/maker-shared/client-endpoints';
 import { remoteDesktopViewerHtml as createHtml } from "@cindy/maker-shared/remote-desktop-mobile";
 import {
   DESKTOP_KEY_CODES,
@@ -11,7 +12,7 @@ export function remoteDesktopViewerHtml(
 ): string {
   return createHtml(surface, foreground, {
     net: REMOTE_DESKTOP_NETWORK,
-    iceServers: REMOTE_DESKTOP_ICE_SERVERS,
+    iceServers: nativeEndpointProfile ? [] : REMOTE_DESKTOP_ICE_SERVERS,
     keyCodes: DESKTOP_KEY_CODES,
     nativeMedia,
   });

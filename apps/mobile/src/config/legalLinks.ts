@@ -7,6 +7,7 @@
  * 链接一律 `Linking.openURL` 交系统默认浏览器打开。
  */
 
+import { nativeEndpointProfile } from '@cindy/maker-shared/client-endpoints';
 import { AUTH_REGION } from '@/config/env';
 
 export interface LegalLinks {
@@ -27,5 +28,9 @@ const GLOBAL_LEGAL_LINKS: LegalLinks = {
 };
 
 /** 本构建区域的协议链接(dev 归 cn 系)。 */
-export const LEGAL_LINKS: LegalLinks =
-  AUTH_REGION === 'global' ? GLOBAL_LEGAL_LINKS : CN_LEGAL_LINKS;
+const region = AUTH_REGION === 'global' ? 'global' : 'cn';
+const operatorBase = nativeEndpointProfile ? `${nativeEndpointProfile[region]}/${region}` : null;
+export const LEGAL_LINKS: LegalLinks = operatorBase ? {
+  termsOfService: operatorBase + '/terms',
+  privacyPolicy: operatorBase + '/privacy',
+} : region === 'global' ? GLOBAL_LEGAL_LINKS : CN_LEGAL_LINKS;

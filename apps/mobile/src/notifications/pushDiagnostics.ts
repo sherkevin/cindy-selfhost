@@ -1,3 +1,4 @@
+import { nativeEndpointProfile } from '@cindy/maker-shared/client-endpoints';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import Notifications from './nativeNotifications';
 import { readIosPushEnvironment } from './nativePushEnvironment';
@@ -19,6 +20,7 @@ export interface PushDiagnostic {
 /** Explicit local inspection only. Never persist, log, upload or request permission.
  * Reading APNs may emit the normal token event; the registration bridge deduplicates it. */
 export async function readIosPushDiagnostic(isCurrent: () => boolean): Promise<PushDiagnostic | null> {
+  if (nativeEndpointProfile) return null;
   if (!isCurrent()) return null;
   const application = requireOptionalNativeModule<{ applicationId?: string; nativeBuildVersion?: string }>('ExpoApplication');
   const permission = await Notifications.getPermissionsAsync();

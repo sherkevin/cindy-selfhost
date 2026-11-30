@@ -12,6 +12,7 @@ import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
 import { app } from 'electron';
+import { nativeEndpointProfile } from '@cindy/maker-shared/client-endpoints';
 
 import claudeLatest from '../../../../../tools/claude/latest.json';
 import codexLatest from '../../../../../tools/codex/latest.json';
@@ -577,6 +578,10 @@ export async function prepareLinuxRuntimeFallback(
   if (systemPath) return { ready: true, binaryPath: systemPath, installed: false, source: 'system' };
 
   if (signal.aborted) throw new Error(`${kind} install cancelled`);
+  if (nativeEndpointProfile) {
+    return { ready: false, binaryPath: '', installed: false, source: 'system',
+      error: `Install ${kind} locally or publish its verified asset in the self-hosted update feed.` };
+  }
   const callbacks: FallbackDownloadCallbacks = {
     onProgress: options.onProgress,
     onRetry: options.onRetry,

@@ -1,3 +1,4 @@
+import { nativeEndpointProfile } from '@cindy/maker-shared/client-endpoints';
 import {
   isDesktopInput,
   isRemoteDesktopChannelId,
@@ -396,7 +397,7 @@ export function startDesktopCaptureHost(api: DesktopCaptureApi): () => void {
         }
         stream = captured;
         const rtc = new RTCPeerConnection({
-          iceServers: command.iceServers ?? REMOTE_DESKTOP_ICE_SERVERS,
+          iceServers: nativeEndpointProfile ? [] : (command.iceServers ?? REMOTE_DESKTOP_ICE_SERVERS),
         });
         peer = rtc;
         rtc.onicecandidate = ({ candidate }) => {

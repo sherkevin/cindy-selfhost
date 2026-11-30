@@ -1,3 +1,4 @@
+import { nativeEndpointProfile } from '@cindy/maker-shared/client-endpoints';
 import { setAndroidPushAvailability } from './androidPushAvailability';
 import { i18n } from '@/i18n';
 import { getMobileAuthOwner, isMobileAuthOwnerCurrent, type MobileAuthOwnerGeneration } from '@/auth/authOwnerGeneration';
@@ -380,7 +381,7 @@ async function deletePushTokenWithAccessToken(
 }
 
 export function isPushSupported(): boolean {
-  return Platform.OS === 'ios' || Platform.OS === 'android';
+  return !nativeEndpointProfile && (Platform.OS === 'ios' || Platform.OS === 'android');
 }
 
 const pushPreferenceListeners = new Set<(signedOut?: boolean) => void>();
@@ -394,6 +395,7 @@ export async function writePushPreviewEnabled(enabled: boolean) {
   for (const listener of pushPreferenceListeners) listener();
 }
 export async function readPushEnabled(): Promise<boolean> {
+  if (nativeEndpointProfile) return false;
   try {
     return (await AsyncStorage.getItem(PUSH_ENABLED_KEY)) === '1';
   } catch {
@@ -631,6 +633,7 @@ export function syncPushRegistration(opts: {
   /** Android settings opt-in, after system permission and before token acquisition. */
   onPermissionGranted?: () => Promise<void>;
 }): Promise<PushSyncResult> {
+  if (nativeEndpointProfile) return Promise.resolve('unsupported');
   const lifecycleGeneration = pushLifecycleGeneration;
   const owner = getMobileAuthOwner();
   return runPushMutation(async () => {
@@ -680,6 +683,7 @@ export async function enablePushNotifications(opts: {
   apiFetch: AuthedApiFetch;
   onEnabled: () => void;
 }): Promise<PushSyncResult> {
+  if (nativeEndpointProfile) return 'unsupported';
   let enabledLocally = false;
   const enableLocally = async () => {
     await writePushEnabled(true);

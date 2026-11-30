@@ -20,6 +20,7 @@
  * values — fixing the "progress bounces to 0" regression at the caller layer.
  */
 
+import { nativeEndpointProfile } from '@cindy/maker-shared/client-endpoints';
 import { app, BrowserWindow, ipcMain, powerMonitor } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -1429,6 +1430,7 @@ async function doCheckForUpdate(manifestOverride?: Manifest | null): Promise<Che
   try {
     const result = await download({
       url: downloadUrl,
+      ...(nativeEndpointProfile ? { redirect: 'error' as const } : {}),
       targetPath: destPath,
       sha256: asset.sha256.toLowerCase(),
       expectedSize: typeof asset.size === 'number' ? asset.size : undefined,

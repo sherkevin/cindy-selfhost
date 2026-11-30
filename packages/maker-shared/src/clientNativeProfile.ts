@@ -5,6 +5,13 @@ import type { ClientEndpointMap, ClientEndpointRegion } from './clientEndpointSc
 /** The build artifact owns these anchors. User data and network responses cannot replace them. */
 export const nativeEndpointProfile = parseNativeEndpointProfile(profileFile);
 
+/** Operator-facing status shown in builds without an external notification or support provider. */
+export function nativeServiceStatus(language: string): string {
+  return language.toLowerCase().startsWith('zh')
+    ? '此自建版未提供使用统计、远程诊断上传、系统远程推送和跨账号中转。'
+    : 'This self-hosted build has no usage analytics, remote diagnostics upload, system push delivery or cross-account relay.';
+}
+
 export function nativeManifestBase(region: ClientEndpointRegion): string | null {
   return nativeEndpointProfile ? `${nativeEndpointProfile[region]}/${region}` : null;
 }

@@ -243,6 +243,8 @@ function withStandardDriverProgress(
   };
 }
 export interface ComputerRuntimePorts {
+  /** An offline distribution supplies its own installed driver. The Node Host retains its own policy. */
+  managedDriverDownloads?: boolean;
   downloadEdition: 'cn' | 'global' | 'dev';
   /** Host monitor liveness check; never treat unavailable OS facts as idle. */
   assertAvailable?(): void;
@@ -648,6 +650,7 @@ const cuaMcpSessionCloseVersions = new Map<string, number>();
 const INSTALL_SCRIPT_FETCH_FAILED = 75;
 
 function getInstallCommand(useUpstream = false): string {
+  if (ports.managedDriverDownloads === false) return '';
   if (process.platform === 'win32') {
     const url = useUpstream ? `${upstreamScripts}/install.ps1` : windowsInstallUrl;
     const download = `Invoke-RestMethod -ErrorAction Stop -Uri '${url}'`;
@@ -1076,6 +1079,9 @@ async function runInstallCommand(
   onSpawn?: (pid: number | undefined) => void,
   targetVersion?: string,
 ): Promise<ExecResult> {
+  if (ports.managedDriverDownloads === false) {
+    throw new ComputerDriverError('Install the computer-control driver on this machine through your administrator.', 'SELFHOST_DRIVER_NOT_CONFIGURED');
+  }
   clearStaleCuaInstallLock();
   const useUpstream = Boolean(targetVersion && targetVersion === upstreamFallbackVersion);
   const versionEnv: Record<string, string> = targetVersion ? { CUA_DRIVER_RS_VERSION: targetVersion } : {};
@@ -3144,6 +3150,9 @@ function toGitHubRateLimitError(res: {
 
 /** 读上游「已发布安装版本」清单。格式不对就报错,不让一次上游改动静默变成「无更新」。 */
 async function fetchPublishedCuaDriverVersion(fetchImpl: typeof fetch): Promise<{ version: string; upstream: boolean }> {
+  if (ports.managedDriverDownloads === false) {
+    throw new ComputerDriverError('The self-hosted build has no managed computer-control driver feed.', 'SELFHOST_DRIVER_NOT_CONFIGURED');
+  }
   const request = (url: string) => fetchImpl(url, {
     headers: { 'User-Agent': 'xdt-maker' },
     signal: AbortSignal.timeout(UPDATE_CHECK_TIMEOUT_MS),

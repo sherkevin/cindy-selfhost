@@ -50,7 +50,7 @@ U03	客户端	Host Web 与浏览器任务界面	source	apps/host/src/web-client-
 U04	客户端	通知、任务胶囊、系统托盘及多窗口	release	docs/product-rules/notification-actions.md	通知中心、托盘或灵动岛	桌面和移动系统、推送测试配置	运行、失败、等待确认和点击返回任务，逐平台核对	未验	-
 U05	客户端	本地化、主题、壁纸与无障碍	source	apps/desktop/src/main/appearance	语言、桌面外观和无障碍设置	明暗主题、中英文及键盘	检查同一工作流的译文、阅读顺序、对比度和偏好持久化	未验	-
 U06	客户端	安装更新、灰度、断网回退和区域清单	source	docs/product-rules/region-and-editions.md	冷启动、设置中的更新	自有签名更新包与清单、断网开关	两区只连配置允许的来源，断网仍在受信任缓存内恢复	局部	tools/test_dev_config.py
-U07	客户端	隐私、日志导出与诊断	source	README.zh-CN.md	隐私开关与问题报告	隔离账号、受控出站网络	关闭统计，导出诊断前检查隐私字段，核对网络目的地	未验	-
+U07	客户端	隐私、日志导出与诊断	source	README.zh-CN.md	隐私开关与问题报告	隔离账号、受控出站网络	关闭统计，导出诊断前检查隐私字段，核对网络目的地	局部	docs/NATIVE-EGRESS.zh-CN.md
 T01	工具	浏览器操作、桌面和系统权限	source	docs/dev-rules/browser-use.md	任务工具调用与系统权限提示	合成页面、测试桌面	打开页面并操作测试表单，接管、拒绝和取消均有对应状态	未验	-
 T02	工具	文件、终端、代码与版本管理	source	apps/desktop/src/main/terminal	任务里的工具与终端	一次性 Git 仓库及受限目录	执行本地命令，展示输出，保存代码与审查差异，撤权后拒绝	未验	-
 T03	工具	文档、表格、演示与预览	source	docs/product-rules/document-workshop-quality.md	工作坊、附件和内容预览	合成文档和表格数据	创建、编辑、重新打开并核对正文、表格数值和预览	未验	-

@@ -22,6 +22,7 @@ import { resolveUpdateChannel, type UpdateChannel } from '@cindy/maker-shared/up
 import { supportsBetaUpdateChannel } from '../shared/updateChannelCapability';
 import { createLogger } from './logger';
 import { getClientEndpoint } from './clientEndpointsService';
+import { nativeEndpointProfile } from '@cindy/maker-shared/client-endpoints';
 import { isBetaChannelEnabled } from './updateChannelStore';
 import { compareAppUpdateVersions, parseAppUpdateVersion } from './updateVersionPolicy';
 import { isRunningUnderArm64Translation } from './arm64Translation';
@@ -133,7 +134,7 @@ function currentUpdateChannel(): UpdateChannel {
 // 2026-07 退役 cdnInternalBaseUrl:内网加速镜像与 internal_test.txt 探测已下线,
 // 更新/hotfix 链一律直连 cdnBaseUrl。
 export function getBaseUrl(): string {
-  if (process.env.XDT_CDN_BASE_URL) return process.env.XDT_CDN_BASE_URL;
+  if (!nativeEndpointProfile && process.env.XDT_CDN_BASE_URL) return process.env.XDT_CDN_BASE_URL;
   return getClientEndpoint('cdnBaseUrl');
 }
 
@@ -231,18 +232,20 @@ async function requestManifest(
 ): Promise<Manifest | null> {
   if (isDev()) return null;
   if (signal?.aborted) return null;
+  const baseUrl = getBaseUrl();
+  if (nativeEndpointProfile && !baseUrl) return null;
 
   const channel = currentUpdateChannel();
   const channelSuffix = channel === 'release' ? '' : `-${channel}`;
   // Cache-bust: append timestamp to prevent Chromium / CDN serving stale manifest
-  const url = `${getBaseUrl()}/manifest-${platformKey}${channelSuffix}.json?t=${Date.now()}`;
+  const url = `${baseUrl}/manifest-${platformKey}${channelSuffix}.json?t=${Date.now()}`;
   // 快照发起时的代际:响应完成写 cached 前核对,期间切渠道则作废本次结果。
   const epochAtStart = manifestEpoch;
   log.info('Fetching (%s channel): %s', channel, url);
 
   return new Promise<Manifest | null>((resolve) => {
     try {
-      const request = net.request(url);
+      const request = nativeEndpointProfile ? net.request({ url, redirect: 'error', useSessionCookies: false }) : net.request(url);
       let body = '';
       let bodyBytes = 0;
       let settled = false;
@@ -400,10 +403,12 @@ function isUsableBetaManifest(manifest: Manifest): boolean {
 export function probeBetaManifest(timeoutMs = 8_000): Promise<boolean> {
   if (!supportsBetaUpdateChannel(process.platform, process.arch)) return Promise.resolve(false);
   if (isDev()) return Promise.resolve(true);
-  const url = `${getBaseUrl()}/manifest-${getPlatformKey()}-beta.json?t=${Date.now()}`;
+  const baseUrl = getBaseUrl();
+  if (nativeEndpointProfile && !baseUrl) return Promise.resolve(false);
+  const url = `${baseUrl}/manifest-${getPlatformKey()}-beta.json?t=${Date.now()}`;
   return new Promise<boolean>((resolve) => {
     try {
-      const request = net.request(url);
+      const request = nativeEndpointProfile ? net.request({ url, redirect: 'error', useSessionCookies: false }) : net.request(url);
       let body = '';
       let settled = false;
       const finish = (value: boolean, abortRequest = false): void => {

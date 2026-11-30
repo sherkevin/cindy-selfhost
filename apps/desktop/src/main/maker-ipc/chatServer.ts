@@ -1,4 +1,5 @@
 import { hostname } from 'node:os';
+import { fetchDesktopService, nativeSocketTrust } from '../nativeServiceTransport.js';
 import { createChatWorkPolling, createWorkRequestGate, WorkRequestDeferred } from './chatWorkPolling.js';
 import { BOT_GROUP_PERSONAL_REPLIES_ENABLED, chatGroupNotificationPreference, botGroupStopRunEpoch, canStopBotGroupWork, canStopBotGroupPlan, patchBotGroupMessageAttachments } from '@cindy/maker-shared/botGroupChat';
 import { extractPlainText } from './agentHandoff.js';
@@ -936,7 +937,8 @@ function createChatServer(local: BotGroupChatService, deps: BotGroupChatServiceD
       ...(actorId ? { 'X-Chat-Actor': actorId } : {}),
     };
     const body = data === undefined ? undefined : JSON.stringify(data);
-    return performChatHttpRequest({ url, method, headers, body }).then(async res => {
+    const fetchImpl = nativeSocketTrust(url.href) ? fetchDesktopService : undefined;
+    return performChatHttpRequest({ url, method, headers, body, fetchImpl }).then(async res => {
       if (!current()) throw new Error('OWNER_CHANGED');
       const status = res.status;
       const deadline = (status === 429 || status === 503) ? retryAfterDeadline({ headers: res.headers }) : undefined;
@@ -1497,7 +1499,7 @@ function createChatServer(local: BotGroupChatService, deps: BotGroupChatServiceD
     if (!current()) return;
     const url = new URL(`${config.baseUrl}/v1/ws`);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(url); socket = ws;
+    const ws = new WebSocket(url, nativeSocketTrust(url)); socket = ws;
     ws.on('open', () => {
       if (!current() || socket !== ws) { ws.close(); return; }
       ws.send(JSON.stringify({ type: 'auth', token: getAccessToken() }));

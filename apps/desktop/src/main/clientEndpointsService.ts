@@ -40,6 +40,7 @@
  * isDev 语义在此内联为 !app.isPackaged。
  */
 
+import { nativeSocketTrust, fetchPrivateManifest } from './nativeServiceTransport.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getInstanceConfig } from './instance-runtime/config.js';
@@ -214,6 +215,9 @@ function fetchFailedReason(detail: string): string {
 
 /** net.request 拉清单原文;任何失败(非 200 / 超时 / 异常)带错误码返回。 */
 function fetchTextViaNet(url: string, timeoutMs: number): Promise<ManifestFetchResult> {
+  if (nativeSocketTrust(url)) return fetchPrivateManifest(url, timeoutMs).catch(error => ({
+    ok:false, detail:describeFetchError(error), raw:rawFetchError(error),
+  }));
   return new Promise((resolve) => {
     try {
       const request = nativeEndpointProfile

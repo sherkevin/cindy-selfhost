@@ -1,4 +1,5 @@
 import { isDefinitiveRefreshError } from './authRefreshError.js';
+import { nativeEndpointProfile } from '@cindy/maker-shared/client-endpoints';
 import { fetchDesktopService } from './nativeServiceTransport.js';
 import { mapMembershipToAuthUser, type User, type CurrentUser } from '../shared/authUser.js';
 import { HOST_NOT_STARTED, readHostUnavailableReason, type HostUnavailable } from '../shared/hostStartFailure.js';
@@ -6594,6 +6595,7 @@ async function finishFreshLogin(
 
 /** 扫码登录二维码落到本机所属版本的官网下载页：系统相机扫码即可下载对应版本。 */
 function qrLoginDownloadPageUrl(): string {
+  if (nativeEndpointProfile) return nativeEndpointProfile[activeAuthRealm] + '/device-sign-in/';
   return new URL('/download/', getClientEndpoint('websiteUrl')).toString();
 }
 

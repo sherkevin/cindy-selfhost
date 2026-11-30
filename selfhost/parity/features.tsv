@@ -2,7 +2,7 @@ id	area	feature	evidence_type	upstream	entry	requires	acceptance	selfhost_status
 A01	身份	首次启动与本地模式	source	docs/product-rules/first-run-guide.md	全新配置进入向导	空用户目录、离线代理	完成引导并创建本地任务，重启仍能进入	未验	-
 A02	身份	账号登录、刷新与退出	source	packages/auth-client/src/client.ts	客户端登录设置	两个测试账号、自有认证服务	登录、刷新、退出后旧凭据失效，账号间数据隔离	局部	tests/UPSTREAM-AUTH.zh-CN.md
 A06	身份	预登记个人邮箱登录与群聊身份（原版 SDK）	source	packages/auth-client/src/emailLoginDiscovery.ts	个人邮箱发现、验证码、刷新及退出接口	本机测试 SMTP、自有 HTTPS 认证与群聊、原版 SDK	发现个人登录、从 SMTP 取码、登录、刷新后群聊返回同一成员，退出后三种旧凭据调用均返回 401	已验	tests/UPSTREAM-AUTH.zh-CN.md
-A03	身份	桌面回调与手机扫码	release	packages/auth-client/src/client.ts	桌面登录页和扫码入口	桌面、手机、测试账号	验证授权、手机领取、超时和取消，以及重复领取被拒	未验	-
+A03	身份	桌面回调与手机扫码	release	packages/auth-client/src/client.ts	桌面登录页和扫码入口	桌面、手机、测试账号	验证授权、手机领取、超时和取消，以及重复领取被拒	局部	chat/QR-LOGIN.zh-CN.md
 A04	身份	区域、版本和组织 SSO	source	docs/auth-realm-routing.md	登录页切换区域或组织	两套 issuer 与测试组织	发现组织、切区、退出，验证端点及原区域凭据边界	未验	-
 A05	身份	凭据保存与账号恢复	source	apps/desktop/src/main/authCredentialStoreHealth.ts	登录后重启客户端	隔离系统凭据存储	凭据重新装载，失效时重新验证而不丢失账号归属	未验	-
 C01	聊天	建群、邀请、退出与读权限	source	docs/product-rules/bot-group-chat.md	伙伴区发起群聊	两个人类账号、两个伙伴	创建两群，移除成员后验证历史和后续消息读取	局部	chat/INVITATIONS.zh-CN.md

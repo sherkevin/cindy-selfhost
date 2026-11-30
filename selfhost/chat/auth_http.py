@@ -82,6 +82,9 @@ def install_auth(app, store, delivery=None, region=None):
         check(isinstance(data,dict))
         return data
 
+    from qr_login import install_qr_login
+    install_qr_login(app, auth, region, payload)
+
     async def handle(request):
         path = request.path
         token = request.headers.get("Authorization","")

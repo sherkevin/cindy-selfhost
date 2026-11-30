@@ -28,6 +28,9 @@ CREATE TABLE IF NOT EXISTS login_sessions (
     access_hash TEXT NOT NULL UNIQUE, refresh_hash TEXT NOT NULL UNIQUE,
     access_until INTEGER NOT NULL, refresh_until INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS login_session_methods (
+    session TEXT PRIMARY KEY REFERENCES login_sessions(id) ON DELETE CASCADE, client TEXT NOT NULL, method TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS login_session_expiry ON login_sessions(refresh_until);
 CREATE TABLE IF NOT EXISTS login_limits (
     bucket TEXT PRIMARY KEY, start INTEGER NOT NULL, count INTEGER NOT NULL
@@ -114,15 +117,23 @@ class EmailAuth:
     def forget_code(self, email, nonce):
         self.db.execute("DELETE FROM login_codes WHERE email=? AND nonce=?", (email,nonce))
 
-    def issue(self, sid, actor, device, now, deadline):
+    def issue(self, sid, actor, device, now, deadline, *, client=None, method=None):
         access_until = min(now+ACCESS_SECONDS, deadline)
-        access = jwt.encode({"iss":"selfhost-chat","sub":actor,"sid":sid,"jti":uid(),
-                             "iat":now,"exp":access_until}, self.key, algorithm="HS256")
+        if client is None:
+            prior = self.db.execute("SELECT client,method FROM login_session_methods WHERE session=?", (sid,)).fetchone()
+            if prior:
+                client, method = prior
+        claims = {"iss":"selfhost-chat","sub":actor,"sid":sid,"jti":uid(),"iat":now,"exp":access_until}
+        if method:
+            claims["amr"] = [method]
+        access = jwt.encode(claims, self.key, algorithm="HS256")
         refresh = secrets.token_urlsafe(48)
         self.db.execute("""INSERT INTO login_sessions VALUES(?,?,?,?,?,?,?)
             ON CONFLICT(id) DO UPDATE SET access_hash=excluded.access_hash,refresh_hash=excluded.refresh_hash,
                 access_until=excluded.access_until""",
                         (sid,actor,device,digest(access),digest(refresh),access_until,deadline))
+        if client and method:
+            self.db.execute("INSERT OR IGNORE INTO login_session_methods VALUES(?,?,?)",(sid,client,method))
         return {"accessToken":access,"refreshToken":refresh,"membership":self.membership(actor)}
 
     def verify(self, body, peer):
@@ -140,7 +151,7 @@ class EmailAuth:
                     self.forget_code(email,row["nonce"])
                     self.db.execute("DELETE FROM login_sessions WHERE refresh_until<=?", (now,))
                     actor = self.db.execute("SELECT actor FROM login_emails WHERE email=?", (email,)).fetchone()[0]
-                    return {"status":"ok", **self.issue(uid(),actor,device,now,now+REFRESH_SECONDS)}
+                    return {"status":"ok", **self.issue(uid(),actor,device,now,now+REFRESH_SECONDS,client=body["clientType"],method="email")}
                 self.db.execute("UPDATE login_codes SET attempts=attempts+1 WHERE email=?", (email,))
         # Failed guesses and their rate limits must commit before reporting the error.
         raise ApiError(401, "INVALID_CODE")

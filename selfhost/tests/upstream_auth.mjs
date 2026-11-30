@@ -21,7 +21,7 @@ async function directFetch(url, options) {
 }
 const client = new CindyAuthClient({
   baseUrl: apiOrigin.href.replace(/\/$/, ''), region: 'global', deviceId: randomUUID(),
-  clientType: 'mobile', locale: 'en', capabilities: ['signup_confirmation_v1'], fetch: directFetch,
+  clientType: process.env.AUTH_TEST_QR === '1' ? 'desktop' : 'mobile', locale: 'en', capabilities: ['signup_confirmation_v1'], fetch: directFetch,
 });
 const provider = await client.getProviders();
 assert.equal(provider.region, 'global');
@@ -58,6 +58,10 @@ assert.equal(before.status, 200);
 const { actor } = await before.json();
 assert.equal(actor.kind, 'human');
 assert.equal(typeof actor.id, 'string');
+if (process.env.AUTH_TEST_QR === '1') {
+  const { verifyQrFlow } = await import('./upstream_qr.mjs');
+  await verifyQrFlow(createRequire(import.meta.url)(process.argv[2]), client, login, apiOrigin, directFetch);
+}
 const refreshed = await client.refresh(login.refreshToken);
 assert.equal(refreshed.membership.id, me.membership.id);
 assert(refreshed.refreshToken !== login.refreshToken, 'Refresh credential must rotate');

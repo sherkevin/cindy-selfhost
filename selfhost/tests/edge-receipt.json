@@ -9,6 +9,22 @@
     },
     {
       "result": "PASS",
+      "qr": "original desktop/mobile auth SDK and QR URL codec over HTTPS",
+      "asserted": [
+        "owner-only URL",
+        "independent device identity",
+        "visible approval request",
+        "duplicate claim denied",
+        "independent poll proof",
+        "approved once",
+        "QR method persists across refresh",
+        "denial",
+        "independent logout"
+      ],
+      "physicalScan": false
+    },
+    {
+      "result": "PASS",
       "client": "@cindy/auth-client v0.1.150",
       "checks": [
         "providers",
@@ -45,6 +61,101 @@
         [
           "POST",
           "/global/auth/api/auth/email/verify-code",
+          200
+        ],
+        [
+          "GET",
+          "/global/auth/api/me",
+          200
+        ],
+        [
+          "POST",
+          "/global/auth/api/auth/qr-login/handoffs",
+          200
+        ],
+        [
+          "POST",
+          "/global/auth/api/auth/qr-login/handoffs/:id/state",
+          200
+        ],
+        [
+          "POST",
+          "/global/auth/api/auth/qr-login/handoffs/:id/claim",
+          200
+        ],
+        [
+          "POST",
+          "/global/auth/api/auth/qr-login/handoffs/:id/claim",
+          409
+        ],
+        [
+          "POST",
+          "/global/auth/api/auth/qr-login/handoffs/:id/state",
+          200
+        ],
+        [
+          "POST",
+          "/global/auth/api/auth/qr-login/handoffs/:id/poll",
+          200
+        ],
+        [
+          "POST",
+          "/global/auth/api/auth/qr-login/handoffs/:id/poll",
+          401
+        ],
+        [
+          "POST",
+          "/global/auth/api/auth/qr-login/handoffs/:id/decision",
+          200
+        ],
+        [
+          "POST",
+          "/global/auth/api/auth/qr-login/handoffs/:id/poll",
+          200
+        ],
+        [
+          "GET",
+          "/global/auth/api/me",
+          200
+        ],
+        [
+          "POST",
+          "/global/auth/api/auth/qr-login/handoffs/:id/poll",
+          200
+        ],
+        [
+          "POST",
+          "/global/auth/api/auth/qr-login/handoffs",
+          403
+        ],
+        [
+          "POST",
+          "/global/auth/api/auth/refresh",
+          200
+        ],
+        [
+          "POST",
+          "/global/auth/api/auth/qr-login/handoffs",
+          200
+        ],
+        [
+          "POST",
+          "/global/auth/api/auth/qr-login/handoffs/:id/claim",
+          200
+        ],
+        [
+          "POST",
+          "/global/auth/api/auth/qr-login/handoffs/:id/decision",
+          200
+        ],
+        [
+          "POST",
+          "/global/auth/api/auth/qr-login/handoffs/:id/poll",
+          200
+        ],
+        [
+          "POST",
+          "/global/auth/api/auth/logout",
           200
         ],
         [

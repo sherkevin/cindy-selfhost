@@ -50,7 +50,7 @@ python server.py --db ./local-state/chat.sqlite revoke-sessions ACTOR_ID
 
 The account may sign in again using its enrolled mailbox. Legacy `init-user` creates a separate, actor-scoped bootstrap key for CLI integrations. Existing keys retain their previous lifetime until revoked; new email enrollments do not create this key.
 
-This implementation covers one pre-enrolled personal identity per email. Organization SSO, public signup, social providers, SMS, QR-code login, account switching, profile editing, central OIDC discovery/JWKS, and account recovery are separate contracts. Token signatures and credential storage belong to this single self-hosted service.
+This implementation covers one pre-enrolled personal identity per email. Organization SSO, public signup, social providers, SMS, account switching, profile editing, central OIDC discovery/JWKS, and account recovery are separate contracts. Token signatures and credential storage belong to this single self-hosted service.
 
 ## Source contracts
 
@@ -58,3 +58,5 @@ This implementation covers one pre-enrolled personal identity per email. Organiz
 - [Provider, login result and membership schemas](https://github.com/makecindy/cindy/blob/v0.1.150/packages/auth-client/src/types.ts)
 - [Token refresh and current user requests](https://github.com/makecindy/cindy/blob/v0.1.150/packages/auth-client/src/client.ts#L517-L595)
 - [Logout request](https://github.com/makecindy/cindy/blob/v0.1.150/packages/auth-client/src/client.ts#L713-L722)
+
+The desktop-approved QR flow uses the same personal identity and an independent mobile session. [Self-hosted QR login and acceptance](QR-LOGIN.zh-CN.md)

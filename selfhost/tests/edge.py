@@ -93,7 +93,7 @@ async def verify(args, temp):
                             raise RuntimeError("Native manifest verification failed")
                         proc = await asyncio.create_subprocess_exec("node", str(HERE / "upstream_auth.mjs"),
                                 str(temp / "auth.cjs"), env={**common, "AUTH_TEST_API": manifest["authApiBaseUrl"],
-                                "AUTH_TEST_CHAT": origin, "AUTH_TEST_EMAIL": recipient}, stdin=asyncio.subprocess.PIPE)
+                                "AUTH_TEST_CHAT": origin, "AUTH_TEST_EMAIL": recipient, "AUTH_TEST_QR": "1"}, stdin=asyncio.subprocess.PIPE)
                         await deliver_and_wait(proc, mailbox.delivery)
                         proc = await asyncio.create_subprocess_exec("node", str(HERE / "upstream_mobile.mjs"),
                                 str(mobile), env={**common, "MOBILE_TEST_BASE": origin + "/v1",

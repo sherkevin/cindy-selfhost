@@ -25,6 +25,7 @@ BLOBS = {
     "client.ts": "6f6668db501d5b8cfdb125d9aef837d78ef6869c",
     "types.ts": "af0da65a03c2766bc6e0c842f1f49e0c7d5183ea",
     "emailLoginDiscovery.ts": "4147a4c394d5eed283ff47235cbccc445c8d07d2",
+    "qrLoginPayload.ts": "a85c224603fd82e228d2e0d81cba12bd95a47446",
     "email.ts": "02b85450f4377c655a799be2ffb1b1924b469057",
 }
 
@@ -44,6 +45,7 @@ def bundle_auth_client(upstream, esbuild, zod, bundle):
     entry = bundle.with_name("auth-entry.mjs")
     entry.write_text(
         f"export {{ CindyAuthClient, AuthApiError }} from {json.dumps((root / 'src/client.ts').as_posix())};\n"
+        f"export {{ encodeQrLoginUrl, decodeQrLoginUrl }} from {json.dumps((root / 'src/qrLoginPayload.ts').as_posix())};\n"
         f"export {{ discoverEmailLogin }} from {json.dumps((root / 'src/emailLoginDiscovery.ts').as_posix())};\n",
         encoding="utf-8")
     subprocess.run([esbuild, str(entry), "--bundle", "--platform=node",

@@ -48,6 +48,14 @@ ${origin} {
         rewrite * /endpoint.json
         file_server
     }
+    handle /device-sign-in/ {
+        header Cache-Control no-store
+        header Referrer-Policy no-referrer
+        header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+        root * ./public
+        rewrite * /qr-login.html
+        file_server
+    }
     @regionalIdentity path /${region}/auth/api/auth/* /${region}/auth/api/me
     handle @regionalIdentity {
         uri strip_prefix /${region}/auth
@@ -66,6 +74,10 @@ const dest = path.resolve(values.out);
 fs.mkdirSync(dest, { mode: 0o700 });
 fs.mkdirSync(path.join(dest, 'public'));
 fs.writeFileSync(path.join(dest, 'Caddyfile'), caddy);
+fs.writeFileSync(path.join(dest, 'public/qr-login.html'), `<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>从手机登录</title><main><h1>从手机登录</h1><p>打开手机上的自建 Cindy，选择扫码登录，然后扫描电脑上的二维码。</p>
+<p>电脑会显示申请登录的设备。请核对设备名称，再选择允许。</p></main></html>`);
 for (const [name, value] of [['public/endpoint.json', manifest], ['native-endpoint-profile.json', profile]]) {
   fs.writeFileSync(path.join(dest, name), JSON.stringify(value, null, 2) + '\n');
 }

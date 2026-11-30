@@ -1,0 +1,127 @@
+{
+  "caddyVersion": "v2.11.9",
+  "publicDeployment": false,
+  "tests": [
+    {
+      "result": "PASS",
+      "nativeDiscovery": "network",
+      "manifestRequests": 1
+    },
+    {
+      "result": "PASS",
+      "client": "@cindy/auth-client v0.1.150",
+      "checks": [
+        "providers",
+        "organization-to-personal email discovery",
+        "real SMTP delivery",
+        "email code verification",
+        "auth identity",
+        "chat bearer",
+        "refresh rotation",
+        "same chat actor after refresh",
+        "logout revokes auth/chat/refresh"
+      ],
+      "authRequests": [
+        [
+          "GET",
+          "/global/auth/api/auth/providers",
+          200
+        ],
+        [
+          "POST",
+          "/global/auth/api/auth/sso/discovery",
+          404
+        ],
+        [
+          "POST",
+          "/global/auth/api/auth/discovery",
+          200
+        ],
+        [
+          "POST",
+          "/global/auth/api/auth/email/request-code",
+          200
+        ],
+        [
+          "POST",
+          "/global/auth/api/auth/email/verify-code",
+          200
+        ],
+        [
+          "GET",
+          "/global/auth/api/me",
+          200
+        ],
+        [
+          "POST",
+          "/global/auth/api/auth/refresh",
+          200
+        ],
+        [
+          "POST",
+          "/global/auth/api/auth/logout",
+          200
+        ],
+        [
+          "GET",
+          "/global/auth/api/me",
+          401
+        ],
+        [
+          "POST",
+          "/global/auth/api/auth/refresh",
+          401
+        ]
+      ]
+    },
+    {
+      "upstream": "makecindy/cindy v0.1.150",
+      "commit": "49da5e4cefdedc7b486e1371c8e8bc5e5dcf2815",
+      "result": "PASS",
+      "clientMethods": [
+        "me",
+        "list",
+        "send",
+        "history",
+        "message",
+        "react"
+      ],
+      "checks": [
+        "identity",
+        "room discovery",
+        "targeted mention",
+        "idempotent write",
+        "second-client history",
+        "message detail",
+        "WSS authenticated actor",
+        "WSS live message event",
+        "reaction add/remove",
+        "WSS reaction event"
+      ],
+      "httpStatusCodes": [
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200
+      ]
+    },
+    {
+      "result": "PASS",
+      "binding": "IPv4 loopback only",
+      "tls": "IP SAN, explicit client trust",
+      "identityRegion": "global",
+      "unservedPathsRejected": 5,
+      "unauthenticatedChat": 401
+    }
+  ]
+}

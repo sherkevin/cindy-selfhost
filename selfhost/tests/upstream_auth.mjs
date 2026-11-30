@@ -20,7 +20,7 @@ async function directFetch(url, options) {
   return response;
 }
 const client = new CindyAuthClient({
-  baseUrl: apiOrigin.origin, region: 'global', deviceId: randomUUID(),
+  baseUrl: apiOrigin.href.replace(/\/$/, ''), region: 'global', deviceId: randomUUID(),
   clientType: 'mobile', locale: 'en', capabilities: ['signup_confirmation_v1'], fetch: directFetch,
 });
 const provider = await client.getProviders();

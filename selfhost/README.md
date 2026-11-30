@@ -17,6 +17,8 @@ python selfhost/chat/server.py --db "$HOME/.local/share/cindy-selfhost/chat.sqli
 
 Windows PowerShell 使用 `py -3 -m venv .venv`，再用 `.\.venv\Scripts\python.exe` 运行上述 Python 命令，数据路径可设为 `"$env:LOCALAPPDATA/CindySelfhost/chat.sqlite"`。每次运行 `init-user` 都创建一个独立账号，请保存首次输出的本地测试令牌。服务监听 `127.0.0.1`，SQLite 保存用户、伙伴、群、消息、读位和执行记录。要使用邮箱验证码登录，管理员可用 `bind-email` 给已有账号绑定邮箱，或用 `init-email` 新建账号。[邮箱与邮件服务器配置](chat/AUTH.md)
 
+需要让只能出站的 Windows、VIP 或原生客户端接入同一个服务时，可按[单 IP HTTPS 入口](deploy/README.zh-CN.md)生成 Caddy 配置和原生服务清单。
+
 ## 可以复核的行为
 
 | 功能 | 已验证范围 |

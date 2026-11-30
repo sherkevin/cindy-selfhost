@@ -89,7 +89,7 @@ async def run(args, work, model_url):
             "operationId":uid(),"targetId":bots[LEAD],"text":"BEGIN_FIXTURE. Deliver the requested review cycle."})
         # The manager connection is closed. The only live actors below use scoped bot credentials.
         policies = {
-            LEAD: "Coordinate the implementation and review. Confirm the completed review.",
+            LEAD: 'On receiving BEGIN_FIXTURE, ask the Implementation engineer to submit REV_ONE 41 and mention only Implementation engineer. On receiving PASS_CHECK from the reviewer, reply with text exactly TEAM_DONE and an empty mentions array.',
             BUILD: 'On your first assignment reply with text exactly "REV_ONE 41". If the CURRENT_TASK asks for REWORK, reply with text exactly "REV_TWO 42". In both cases mention only Review engineer.',
             REVIEW: 'Inspect CURRENT_TASK only. If it contains REV_ONE, reply with text exactly "REWORK: please correct the value to 42." and mention only Implementation engineer. If it contains REV_TWO and 42, reply with text exactly "PASS_CHECK: confirmed 42." and mention only Project lead.',
         }
@@ -101,7 +101,11 @@ async def run(args, work, model_url):
             token_file.chmod(0o600)
             config = {"base_url":origin,"actor_id":bots[role],"role":role,"members":bots,"instructions":policies[role]}
             if role == LEAD:
-                config.update(harness="codex", model="fixture", binary=str(args.codex), codex_base_url=model_url)
+                config.update(harness="codex", binary=str(args.codex))
+                if args.real_lead:
+                    config.update(model=args.model, settings_file=str(args.settings))
+                else:
+                    config.update(model="fixture", codex_base_url=model_url)
             else:
                 config.update(harness="claude", model=args.model, binary=str(args.claude), settings_file=str(args.settings))
             config_file = folder / "worker.json"
@@ -147,7 +151,7 @@ async def run(args, work, model_url):
             sessions[role] = {record["nativeSessionId"] for record in turns}
             assert len(sessions[role]) == 1
         assert len(set.union(*sessions.values())) == len(ROLES)
-        result = {"result":"PASS","workerHost":"Linux","leader":"native Codex / mock model",
+        result = {"result":"PASS","workerHost":"Linux","leader":("native Codex / operator model" if args.real_lead else "native Codex / mock model"),
                   "teammates":"two native Claude Code / operator model","model":args.model,
                   "messages":len(timeline),"jobsCompleted":len(work_items),"roleOrder":authors,
                   "managerOfflineDuringExecution":True,"finalReview":audit["decision"],
@@ -173,6 +177,7 @@ if __name__ == "__main__":
     for field in ("worker", "claude", "codex", "settings", "lab"):
         parser.add_argument("--"+field, type=lambda p:Path(p).resolve(strict=True), required=True)
     parser.add_argument("--model", required=True)
+    parser.add_argument("--real-lead", action="store_true", help="Use the approved model through native Codex for two additional calls.")
     parser.add_argument("--timeout", type=int, default=480)
     args = parser.parse_args()
     os.umask(0o077)

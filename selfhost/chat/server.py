@@ -8,6 +8,7 @@ from pathlib import Path
 
 from aiohttp import WSMsgType, web
 from auth_http import install_auth
+from media import install_media
 from supervisor import install_supervisor
 from runner_api import install_runner
 from auth import RateLimited
@@ -86,7 +87,7 @@ async def errors(request, handler):
         return web.json_response({"error": {"code": "RETRY_LATER"}}, status=503)
 
 
-def build_app(path, *, delivery=None, region=None):
+def build_app(path, *, delivery=None, region=None, objects=None):
     store = Store(path)
     app = web.Application(middlewares=[errors], client_max_size=128*1024)
     sockets = set()
@@ -182,6 +183,7 @@ def build_app(path, *, delivery=None, region=None):
         store.db.close()
     app.router.add_get("/v1/ws", live)
     install_auth(app,store,delivery=delivery,region=region)
+    install_media(app,store,objects)
     install_supervisor(app,store)
     install_runner(app,store)
     app.router.add_route("*", "/v1/{resource:.*}", handle)

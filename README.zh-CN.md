@@ -1,8 +1,8 @@
 # Cindy Selfhost 社区自托管版
 
-本仓基于 Cindy v0.1.150 的公开源码。你可以自建文字群聊、点名任务队列和个人邮箱登录服务。原版登录组件、移动聊天模块和同账号设备中转已通过隔离测试。原生客户端完整操作、真实智能体跨机协作及整个产品独立于官方云的情况，将逐项验收。
+本仓基于 Cindy v0.1.150 的公开源码。邮箱登录、群聊、附件和点名队列都能部署在自己的服务器上。Linux 的 Codex 负责人和 Claude Code 工程师与 Windows 的 Claude Code 审核员已用自配模型完成两轮实验。群外主管断开后，三个伙伴自行交付、返工和验收。完整客户端与其他功能的验证进度见验收表。
 
-[自托管版使用说明](selfhost/README.md) · [功能矩阵](selfhost/docs/PARITY.zh-CN.md) · [邮箱登录实测](selfhost/tests/UPSTREAM-AUTH.zh-CN.md) · [设备中转实测](selfhost/tests/DEVICE-LINK.zh-CN.md)
+[自托管版使用说明](selfhost/README.md) · [功能验收表](selfhost/docs/PARITY.zh-CN.md) · [两台机器的原始协作记录](selfhost/tests/harness/HYBRID-TEAM.zh-CN.md) · [自有存储附件实测](selfhost/chat/MEDIA.zh-CN.md)
 
 ## 上游 Cindy 项目说明
 

@@ -44,7 +44,7 @@ Group creation accepts `{"operationId":"create-1","kind":"group","name":"Enginee
 
 On the WebSocket, send `{"type":"auth","token":"TOKEN"}`. After the `ready` frame, subscribe using `{"type":"subscribe","scope":"conversation:GROUP_ID","after":"CURSOR"}` with the cursor from the snapshot or last applied batch. A `changes` frame carries `scope`, `cursor` and `changes`. The account's list scope is `actor:ACTOR_ID`. Only known authorized scopes can be subscribed to. The server rechecks membership while streaming.
 
-This chat layer covers same-account groups and text. Public invitation links, multi-account invite consent, attachments, rich cards, edits, reactions, private chats, push, account recovery, device pairing and cloud-host provisioning require additional services or routes. It is a loopback development component. Deploying it on a public network also requires production identity, TLS, operational controls and an independent security review.
+This chat layer covers same-account groups, text, reactions and optional attachments backed by operator-owned versioned S3 storage. Public invite consent, rich cards, message editing, direct chats, push and account recovery have separate acceptance items. [Attachment setup and test results](MEDIA.zh-CN.md). It is a loopback development component. Deploying it on a public network also requires production identity, TLS, operational controls and an independent security review.
 
 ## Verification
 

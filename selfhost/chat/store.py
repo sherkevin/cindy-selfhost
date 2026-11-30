@@ -100,6 +100,8 @@ class Store:
         self.auth = EmailAuth(self)
         from work_queue import GroupWork
         self.work = GroupWork(self)
+        from media import MediaRecords
+        self.media = MediaRecords(self)
 
     @contextmanager
     def transaction(self, write=False):
@@ -287,11 +289,15 @@ class Store:
         a = self.actor(actor)
         text_limit = 16000 if a["kind"] == "bot" else 8000
         for block in blocks:
+            check(isinstance(block, dict))
+            if block.get("type") == "media":
+                self.media.attach(room, actor, block)
+                continue
             # The stock host retries without its optional work-record locator on INVALID_PARAMS.
             check(isinstance(block, dict) and set(block) == {"type","text"} and block["type"] == "text",
                   "INVALID_PARAMS", 400)
             string(block["text"], text_limit)
-        check(sum(len(b["text"]) for b in blocks) <= text_limit)
+        check(sum(len(b["text"]) for b in blocks if b["type"] == "text") <= text_limit)
         mentions = body.get("mentions", [])
         check(isinstance(mentions, list) and len(mentions) <= 100)
         for mentioned in mentions:

@@ -1,13 +1,13 @@
-"""Text-only native Linux harness adapters. No command is accepted from chat."""
+"""Text-only native harness adapters. No command is accepted from chat."""
 import json
 import os
 from pathlib import Path
 import re
-import signal
 import subprocess
 import time
 from urllib.parse import urlsplit
 import uuid
+from platform_runtime import check_native, local_environment, managed_process, verify_access
 
 
 def policy(config):
@@ -37,10 +37,23 @@ def trusted_config_file(path):
     path = Path(path)
     if not path.is_absolute():
         raise ValueError("Expected an absolute operator-owned config path")
-    stat = path.stat()
-    if stat.st_uid != os.geteuid() or stat.st_mode & 0o022:
-        raise ValueError("Operator file must be locally owned and protected against other writers")
+    verify_access(path, False)
     return path
+
+
+def approved_route(config):
+    settings = json.loads(trusted_config_file(config["settings_file"]).read_text())
+    if settings.get("model") != config["model"]:
+        raise ValueError("Selected model differs from authorized model configuration")
+    route = settings["env"]
+    url = custom_url(route["ANTHROPIC_BASE_URL"])
+    hostname = urlsplit(url).hostname.lower()
+    if hostname == "api.anthropic.com" or hostname.endswith(".makecindy.com") or hostname == "makecindy.com":
+        raise ValueError("Expected the operator's custom model endpoint")
+    secrets = {name:route[name] for name in ("ANTHROPIC_API_KEY","ANTHROPIC_AUTH_TOKEN") if route.get(name)}
+    if not secrets:
+        raise ValueError("No approved custom model credentials")
+    return url, secrets
 
 
 def profile(config, workspace):
@@ -53,29 +66,25 @@ def profile(config, workspace):
         path = workspace / var.lower()
         path.mkdir(mode=0o700, parents=True, exist_ok=True)
         env[var] = str(path)
+    local_environment(env, workspace)
     if config["harness"] == "claude":
-        path = trusted_config_file(config["settings_file"])
-        settings = json.loads(path.read_text())
-        if settings.get("model") != config["model"]:
-            raise ValueError("Selected model differs from authorized Claude configuration")
-        route = settings["env"]
-        env["ANTHROPIC_BASE_URL"] = custom_url(route["ANTHROPIC_BASE_URL"])
-        hostname = urlsplit(env["ANTHROPIC_BASE_URL"]).hostname.lower()
-        if hostname == "api.anthropic.com" or hostname.endswith(".makecindy.com") or hostname == "makecindy.com":
-            raise ValueError("Expected the operator's custom model endpoint")
-        for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
-            if route.get(name):
-                env[name] = route[name]
-        if "ANTHROPIC_AUTH_TOKEN" not in env and "ANTHROPIC_API_KEY" not in env:
-            raise ValueError("No approved custom model credentials")
+        env["ANTHROPIC_BASE_URL"], credentials = approved_route(config)
+        env.update(credentials)
+        if os.name == "nt" and "git_bash_path" in config:
+            shell = Path(config["git_bash_path"])
+            if not shell.is_absolute() or shell.name.lower() != "bash.exe":
+                raise ValueError("Expected an explicit Git Bash installation")
+            check_native(shell)
+            env["CLAUDE_CODE_GIT_BASH_PATH"] = str(shell)
     elif config["harness"] == "codex":
         url = custom_url(config["codex_base_url"], only_loopback=True)
         env.update({"HTTP_PROXY":"http://127.0.0.1:1", "HTTPS_PROXY":"http://127.0.0.1:1",
                     "NO_PROXY":"localhost,127.0.0.1,::1"})
-        text = (f'model = {json.dumps(config["model"])}\nmodel_provider = "local_fixture"\n'
+        env["CINDY_RUNNER_BRIDGE_TOKEN"] = config["_guard_key"]
+        text = (f'model = {json.dumps(config["model"])}\nmodel_provider = "text_bridge"\n'
                 'approval_policy = "never"\nsandbox_mode = "read-only"\n'
                 f'developer_instructions = {json.dumps(policy(config), ensure_ascii=False)}\n'
-                '[model_providers.local_fixture]\nname = "Local fixture"\n'
+                '[model_providers.text_bridge]\nname = "Operator text bridge"\nenv_key = "CINDY_RUNNER_BRIDGE_TOKEN"\n'
                 f'base_url = {json.dumps(url)}\nwire_api = "responses"\n'
                 'request_max_retries = 0\nstream_max_retries = 0\nsupports_websockets = false\n'
                 '[analytics]\nenabled = false\n[feedback]\nenabled = false\n')
@@ -101,9 +110,7 @@ def native_turn(config, lane, current, prompt, pulse):
     binary = Path(config["binary"])
     if not binary.is_absolute():
         raise ValueError("Expected absolute native harness path")
-    with binary.open("rb") as source:
-        if source.read(4) != b"\x7fELF":
-            raise ValueError("Provide a native Linux binary")
+    check_native(binary)
     env = profile(config, lane)
     cwd = lane / "work"
     cwd.mkdir(mode=0o700, exist_ok=True)
@@ -120,10 +127,9 @@ def native_turn(config, lane, current, prompt, pulse):
             cmd.append(current)
         cmd.append("-")
     # Pass group data to stdin. It cannot select an executable, option, or file path.
-    proc = subprocess.Popen(cmd, cwd=cwd, env=env, start_new_session=True, stdin=subprocess.PIPE,
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
     stop_at = time.monotonic() + 240
-    try:
+    with managed_process(cmd, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, text=True, encoding="utf-8") as proc:
         next_input = prompt
         while True:
             try:
@@ -134,14 +140,6 @@ def native_turn(config, lane, current, prompt, pulse):
                 if time.monotonic() >= stop_at:
                     raise TimeoutError("Model turn timed out")
                 pulse()
-    finally:
-        if proc.poll() is None:
-            os.killpg(proc.pid, signal.SIGTERM)
-            try:
-                proc.wait(3)
-            except subprocess.TimeoutExpired:
-                os.killpg(proc.pid, signal.SIGKILL)
-                proc.wait(3)
     if proc.returncode:
         raise RuntimeError("Native harness exited unsuccessfully")
     if config["harness"] == "claude":

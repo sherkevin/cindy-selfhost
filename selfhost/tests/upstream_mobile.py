@@ -24,7 +24,7 @@ SUBSCRIPTION = "apps/mobile/src/chat/chatServerSubscription.ts"
 SUBSCRIPTION_BLOB = "d418f57bd0707777d2199ebf2db19a6b930c5fd0"
 
 
-def build_client(upstream, workspace, esbuild):
+def build_client(upstream, workspace, esbuild, *, media=False):
     ancestry = subprocess.run(
         ["git", "-C", str(upstream), "merge-base", "--is-ancestor", REVISION, "HEAD"],
         capture_output=True, text=True,
@@ -34,7 +34,12 @@ def build_client(upstream, workspace, esbuild):
             f"Cannot verify that this checkout descends from Cindy v0.1.150 ({REVISION}). "
             "Use the release or a descendant with the connecting Git history available locally."
         )
-    for path, expected in [(CLIENT, CLIENT_BLOB), (SUBSCRIPTION, SUBSCRIPTION_BLOB)]:
+    checked = [(CLIENT, CLIENT_BLOB), (SUBSCRIPTION, SUBSCRIPTION_BLOB)]
+    upload = "apps/mobile/src/chat/chatServerUpload.ts"
+    if media:
+        checked.extend([(upload,"3fa96a42946ee0a749551fba4d040379c77a7405"),
+                        ("apps/mobile/src/session/attachments.ts","bb7d8a7f4289bcf1d5283185d2cadc583be2f4d9")])
+    for path, expected in checked:
         source = (upstream / path).read_bytes().replace(b"\r\n", b"\n")
         blob = hashlib.sha1(f"blob {len(source)}\0".encode() + source).hexdigest()
         if blob != expected:
@@ -47,6 +52,9 @@ const unsupported = () => { throw new Error("Unexpected mobile presentation/cach
 module.exports = { t: unsupported, mobileMarkdownPreviewText: unsupported, noteChatServerMediaAuthorized: unsupported }
 """, encoding="utf-8")
     (workspace / "chatServerMediaCache.js").write_bytes(display.read_bytes())
+    if media:
+        (workspace / "chatServerMediaCache.js").write_text(
+            "exports.noteChatServerMediaAuthorized = () => {};\n", encoding="utf-8")
     shared = upstream / "packages/maker-shared/src"
     aliases = {
         "@cindy/maker-shared/*": [(shared / "*").as_posix()],
@@ -58,9 +66,19 @@ module.exports = { t: unsupported, mobileMarkdownPreviewText: unsupported, noteC
         "i18next": [display.as_posix()],
     }
     config = workspace / "tsconfig.json"
+    if media:
+        aliases.update({
+            "@/session/*":[(upstream / "apps/mobile/src/session/*").as_posix()],
+            "@/i18n":[display.as_posix()],
+            "@cindy/device-link":[(upstream / "packages/device-link/src/index.ts").as_posix()],
+            "@cindy/device-link-protocol":[(upstream / "packages/device-link-protocol/src/index.ts").as_posix()],
+            "@cindy/maker-shared/path-text":[(shared/"pathText.ts").as_posix()]})
     config.write_text(json.dumps({"compilerOptions": {"paths": aliases}}), encoding="utf-8")
     bundle = workspace / "client.cjs"
-    for path, out in [(CLIENT, bundle), (SUBSCRIPTION, workspace / "subscription.cjs")]:
+    targets = [(CLIENT, bundle), (SUBSCRIPTION, workspace / "subscription.cjs")]
+    if media:
+        targets.append((upload, workspace / "upload.cjs"))
+    for path, out in targets:
         subprocess.run([
             esbuild, str(upstream / path), "--bundle", "--platform=node", "--target=node22",
             "--format=cjs", "--external:./chatServerMediaCache", f"--tsconfig={config}",

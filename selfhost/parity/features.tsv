@@ -9,7 +9,7 @@ C01	聊天	建群、邀请、退出与读权限	source	docs/product-rules/bot-gr
 C02	聊天	文本收发、历史、读位与离线补取	source	apps/mobile/src/chat/chatServerClient.ts	群聊消息区	两个测试客户端、持久库	发消息，另一端接收，断线期间发新消息，重连后一次补齐	局部	tests/upstream_mobile.py
 C03	聊天	群实时订阅、重连与授权范围	source	apps/mobile/src/chat/chatServerSubscription.ts	群详情实时事件	自有 HTTPS 与 WSS 服务	订阅、断线、重连，检查事件游标、补取与房间隔离	局部	tests/upstream_mobile.py
 C04	聊天	话题列表、成员搜索、反应与外链展示	release	docs/product-rules/bot-group-chat.md	群内话题和消息菜单	有话题与未读的测试群	查看话题未读分割，拼音查成员，表情反应与链接可点击	局部	tests/UPSTREAM-MOBILE.zh-CN.md
-C05	聊天	图片、文件及移动媒体	source	apps/mobile/src/chat/chatServerUpload.ts	群消息上传与预览	测试附件、自有对象存储	由另一成员下载并校验内容，移除成员后下载授权失效	未验	-
+C05	聊天	图片、文件及移动媒体	source	apps/mobile/src/chat/chatServerUpload.ts	群消息上传与预览	测试附件、自有对象存储	由另一成员下载并校验内容，移除成员后下载授权失效	局部	chat/MEDIA.zh-CN.md
 C06	聊天	定向点名、派工与幂等	source	docs/product-rules/bot-group-chat.md	在群内点名伙伴	目标伙伴、持久消息队列	检查消息目标与任务认领，重复提交得到同一消息并只执行一次	局部	chat/test_work_queue.py
 C07	聊天	群规划、分工、重试与验收	source	docs/product-rules/bot-group-chat.md	群内交办大任务	两种真实引擎、独立执行机	拆解、并行执行、返工、审核和验收可追溯，中途控制端退出	局部	tests/harness/TEAM.zh-CN.md
 C08	聊天	群外管理与跨群会话隔离	requirement	docs/product-rules/bot-group-chat.md	外部负责人派单及查状态	分权限管理账号、同一伙伴两个群	外部不入群建群和派单，两个群运行同伙伴，并核对两个执行会话	局部	supervisor-mcp/README.zh-CN.md

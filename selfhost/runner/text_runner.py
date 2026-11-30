@@ -1,18 +1,21 @@
-"""Linux worker for one project-scoped runner credential. Group text cannot supply commands."""
+"""Native worker for one project-scoped runner credential. Group text cannot supply commands."""
 import argparse
 from contextlib import nullcontext
 import hashlib
 import http.client
 import json
 import os
+import secrets
 from pathlib import Path
 import sqlite3
 import sys
 import time
+import traceback
 from urllib.parse import quote, urlencode, urlsplit
 import uuid
 
-from model_adapters import custom_url, native_turn, trusted_config_file, turn_prompt
+from model_adapters import approved_route, custom_url, native_turn, trusted_config_file, turn_prompt
+from platform_runtime import private_dir, state_lock, verify_access
 from text_only_proxy import codex_text_only
 
 
@@ -71,6 +74,7 @@ class Worker:
         self.db.row_factory = sqlite3.Row
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS sessions(lane TEXT PRIMARY KEY, native TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS lane_storage(id INTEGER PRIMARY KEY, lane TEXT NOT NULL UNIQUE);
             CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, lane TEXT NOT NULL, status TEXT NOT NULL,
                 native TEXT, result TEXT, mentions TEXT);
         """)
@@ -131,9 +135,28 @@ class Worker:
                 self.db.execute("INSERT INTO jobs(id,lane,status) VALUES(?,?,'starting')", (job_id, lane))
             try:
                 heartbeat()
-                lane_dir = self.state / "sessions" / lane
+                if os.name == "nt":
+                    # Windows native transcript names alone use ~80 characters.
+                    # An immutable integer directory keeps them inside MAX_PATH.
+                    with self.db:
+                        self.db.execute("INSERT OR IGNORE INTO lane_storage(lane) VALUES(?)", (lane,))
+                    local_id = self.db.execute("SELECT id FROM lane_storage WHERE lane=?", (lane,)).fetchone()["id"]
+                    lane_dir = self.state / "s" / str(local_id)
+                else:
+                    lane_dir = self.state / "sessions" / lane
                 lane_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-                guard = codex_text_only(scoped["codex_base_url"]) if scoped["harness"] == "codex" else nullcontext()
+                guard = nullcontext()
+                if scoped["harness"] == "codex":
+                    access_key = secrets.token_urlsafe(32)
+                    scoped["_guard_key"] = access_key
+                    if "settings_file" in scoped:
+                        if "codex_base_url" in scoped:
+                            raise ValueError("Select exactly one Codex model route")
+                        url, keys = approved_route(scoped)
+                        provider_token = keys.get("ANTHROPIC_AUTH_TOKEN") or keys["ANTHROPIC_API_KEY"]
+                        guard = codex_text_only(url, access_key=access_key, provider_token=provider_token, model=scoped["model"])
+                    else:
+                        guard = codex_text_only(scoped["codex_base_url"], access_key=access_key)
                 with guard as endpoint:
                     if endpoint:
                         scoped = {**scoped, "codex_base_url":endpoint}
@@ -149,7 +172,9 @@ class Worker:
                 with self.db:
                     self.db.execute("DELETE FROM sessions WHERE lane=?", (lane,))
                 update("fail")
-                self.report(status="failed", jobId=job_id, roomId=room, errorCategory=type(error).__name__)
+                origin = traceback.extract_tb(error.__traceback__)[-1]
+                self.report(status="failed", jobId=job_id, roomId=room, errorCategory=type(error).__name__,
+                            errorAt=f"{Path(origin.filename).name}:{origin.lineno}")
                 return True
         row = self.db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
         mentions = json.loads(row["mentions"])
@@ -160,7 +185,6 @@ class Worker:
 
 
 def main():
-    import fcntl
     args = argparse.ArgumentParser(description=__doc__)
     for name in ("config","state","token-file"):
         args.add_argument("--" + name, type=Path, required=True)
@@ -169,17 +193,13 @@ def main():
     os.umask(0o077)
     file = trusted_config_file(options.config.absolute())
     token_file = trusted_config_file(options.token_file.absolute())
-    if token_file.stat().st_mode & 0o077:
-        raise ValueError("Runner token file must be readable only by its operator")
+    verify_access(token_file, True)
     token = token_file.read_text().strip()
     if not token.startswith("rnr_"):
         raise ValueError("Expected a runner credential")
     state = options.state.resolve()
-    state.mkdir(parents=True, exist_ok=True, mode=0o700)
-    if state.stat().st_mode & 0o077 or state.stat().st_uid != os.geteuid():
-        raise ValueError("Runner state directory must be private")
-    with (state / "worker.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    private_dir(state)
+    with state_lock(state / "worker.lock"):
         worker = Worker(json.loads(file.read_text()), state, token)
         try:
             while True:

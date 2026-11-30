@@ -1,0 +1,33 @@
+# 群聊附件保存在自己的对象存储
+
+原版手机聊天模块可以发文件、发送带附件的消息、生成下载地址和读取文件。群服务验证身份和成员资格，字节由自有的 S3 兼容存储保管。已在 Windows 的独立环境里与 Apache-2.0 的 SeaweedFS 4.56 实际互通。[上游上传调用](https://github.com/makecindy/cindy/blob/v0.1.150/apps/mobile/src/chat/chatServerUpload.ts) · [SeaweedFS 的 S3 接口](https://github.com/seaweedfs/seaweedfs/wiki/Amazon-S3-API)
+
+## 配置
+
+在自有存储中创建一个专用私有桶，启用对象版本控制，保留已发群消息所引用的版本。群服务使用独立存储身份，限定在该桶的 `cindy-chat/v1/` 前缀。上传使用 PutObject，读取使用 HeadObject/GetObject/GetObjectVersion。要清理旧版本还需 ListBucketVersions 和 DeleteObjectVersion。存储侧应设置实际磁盘容量限制。[S3 版本控制](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Versioning.html)
+
+安装 `python -m pip install -r selfhost/chat/requirements-media.txt`，将下表的变量交给运行群服务的进程。管理凭据仅在服务端使用。
+
+| 变量 | 用途 |
+| --- | --- |
+| `OPEN_CINDY_S3_ENDPOINT` | 客户端和群服务都能到达的自有 HTTPS 存储入口。 |
+| `OPEN_CINDY_S3_BUCKET` | 已启用版本控制的私有桶名。 |
+| `OPEN_CINDY_S3_ACCESS_KEY`、`OPEN_CINDY_S3_SECRET_KEY` | 专用存储身份的一对凭据。 |
+| `OPEN_CINDY_S3_REGION` | S3 签名区域，默认 `us-east-1`。 |
+| `OPEN_CINDY_MEDIA_BASE` | 客户端可访问的自有群服务 HTTPS 基址，允许部署路径前缀。 |
+| `OPEN_CINDY_S3_CA_FILE` | 可选，自有证书颁发机构的 PEM 文件。 |
+| `OPEN_CINDY_MEDIA_QUOTA_BYTES` | 已发和有效预留附件的逻辑容量，默认 2 GiB。 |
+
+单个附件最多 100 MiB，与上游移动上传器相同。预留上传地址在 15 分钟内有效，已上传的附件须在预留后的 24 小时内首次发到群里。服务记录封存时的 S3 版本号，随后对同一预留上传地址的重复写入不会更改已发出的文件。下载链接有效期 60 秒，每次打开都核查原成员仍在群内。图片预览对受支持的栅格格式返回原图，其他类型作为文件下载。专用缩略图、移动系统缓存和真机预览仍待验。
+
+定期用服务配置和同一个数据库执行 `python selfhost/chat/media.py --db /path/to/chat.sqlite` 查看可回收的版本数。确认配置后加 `--apply` 可清理过期未关联的版本及已关联对象的非封存版本。首次运行可先在隔离桶复核统计。清理保留小型数据库记录以处理迟到的上传。
+
+## 实测范围
+
+测试启动独立的 SeaweedFS、群服务、自签回环 HTTPS 证书及真实的上游移动上传和消息模块。合成附件 41 字节，下载 SHA-256 为 `32261210727e426fecb9d6c65b9486e005fa1ddcdae3290a3ccc5bdb089a199a`。第二个成员下载原件成功，范围读取返回 206，用同一预留链接覆盖存储后仍读回原件。移除成员后，其原有下载链接返回 403。清理时实际删除一个多余版本，并保留封存版本。上游模块运行于 Node，移动 UI 和缓存有独立的验收项。
+
+在安装了 Node、esbuild、OpenSSL 与上述 Python 依赖后，从 fork 根目录执行。传入已存在的专用临时目录。Windows 可使用 `--openssl` 和 `--esbuild` 传入各自可执行文件的绝对路径。[SeaweedFS 4.56 发布页](https://github.com/seaweedfs/seaweedfs/releases/tag/4.56)
+
+```sh
+python selfhost/tests/upstream_media.py --upstream . --scratch /path/to/test-dir --weed /path/to/weed
+```

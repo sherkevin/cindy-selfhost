@@ -1,0 +1,58 @@
+{
+  "result": "PASS",
+  "workerHost": "Linux",
+  "leader": "native Codex / operator model",
+  "teammates": "two native Claude Code / operator model",
+  "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
+  "messages": 7,
+  "jobsCompleted": 6,
+  "roleOrder": [
+    "Project lead",
+    "Implementation engineer",
+    "Review engineer",
+    "Implementation engineer",
+    "Review engineer",
+    "Project lead"
+  ],
+  "managerOfflineDuringExecution": true,
+  "finalReview": "accepted",
+  "elapsedSeconds": 60.4,
+  "workerReceipts": [
+    {
+      "role": "Project lead",
+      "jobId": "5b578a54-1902-452b-9208-25e13a54c811",
+      "nativeSessionId": "01a22c92-b651-7622-9200-9e72f731aa3a",
+      "heartbeatCount": 3
+    },
+    {
+      "role": "Implementation engineer",
+      "jobId": "f3031e4b-7001-49c1-a1be-2645f8a63309",
+      "nativeSessionId": "feb8be3c-3dd1-4559-8d95-56a77f94fb70",
+      "heartbeatCount": 1
+    },
+    {
+      "role": "Review engineer",
+      "jobId": "aaaa8a34-0e46-4027-b91a-e3b67ec296a9",
+      "nativeSessionId": "c7795ce5-2ed4-41ef-ba1f-e92c01600f0d",
+      "heartbeatCount": 1
+    },
+    {
+      "role": "Implementation engineer",
+      "jobId": "96ef3fda-d4a6-47ff-a38c-af7471d72b69",
+      "nativeSessionId": "feb8be3c-3dd1-4559-8d95-56a77f94fb70",
+      "heartbeatCount": 1
+    },
+    {
+      "role": "Review engineer",
+      "jobId": "2f78c405-7d41-4c05-90ca-421635c7a317",
+      "nativeSessionId": "c7795ce5-2ed4-41ef-ba1f-e92c01600f0d",
+      "heartbeatCount": 1
+    },
+    {
+      "role": "Project lead",
+      "jobId": "1f87902b-ff9f-4261-b2f7-e266f91419ae",
+      "nativeSessionId": "01a22c92-b651-7622-9200-9e72f731aa3a",
+      "heartbeatCount": 1
+    }
+  ]
+}

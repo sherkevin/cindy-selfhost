@@ -1,0 +1,58 @@
+{
+  "observedDate": "2026-12-02",
+  "base": "d1c7703e47bb468649d77bba217257852010d7fd",
+  "releasedAs": "0d90a500665fc134083a6fc980496a86cbf05b0f",
+  "scope": "independent verification of reply-mode candidate captured before release, then rerun on the release commit",
+  "reverifiedOnRelease": {
+    "date": "2026-12-02",
+    "replyModes": {"result": "PASS", "httpRequests": 44},
+    "plans": {"result": "PASS", "httpRequests": 78, "planReads": 12, "planPosts": 10},
+    "workspace": "verify/aindy-integration-20261201/response-modes-release-plans"
+  },
+  "result": {
+    "result": "PASS",
+    "upstream": "v0.1.150",
+    "httpRequests": 44,
+    "accounts": 2,
+    "clientInstances": 3,
+    "companions": 2,
+    "checks": [
+      "default all in group settings and native view",
+      "unaddressed group message queues each companion once",
+      "explicit mention isolates target in both modes",
+      "unaddressed topic response reaches both companions without groupSingleSpeaker",
+      "manager changes mode and both accounts read updated setting",
+      "mentioned mode queues no unaddressed message",
+      "ordinary member cannot change mode",
+      "restoring all restores unaddressed dispatch"
+    ],
+    "scope": "unmodified mobile protocol and view projection over real HTTPS and SQLite; no native graphical UI or real model execution"
+  },
+  "planRegression": {
+    "firstAttempt": "FAIL: old fixture posted an unheld message, so default all queued an ordinary response before a plan step; claim returned no plan_step",
+    "correction": "match pinned desktop chatServer.ts:5208,5232-5236: deferExecution=true, planningMode=explicit; assert zero ordinary executions before plan creation",
+    "rerun": {
+      "result": "PASS",
+      "upstream": "v0.1.150",
+      "httpRequests": 78,
+      "planReads": 12,
+      "planPosts": 10,
+      "cardLinked": true,
+      "started": true,
+      "continued": true,
+      "completed": true,
+      "removed": true,
+      "reassigned": true,
+      "dismissed": true,
+      "stoppedByStopAll": true,
+      "scope": "unmodified mobile chat client plan load and actions over loopback HTTPS; synthetic step executor, no model"
+    }
+  },
+  "topicDispatch": "The candidate initially used the single-speaker topic rule. The updated candidate has no groupSingleSpeaker capability; product rule 4.1 rather than 4.0 applies. The second isolated run verifies both companions receive the unaddressed topic message.",
+  "notCovered": [
+    "desktop or Android graphical UI",
+    "real LLM answers and planning",
+    "sequential speaking or multi-round discussion",
+    "full C07 product parity"
+  ]
+}

@@ -36,7 +36,11 @@ const room = (await request('/conversations', 'POST', {
 })).id;
 async function openPlan(text, steps) {
   const source = await request(`/conversations/${room}/messages`, 'POST', {
-    operationId: randomUUID(), content: [{type: 'text', text}]});
+    operationId: randomUUID(), content: [{type: 'text', text}], mentions: [],
+    deferExecution: true, mentionsAll: false, planningMode: 'explicit'});
+  // Match the pinned desktop host: an arrangement is held before it creates a card.
+  // No ordinary reply may be queued ahead of the planned turn, even in default all mode.
+  assert.equal((await executions()).filter(row => row.source_message_id === source.id).length, 0);
   return request(`/conversations/${room}/plans`, 'POST', {
     operationId: randomUUID(), sourceMessageId: source.id, organizerId: steps[0].botId,
     request: text, steps});

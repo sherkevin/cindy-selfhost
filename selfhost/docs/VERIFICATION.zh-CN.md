@@ -214,8 +214,8 @@ A05 由「未验」升为「局部」，矩阵 **10 已验 / 13 局部 / 57 未�
 
 开发中自身错误四处：`test_group_management` 的非法值清单原先把 `responseMode:"all"` 当作应拒绝项，实现后必须改为 `"everyone"`，否则全量回归出现 1 项失败；`test_response_modes` 起初按参与列表断言执行顺序，但建群时 `participants` 先转成集合，成员顺序不保证等于传入顺序，改为按集合断言；最初把 §4.0 单发言队列的「话题里无点名只叫第一位伙伴」套到本服务上，审计能力位后确认本服务未声明 `groupSingleSpeaker`，应按 §4.1 让话题回复同样唤醒全员，已修正代码、测试与文档；`test_member_cards` 用 4 列裸 SQL 写 `room_settings`，`room_settings` 增加到 6 列后全量回归出现 1 个 error，改为显式列名。
 
-专项 10/10；完整后端 **25 模块 / 162 项全部通过，0 失败、0 跳过**（620.172 秒）。桌面进程未运行：证据是固定客户端源码契约加后端真实 HTTP/SQLite 测试。矩阵维持 **10 已验 / 13 局部 / 57 未验**，C07 仍为局部。[回复模式](../chat/RESPONSE-MODES.zh-CN.md) · [机器可读结果](../tests/response-modes-20261202.json)
+专项 10/10；完整后端 **25 模块 / 162 项全部通过，0 失败、0 跳过**（620.172 秒）。原版 v0.1.150 移动客户端经 `upstream_mobile` 校验源码后直接构建，在真实回环 HTTPS 与 SQLite 上调用群设置、发送、读取和计划操作：回复模式 44 次请求、计划操作 78 次请求，发布提交 `0d90a500` 上重跑均 PASS（[移动端证据](../tests/RESPONSE-MODES-MOBILE.zh-CN.md)）。桌面进程与 Android 图形界面未运行。矩阵维持 **10 已验 / 13 局部 / 57 未验**，C07 仍为局部。[回复模式](../chat/RESPONSE-MODES.zh-CN.md) · [机器可读结果](../tests/response-modes-20261202.json)
 
-边界：原版的多轮讨论（一轮 3 圈、10 条伙伴消息、「继续讨论」）、服务端讨论队列卡、「群里的 Cindy」与 `@所有伙伴` 的广播开关都未实现；`all` 下一条消息的每位伙伴各答一次，彼此不等待；没有真实规划器；`sequential` 未实现；桌面进程、真实多引擎协作与人工验收未验。
+边界：原版的多轮讨论（一轮 3 圈、10 条伙伴消息、「继续讨论」）、服务端讨论队列卡、「群里的 Cindy」与 `@所有伙伴` 的广播开关都未实现；`all` 下一条消息的每位伙伴各答一次，彼此不等待；没有真实规划器；`sequential` 未实现；桌面进程、Android 图形界面、真实多引擎协作与人工验收未验。
 
 复跑：安装 `requirements.txt` 与 `requirements-invitations.txt`，在 `selfhost/chat` 执行 `python -m unittest -v test_response_modes`。

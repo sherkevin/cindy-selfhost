@@ -31,3 +31,13 @@
 ```sh
 python selfhost/tests/upstream_media.py --upstream . --scratch /path/to/test-dir --weed /path/to/weed
 ```
+
+## 2026-12-01 C05 双独立真人账号验收
+
+固定原版 v0.1.150 移动上传、发送、媒体和邀请模块接入真实隔离 HTTPS、SQLite 和 SeaweedFS 4.56。两个独立合成真人账号、两个群；原版客户端发送 41 字节文本与 75 字节有效 2×2 RGB PNG，另一账号通过真实邀请入群后下载，两者字节及 SHA-256 均匹配。图片为 inline 原图，文件为 attachment；范围下载 206。入群前拒绝；移除后旧下载链接及新取链接请求均拒绝，跨群媒体 ID 拒绝，原上传者仍可读取。重复写入不改变已封存版本；真实清理一个多余版本，两个封存对象保留。20 次群 HTTP 请求为 15×200、4×403、1×404（预期拒绝均符合断言）。前次官方制品下载两次超时后断点完成；首次图像夹具 CRC 无效，重新生成并校验后复跑通过，未将旧夹具结果视为最终验收。原矩阵 C05 按原判据升级为已验；不包含真机 UI、缓存或专用缩略图生成。
+
+[机器可读验收结果](../tests/media-accounts-20261201.json)。除上述环境外安装邀请功能依赖，复跑命令：
+
+```sh
+python selfhost/tests/upstream_media.py --cross-account --upstream /path/to/pinned-source --scratch /path/to/test-dir --weed /path/to/weed --esbuild /path/to/esbuild
+```

@@ -1,0 +1,71 @@
+{
+  "date": "2026-12-01",
+  "upstream": "v0.1.150",
+  "backendCommit": "0429aa1e4d692ad38a6e6682538ad11ac8c06d3c",
+  "originalSmoke": {
+    "result": "PASS",
+    "client": "Cindy v0.1.150 createChatServerUpload/send/media",
+    "objectStore": "SeaweedFS",
+    "bytes": 41,
+    "digest": "32261210727e426fecb9d6c65b9486e005fa1ddcdae3290a3ccc5bdb089a199a",
+    "groupRequests": 5,
+    "rangeStatus": 206,
+    "removedMemberStatus": 403,
+    "sealedBytesPreserved": true
+  },
+  "originalCleanup": {
+    "cleanup": "PASS",
+    "obsoleteVersionsRemoved": 1,
+    "sealedVersionPreserved": true
+  },
+  "crossAccount": {
+    "result": "PASS",
+    "source": "original mobile createChatServerUpload/send/media/invite",
+    "objectStore": "SeaweedFS 4.56",
+    "independentHumanAccounts": 2,
+    "groups": 2,
+    "groupRequests": 20,
+    "groupStatuses": {
+      "200": 15,
+      "403": 4,
+      "404": 1
+    },
+    "attachments": [
+      {
+        "name": "review.txt",
+        "bytes": 41,
+        "sha256": "32261210727e426fecb9d6c65b9486e005fa1ddcdae3290a3ccc5bdb089a199a",
+        "category": "file",
+        "disposition": "attachment"
+      },
+      {
+        "name": "image.png",
+        "bytes": 75,
+        "sha256": "e6d66889131220f931fddfb05730d647a0992456c63ae0a8154b4ae32ff219ef",
+        "category": "image",
+        "disposition": "inline"
+      }
+    ],
+    "rangeStatus": 206,
+    "removedMemberStatus": 403,
+    "prejoinDenied": true,
+    "oldGrantsDenied": true,
+    "newGrantsDenied": true,
+    "ownerUnchanged": true,
+    "crossRoomDenied": true,
+    "sealedBytesPreserved": true,
+    "scope": "actual HTTPS/S3/SQLite and original client methods; no native UI/cache or dedicated thumbnail generation"
+  },
+  "crossAccountCleanup": {
+    "cleanup": "PASS",
+    "obsoleteVersionsRemoved": 1,
+    "sealedVersionPreserved": true,
+    "sealedObjects": 2
+  },
+  "fixtureValidation": "2x2 RGB PNG, all chunk CRCs and decompressed scanline length checked",
+  "iterationNotes": [
+    "official SeaweedFS archive download timed out twice; resumed and extracted successfully",
+    "initial image fixture had invalid IDAT CRC; replaced with verified PNG and reran exact checked-in harness"
+  ],
+  "scope": "C05 original protocol criterion; no native UI/cache, dedicated thumbnail generation or production environment acceptance"
+}

@@ -80,6 +80,7 @@ async def exercise(args, root):
             store = Store(db)
             try:
                 owner = store.create_user("Attachment owner")
+                guest = store.create_user("Independent attachment reader") if args.cross_account else None
                 with store.transaction(True):
                     bot = store.register_bot(owner["actorId"],{"kind":"bot","name":"Reviewer","externalId":uid()})["id"]
                     room = store.create_room(owner["actorId"],{"kind":"group","name":"Attachments","participants":[bot]})["id"]
@@ -87,13 +88,17 @@ async def exercise(args, root):
                 store.db.close()
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             context.load_cert_chain(cert,key)
-            http = TestServer(build_app(db,objects=objects),host="127.0.0.1",port=chat_port)
+            share_config = (secrets.token_bytes(32), {"global":chat_origin}) if guest else None
+            http = TestServer(build_app(db,objects=objects,share_config=share_config),host="127.0.0.1",port=chat_port)
             await http.start_server(ssl=context)
             try:
                 client_env = dict(os.environ,CHAT_MEDIA_TEST_TOKEN=owner["token"],CHAT_MEDIA_TEST_ORIGIN=chat_origin,
                                   CHAT_MEDIA_TEST_ROOM=room,CHAT_MEDIA_TEST_BOT=bot,CHAT_MEDIA_TEST_S3=s3_origin,
                                   NODE_EXTRA_CA_CERTS=str(cert))
-                child = await asyncio.create_subprocess_exec("node",str(HERE/"upstream_media.mjs"),str(root),env=client_env)
+                if guest:
+                    client_env.update(CHAT_MEDIA_TEST_GUEST_TOKEN=guest["token"],CHAT_MEDIA_TEST_GUEST=guest["actorId"])
+                script = Path(__file__).resolve().parent/"upstream_media_accounts.mjs" if guest else HERE/"upstream_media.mjs"
+                child = await asyncio.create_subprocess_exec("node",str(script),str(root),env=client_env)
                 try:
                     if await asyncio.wait_for(child.wait(),60):
                         raise RuntimeError("Upstream mobile attachment integration failed")
@@ -104,16 +109,17 @@ async def exercise(args, root):
                 # Exercise lifecycle handling in this disposable bucket with a fixed age.
                 maintenance = Store(db)
                 try:
-                    row = maintenance.db.execute("SELECT * FROM chat_media WHERE linked=1").fetchone()
-                    assert row and row["version"]
+                    rows = maintenance.db.execute("SELECT * FROM chat_media WHERE linked=1 ORDER BY name").fetchall()
+                    assert len(rows)==(2 if guest else 1) and all(row["version"] for row in rows)
                     maintenance.db.execute("UPDATE chat_media SET created=created-?", (LINK_SECONDS+1,))
                     report = collect(maintenance,objects)
-                    assert report == {"scanned":1,"obsoleteVersions":1,"applied":False}, report
+                    assert report == {"scanned":len(rows),"obsoleteVersions":1,"applied":False}, report
                     report = collect(maintenance,objects,True)
                     assert report["obsoleteVersions"] == 1
-                    assert objects.s3.head_object(**objects.key(row),VersionId=row["version"])["ContentLength"] == row["bytes"]
+                    for row in rows:
+                        assert objects.s3.head_object(**objects.key(row),VersionId=row["version"])["ContentLength"] == row["bytes"]
                     assert collect(maintenance,objects)["obsoleteVersions"] == 0
-                    print(json.dumps({"cleanup":"PASS","obsoleteVersionsRemoved":1,"sealedVersionPreserved":True}))
+                    print(json.dumps({"cleanup":"PASS","obsoleteVersionsRemoved":1,"sealedVersionPreserved":True,"sealedObjects":len(rows)}))
                 finally:
                     maintenance.db.close()
             finally:
@@ -133,6 +139,7 @@ if __name__ == "__main__":
     parser.add_argument("--upstream",type=Path,required=True)
     parser.add_argument("--scratch",type=Path,required=True)
     parser.add_argument("--weed",required=True,help="Path to SeaweedFS 4.56 executable")
+    parser.add_argument("--cross-account",action="store_true",help="Two independent human accounts, text and image fixtures")
     parser.add_argument("--esbuild",default="esbuild")
     parser.add_argument("--openssl",default="openssl")
     args = parser.parse_args()

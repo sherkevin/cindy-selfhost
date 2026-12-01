@@ -216,7 +216,7 @@ class Milestones:
         now = self.store.work.clock()
         for attempt in open_attempts:
             jobs = self.db.execute(
-                "SELECT w.* FROM group_work w JOIN work_chain c ON c.work=w.id WHERE c.origin=? AND w.status IN ('queued','running')",
+                "SELECT w.* FROM group_work w JOIN work_chain c ON c.work=w.id WHERE c.origin=? AND w.status IN ('queued','running','stopping')",
                 (attempt["origin"],),
             ).fetchall()
             for j in jobs:
@@ -314,7 +314,7 @@ class Milestones:
             self.stop(plan, "needs_attention", "stage task " + body["action"])
             return
         pending = self.db.execute(
-            "SELECT 1 FROM group_work w JOIN work_chain c ON c.work=w.id WHERE c.origin=? AND w.status IN ('queued','running')",
+            "SELECT 1 FROM group_work w JOIN work_chain c ON c.work=w.id WHERE c.origin=? AND w.status IN ('queued','running','stopping')",
             (plan["origin"],),
         ).fetchone()
         if pending:

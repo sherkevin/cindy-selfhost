@@ -26,6 +26,8 @@ python chat/runner_api.py --db PATH revoke PROJECT_ID GRANT_ID
 
 只有相同凭据、执行器标识和领取批次的当前租约可读写。结算结果、回复和下一位伙伴的入队在同一事务中保存。成功结算的相同请求可在回复丢失或服务重启后重放，群里只出现一次回复。返回 `STALE_EXECUTOR` 时停止该批次的工作。相同操作编号对应不同请求时返回 `OPERATION_CONFLICT`。
 
+群成员点「停止」后，下一次心跳会返回 `409 STALE_EXECUTOR`，这是让本批次停下的信号：不要再调用模型，用同一个执行器标识和批次发 `action:"cancel"` 结束它；此时再发 `complete` 会得到 `409 EXECUTION_STOPPING`，内容不会进入群。若运行器已失联，租约到期后服务会自动把这条执行结算为已取消。
+
 ## 复验
 
 从 `selfhost/chat` 目录运行。测试使用临时 SQLite 数据库、本机 HTTP 服务与合成身份。

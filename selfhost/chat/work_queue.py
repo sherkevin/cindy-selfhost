@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS group_work (
 );
 CREATE INDEX IF NOT EXISTS work_lane ON group_work(bot,room,lane,status,seq);
 CREATE INDEX IF NOT EXISTS work_claim ON group_work(bot,status,expires);
+CREATE INDEX IF NOT EXISTS work_stopping ON group_work(status,expires);
 CREATE TABLE IF NOT EXISTS work_claims (
     bot TEXT NOT NULL, op TEXT NOT NULL, executor TEXT NOT NULL, target TEXT,
     work TEXT NOT NULL REFERENCES group_work(id), epoch INTEGER NOT NULL, PRIMARY KEY (bot,op)
@@ -96,7 +97,7 @@ class GroupWork:
 
     def revoke(self, room, target):
         rows = self.db.execute("""SELECT id,bot FROM group_work
-            WHERE room=? AND (bot=? OR requested_by=?) AND status IN ('queued','running')""",
+            WHERE room=? AND (bot=? OR requested_by=?) AND status IN ('queued','running','stopping')""",
             (room, target, target)).fetchall()
         for row in rows:
             self.finish(room, row["bot"], row["id"], "cancelled")
@@ -104,7 +105,7 @@ class GroupWork:
     def revoke_bot(self, room, bot):
         """Stop what this companion still has queued or running in one group."""
         rows = self.db.execute("""SELECT id FROM group_work
-            WHERE room=? AND bot=? AND status IN ('queued','running')""", (room, bot)).fetchall()
+            WHERE room=? AND bot=? AND status IN ('queued','running','stopping')""", (room, bot)).fetchall()
         for row in rows:
             self.finish(room, bot, row["id"], "cancelled")
 
@@ -126,7 +127,7 @@ class GroupWork:
     def revoke_mask(self, room, human):
         """Stop the stand-in turns one person still has queued or running in one group."""
         rows = self.db.execute("""SELECT id,bot FROM group_work
-            WHERE room=? AND mask_owner=? AND status IN ('queued','running')""", (room, human)).fetchall()
+            WHERE room=? AND mask_owner=? AND status IN ('queued','running','stopping')""", (room, human)).fetchall()
         for row in rows:
             self.finish(room, row["bot"], row["id"], "cancelled")
 
@@ -140,7 +141,7 @@ class GroupWork:
                 self.milestones.stop(plan, "cancelled" if permanent else "paused", "conversation dissolved" if permanent else "conversation archived")
             if permanent:
                 self.db.execute("UPDATE control_tasks SET manual_state='cancelled',resolved=? WHERE room=? AND manual_state='awaiting_member'",(now(),room))
-        rows = self.db.execute("SELECT id,bot FROM group_work WHERE room=? AND status IN ('queued','running')", (room,)).fetchall()
+        rows = self.db.execute("SELECT id,bot FROM group_work WHERE room=? AND status IN ('queued','running','stopping')", (room,)).fetchall()
         for row in rows:
             self.finish(room,row["bot"],row["id"],"cancelled")
         if self.recruitment:
@@ -151,7 +152,22 @@ class GroupWork:
                         (status, now(), work))
         self.notify(room, bot, work, status)
 
+    def settle_stopping(self, work=None):
+        """A turn asked to stop settles as cancelled once its lease runs out.
+
+        A runner that obeys the stop ends it sooner with `cancel`; one that has gone away must
+        not leave the row blocking this companion's later turns forever.
+        """
+        query = "SELECT id,room,bot FROM group_work WHERE status='stopping' AND expires IS NOT NULL AND expires<=?"
+        args = (self.clock(),)
+        if work is not None:
+            query += " AND id=?"
+            args += (work,)
+        for row in self.db.execute(query, args).fetchall():
+            self.finish(row["room"], row["bot"], row["id"], "cancelled")
+
     def next_job(self, bot, target=None, *, project=None, room=None, include_direct=False):
+        self.settle_stopping()
         # One active turn per bot and conversation/topic; other rooms can run concurrently.
         # Ordinary chat databases need no project tables. Scoped runners select before LIMIT.
         scope = "" if project is None else """
@@ -173,7 +189,7 @@ class GroupWork:
             AND (m.actor IS NOT NULL OR w.mask_owner IS NOT NULL)
             AND (? IS NULL OR w.id=?)""" + scope + """ AND NOT EXISTS (
                SELECT 1 FROM group_work prior WHERE prior.bot=w.bot AND prior.room=w.room
-               AND prior.lane=w.lane AND prior.seq<w.seq AND prior.status IN ('queued','running')
+               AND prior.lane=w.lane AND prior.seq<w.seq AND prior.status IN ('queued','running','stopping')
             ) ORDER BY w.rowid LIMIT 1""", args).fetchone()
 
     def start(self, row, executor):
@@ -226,17 +242,64 @@ class GroupWork:
         return {"items":items}
 
     def list_room(self, room):
+        self.settle_stopping()
         return [view(r, self.store.access(r["room"], r["bot"])) for r in self.db.execute("""SELECT * FROM group_work WHERE room=?
-            ORDER BY (status IN ('running','queued')) DESC, rowid DESC LIMIT 100""", (room,))]
+            ORDER BY (status IN ('running','queued','stopping')) DESC, rowid DESC LIMIT 100""", (room,))]
+
+    def stop(self, room, user, actor, work, body, run_epoch):
+        """A person ends one run of a companion in this group.
+
+        Only the companion's owner may end its turn here; group roles grant no control over
+        another account's companion. A queued turn is cancelled at once. A running one is marked stopping:
+        its answer is no longer accepted, the runner is told at its next heartbeat, and the
+        turn settles as cancelled when the lease runs out. The caller names the run it saw
+        (`runEpoch`, from the execution list): a queued row's next run is its epoch plus one,
+        a running row's current run is its epoch, so a stop aimed at a run that has since
+        been replaced is refused instead of ending the newer one.
+        """
+        check(actor == user, "ROLE_REQUIRED", 403)
+        self.store.role(room, user)
+        check(isinstance(body, dict) and body.get("action") == "stop", "UNSUPPORTED_ACTION")
+        row = self.db.execute("SELECT * FROM group_work WHERE id=? AND room=?", (work, room)).fetchone()
+        check(row, "EXECUTION_NOT_FOUND", 404)
+        bot = self.store.actor(row["bot"])
+        check(bot["owner"] == user, "ROLE_REQUIRED", 403)
+        self.settle_stopping(work)
+        row = self.db.execute("SELECT * FROM group_work WHERE id=?", (work,)).fetchone()
+        if row["status"] in ("stopping", "succeeded", "failed", "cancelled"):
+            # Already asked for, or already settled: stopping again changes nothing.
+            return {"execution": view(row, self.store.access(room, row["bot"]))}
+        expected = row["epoch"] + 1 if row["status"] == "queued" else row["epoch"]
+        if run_epoch is not None:
+            check(run_epoch == expected, "RUN_EPOCH_CONFLICT", 409, {"runEpoch": expected})
+        if row["status"] == "queued":
+            self.finish(room, row["bot"], work, "cancelled")
+        else:
+            self.db.execute("UPDATE group_work SET status='stopping',updated=? WHERE id=?", (now(), work))
+            self.notify(room, row["bot"], work, "stopping")
+        row = self.db.execute("SELECT * FROM group_work WHERE id=?", (work,)).fetchone()
+        return {"execution": view(row, self.store.access(room, row["bot"]))}
 
     def update(self, room, bot, work, body):
         row = self.db.execute("SELECT * FROM group_work WHERE id=? AND room=? AND bot=?",
                               (work,room,bot)).fetchone()
         check(row, "EXECUTION_NOT_FOUND", 404)
+        self.settle_stopping(work)
+        row = self.db.execute("SELECT * FROM group_work WHERE id=?", (work,)).fetchone()
+        action = body.get("action")
+        # A turn the person asked to stop accepts no further work. Its current runner learns
+        # the stop at the next heartbeat (the lease is not extended), and can end the turn.
+        if row["status"] == "stopping" and type(body.get("epoch")) is int and body["epoch"] == row["epoch"] \
+                and body.get("executorId") == row["executor"]:
+            if action == "heartbeat":
+                return {"stopping": True}
+            if action in ("cancel", "fail"):
+                self.finish(room, bot, work, "cancelled")
+                return {}
+            check(action != "complete", "EXECUTION_STOPPING", 409)
         check(type(body.get("epoch")) is int and body["epoch"] == row["epoch"]
               and body.get("executorId") == row["executor"] and row["status"] == "running"
               and row["expires"] > self.clock(), "STALE_EXECUTOR", 409)
-        action = body.get("action")
         if action == "heartbeat":
             self.db.execute("UPDATE group_work SET expires=?,updated=? WHERE id=?",
                             (self.clock()+LEASE_SECONDS, now(), work))

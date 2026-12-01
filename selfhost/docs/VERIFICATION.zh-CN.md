@@ -127,3 +127,15 @@ A05 由「未验」升为「局部」，矩阵 **10 已验 / 13 局部 / 57 未�
 边界：客户端把凭据放进操作系统钥匙串，本服务不运行钥匙串，也不点原生登录界面；丢失邮箱后的账号恢复（备用地址、恢复密钥、人工申诉）未实现；组织 SSO 与账号切换未实现。
 
 复跑：安装 `requirements.txt` 与 `aiosmtpd==1.4.6`，在仓库根执行 `python selfhost/tests/upstream_credential_recovery.py --upstream <v0.1.150 源码> --node <node> --esbuild <esbuild> --zod <zod@4.3.6>`。
+
+## 2026-12-02 群聊执行停止（S03 中止部分 / C07 局部）
+
+固定 v0.1.150 的桌面端与移动端都用 `POST /v1/conversations/{id}/executions/{work}/control?runEpoch=N`、正文 `{operationId, action:"stop"}` 停止某个伙伴当前这一轮。`runEpoch` 是调用方看到的那一轮：排队中的执行是 `epoch + 1`，正在执行的是 `epoch`（客户端用 `botGroupStopRunEpoch` 计算）；拿已被接管前的旧编号来停会得到 `409 RUN_EPOCH_CONFLICT`，并在 `error.details.runEpoch` 给出当前编号，新的一轮不受影响。
+
+只有伙伴的主人能停，群主/管理员角色不能停别人的伙伴，用伙伴自己的 `X-Chat-Actor` 调用也会被拒。排队中的执行直接变 `cancelled`，不再被领取；正在执行的先变 `stopping`：下一次心跳返回 `{"stopping": true}` 且不再续租，完成回写被 `409 EXECUTION_STOPPING` 拒绝，所以停掉的这一轮不会把半成品答案发进群；执行端 `cancel`/`fail` 立即结算为 `cancelled`，失联则租约到期（最多 90 秒）后由下次读取或领取结算。`stopping` 仍占着话题位次，不会让后一单插队；归档、解散、撤权与代答收回也会一并取消它。
+
+专项 7/7；完整后端 **21 模块 / 126 项全部通过，0 失败、0 跳过**。原版 v0.1.150 未修改的移动端 `chatServerClient.ts` 走它自己的 `stop()`，真实 HTTPS 与 SQLite，23 次实际请求：排队中的执行被客户端按 `runEpoch=1`（0+1）停为 `cancelled`；领取后的在途执行按 `runEpoch=1` 停为 `stopping`；执行端心跳得到停止信号，完成被 `409 EXECUTION_STOPPING` 拒绝，`cancel` 后结算；群里只有两条点名消息，没有答案。矩阵维持 **10 已验 / 13 局部 / 57 未验**：S03 的验收是本地任务运行时的「暂停、插话、恢复和停止」，固定聊天客户端只有 `stop` 这一个执行动作，暂停/插话/恢复属于桌面端本地运行时，因此 S03 仍记未验；C07 的群内停止路径补上了，但计划、返工、审核与验收仍未实现。[功能说明](../chat/STOP-CONTROL.zh-CN.md) · [机器可读结果](../tests/stop-control-20261202.json)
+
+边界：没有计划接口，桌面端「停止全部」里先停计划那一步在本服务里没有对象；「群里的 Cindy」不存在，取消等待助手电脑的路径无对应场景；原生停止按钮、device-link 与真实模型未验。
+
+复跑：安装 `requirements.txt` 与 `requirements-invitations.txt`，在 `selfhost/chat` 执行 `python -m unittest -v test_work_control`；原版场景在仓库根执行 `python selfhost/tests/upstream_stop_control.py --upstream <v0.1.150 源码> --node <node> --esbuild <esbuild>`。

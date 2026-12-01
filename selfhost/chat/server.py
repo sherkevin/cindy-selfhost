@@ -79,6 +79,10 @@ def route(store, user, actor, method, parts, query, body, device=None):
     role = store.participant(room, actor, parts)
     if resource == "executions" and len(tail) == 1 and method == "POST":
         return store.work.update(room, actor, tail[0], body)
+    if resource == "executions" and len(tail) == 2 and tail[1] == "control" and method == "POST":
+        epoch = query.get("runEpoch")
+        return store.work.stop(room, user, actor, tail[0], body,
+                               None if epoch is None else natural(epoch))
     if resource == "mentions" and tail == ["read"] and method == "POST":
         return store.mask.read(room,user,actor,body)
     if resource == "messages":

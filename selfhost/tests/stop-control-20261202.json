@@ -1,0 +1,52 @@
+{
+  "observedDate": "2026-12-02",
+  "base": "cf8eac644f3a6db7f59a079e80425c08935bfaed",
+  "upstreamTarget": "v0.1.150",
+  "scope": "Stopping one group-chat execution through the pinned clients' control route: a synthetic executor over real HTTP and SQLite; not pause/steer/resume, not a plan or group assistant, not a model",
+  "implemented": [
+    "POST /v1/conversations/{id}/executions/{work}/control with {operationId, action:'stop'} and optional ?runEpoch=N",
+    "runEpoch names the run the caller saw: queued rows use epoch + 1, running rows use epoch, matching botGroupStopRunEpoch",
+    "a stale run number answers 409 RUN_EPOCH_CONFLICT with the current number in error.details.runEpoch and stops nothing",
+    "a queued turn is cancelled at once and is never claimed",
+    "a running turn becomes stopping; its heartbeat answers {stopping: true} without extending the lease, and complete is refused with 409 EXECUTION_STOPPING so no answer is posted",
+    "the runner's cancel or fail settles a stopping turn as cancelled; an abandoned one settles when its 90-second lease ends",
+    "only the companion's owner may stop it; group roles and the companion's own actor are refused",
+    "stopping rows keep their place in the lane, and archive, dissolution, grant withdrawal and stand-in turn revocation cancel them too",
+    "the operationId receipt makes a repeated click apply once"
+  ],
+  "nativeScenario": {
+    "client": "apps/mobile/src/chat/chatServerClient.ts v0.1.150, unmodified, its own stop()",
+    "transport": "loopback HTTPS between the client and the real service with SQLite",
+    "httpRequests": 23,
+    "clientStopCalls": 2,
+    "queuedRunNamed": true,
+    "runningRunNamed": true,
+    "stoppingVisibleToRunner": true,
+    "lateAnswerRefused": true,
+    "cancelledAfterRunnerEnds": true,
+    "result": "PASS"
+  },
+  "regression": {
+    "suites": 21,
+    "passed_suites": 21,
+    "tests": 126,
+    "skipped": 0
+  },
+  "environment": {
+    "python": "3.12.16",
+    "aiohttp": "3.14.5",
+    "pyjwt": "2.15.1",
+    "cryptography": "50.0.2",
+    "node": "20.20.2"
+  },
+  "notCovered": [
+    "pause, steer and resume: the pinned chat clients only send stop; those actions belong to the desktop task runtime, not the chat protocol",
+    "plan stop (POST /conversations/{id}/plans/{planId}): this service has no plans and lists none",
+    "the group public assistant's cancel-device-wait path: this service has no group assistant",
+    "native graphical stop buttons, device-link pairing and a real model"
+  ],
+  "parityRows": {
+    "S03": "unverified: the acceptance is the local task runtime's pause/steer/resume/stop; only the chat-side stop the pinned clients actually call is implemented here",
+    "C07": "partial: group work can now be stopped by its owner through the client's own route; plans, retries, review and acceptance remain"
+  }
+}

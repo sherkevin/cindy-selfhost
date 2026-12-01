@@ -103,7 +103,12 @@ def config(db, project, room, root, manifest):
     for rule in checks:
         check(
             isinstance(rule, dict)
-            and set(rule) in ({"name", "file", "contains"}, {"name", "file", "format"})
+            and set(rule)
+            in (
+                {"name", "file", "contains"},
+                {"name", "file", "format"},
+                {"name", "file", "mustContain", "mustOmit"},
+            )
             and isinstance(rule["name"], str)
             and 0 < len(rule["name"]) <= 100
             and rule["file"] in files
@@ -113,6 +118,18 @@ def config(db, project, room, root, manifest):
                     and 0 < len(rule["contains"]) <= 256
                 )
                 or rule.get("format") in ("plain-html", "local-css")
+                or (
+                    "mustContain" in rule
+                    and all(
+                        isinstance(rule[k], list)
+                        and len(rule[k]) <= 16
+                        and all(
+                            isinstance(s, str) and 0 < len(s) <= 256 for s in rule[k]
+                        )
+                        for k in ("mustContain", "mustOmit")
+                    )
+                    and bool(rule["mustContain"] or rule["mustOmit"])
+                )
             ),
             "INVALID_FILE_POLICY",
         )

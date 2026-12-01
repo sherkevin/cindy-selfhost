@@ -135,7 +135,7 @@ class Milestones:
 
     def charge(self, work):
         row = self.db.execute(
-            """SELECT p.room,w.epoch,w.created FROM group_work w JOIN work_chain c ON c.work=w.id
+            """SELECT p.room,w.epoch,w.created,w.expires FROM group_work w JOIN work_chain c ON c.work=w.id
               JOIN milestone_attempts a ON a.origin=c.origin JOIN milestone_plans p ON p.room=a.room WHERE w.id=?""",
             (work,),
         ).fetchone()
@@ -148,6 +148,14 @@ class Milestones:
         created = datetime.fromisoformat(
             row["created"].replace("Z", "+00:00")
         ).timestamp()
+        if row["epoch"] and row["expires"] is not None:
+            # A replacement counts as a new start. Do not count the previous
+            # lease itself again as queue waiting time.
+            created = min(now, row["expires"])
+            self.db.execute(
+                "UPDATE milestone_charges SET ended=MAX(at,?) WHERE work=? AND epoch=? AND ended IS NULL",
+                (created, work, row["epoch"]),
+            )
         self.db.execute(
             "INSERT INTO milestone_charges VALUES(?,?,?,?,?,NULL)",
             (work, row["epoch"] + 1, row["room"], now, max(0, now - created)),

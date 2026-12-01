@@ -55,7 +55,8 @@ class StageTests(unittest.IsolatedAsyncioTestCase):
                         {
                             "name": "Operator guide",
                             "file": "guide.md",
-                            "contains": "Operator",
+                            "mustContain": ["Operator"],
+                            "mustOmit": ["unapproved placeholder"],
                         }
                     ],
                 },
@@ -247,3 +248,31 @@ class StageTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["chargedStarts"], 1)
         self.assertEqual(result["state"], "needs_attention")
         await self.cmd("resume", status=409)
+
+    async def test_reissued_lease_charges_a_new_start_and_closes_the_old_interval(self):
+        await self.cmd("start")
+        first = await self.claim(self.lead_token)
+        row = self.store.db.execute(
+            "SELECT at FROM milestone_charges WHERE work=? AND epoch=1", (first["id"],)
+        ).fetchone()
+        self.store.db.execute(
+            "UPDATE group_work SET expires=? WHERE id=?", (row["at"], first["id"])
+        )
+        again = await self.claim(self.lead_token, worker="replacement")
+        self.assertEqual((again["id"], again["epoch"]), (first["id"], 2))
+        charges = self.store.db.execute(
+            "SELECT at,ended,waited FROM milestone_charges WHERE work=? ORDER BY epoch",
+            (first["id"],),
+        ).fetchall()
+        self.assertEqual(charges[0]["at"], charges[0]["ended"])
+        self.assertAlmostEqual(
+            charges[1]["waited"], charges[1]["at"] - charges[0]["ended"], places=3
+        )
+        self.assertEqual((await self.api(self.reader, self.route))["chargedStarts"], 2)
+
+    async def test_forbidden_text_prevents_independent_stage_acceptance(self):
+        await self.cmd("start")
+        result = await self.stage("draft", "Operator guide with unapproved placeholder")
+        self.assertEqual(result["state"], "needs_attention")
+        self.assertEqual(len(result["attempts"]), 1)
+        self.assertIsNone(result["attempts"][0]["evidence"])

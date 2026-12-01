@@ -41,6 +41,14 @@ class PlainPage(HTMLParser):
 
 
 def check_text(rule, text):
+    if "mustContain" in rule:
+        for item in rule["mustContain"]:
+            if item not in text:
+                return "Missing required text: " + item
+        for item in rule["mustOmit"]:
+            if item in text:
+                return "Remove unsupported text: " + item
+        return None
     if "contains" in rule:
         return (
             None

@@ -1,0 +1,121 @@
+{
+  "observedDate": "2026-12-01",
+  "base": "dec588adde40b1a77c9a9bf6981479011b4de5e3",
+  "upstreamTarget": "v0.1.150",
+  "python": "3.12.16",
+  "dependencies": {
+    "aiohttp": "3.14.5",
+    "PyJWT": "2.15.1"
+  },
+  "scope": "Independent Linux local backend HTTP/SQLite/WebSocket and policy regression, synthetic test identities, ephemeral loopback test ports; no native desktop/mobile or public deployment acceptance",
+  "integrated": [
+    "optional email signup confirmation and database migration",
+    "required/forbidden delivery text checks",
+    "reissued milestone lease accounting"
+  ],
+  "command": "From selfhost/chat, run python -m unittest -v MODULE for every test_*.py in separate temporary directories (4 concurrent suites).",
+  "result": {
+    "suites": 12,
+    "passed_suites": 12,
+    "tests": 62,
+    "skipped": 0,
+    "results": [
+      {
+        "module": "test_auth",
+        "tests": 7,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 81.47
+      },
+      {
+        "module": "test_contract",
+        "tests": 8,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 173.47
+      },
+      {
+        "module": "test_delivery",
+        "tests": 3,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 96.08
+      },
+      {
+        "module": "test_delivery_text_contract",
+        "tests": 1,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 0.12
+      },
+      {
+        "module": "test_media_records",
+        "tests": 2,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 24.97
+      },
+      {
+        "module": "test_milestones",
+        "tests": 7,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 229.81
+      },
+      {
+        "module": "test_qr_login",
+        "tests": 3,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 41.76
+      },
+      {
+        "module": "test_recruitment",
+        "tests": 8,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 243.41
+      },
+      {
+        "module": "test_runner_api",
+        "tests": 8,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 163.54
+      },
+      {
+        "module": "test_signup",
+        "tests": 5,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 56.98
+      },
+      {
+        "module": "test_supervisor",
+        "tests": 6,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 113.9
+      },
+      {
+        "module": "test_work_queue",
+        "tests": 4,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 86.11
+      }
+    ]
+  }
+}

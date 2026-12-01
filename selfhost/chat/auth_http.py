@@ -51,6 +51,10 @@ def install_auth(app, store, delivery=None, region=None):
     if region not in ("cn","global"):
         raise ValueError("OPEN_CINDY_AUTH_REGION must be cn or global")
     auth = store.auth
+    signup_mode = os.environ.get("OPEN_CINDY_EMAIL_SIGNUP","0")
+    if signup_mode not in ("0","1"):
+        raise ValueError("OPEN_CINDY_EMAIL_SIGNUP must be 0 or 1")
+    auth.public_signup = signup_mode == "1"
     # The SMTP worker may contain unexpired codes in memory. No delivery job is serialized.
     jobs = asyncio.Queue(maxsize=64)
 
@@ -113,6 +117,8 @@ def install_auth(app, store, delivery=None, region=None):
                 if job is not None:
                     jobs.put_nowait(job)
                 result = {"status":"sent"}
+            elif path == "/api/auth/signup":
+                result = auth.signup(body)
             elif path == "/api/auth/email/verify-code":
                 result = auth.verify(body,peer)
             else:
@@ -121,5 +127,5 @@ def install_auth(app, store, delivery=None, region=None):
 
     app.router.add_get("/api/auth/providers",handle)
     app.router.add_get("/api/me",handle)
-    for op in ("discovery","sso/discovery","email/request-code","email/verify-code","refresh","logout"):
+    for op in ("discovery","sso/discovery","email/request-code","email/verify-code","signup","refresh","logout"):
         app.router.add_post("/api/auth/"+op,handle)

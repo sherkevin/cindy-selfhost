@@ -15,13 +15,13 @@ REFRESH_SECONDS = 30 * 86400
 CODE_SECONDS = 600
 CODE_ATTEMPTS = 5
 
-SCHEMA = """
+CODE_TABLE = """CREATE TABLE IF NOT EXISTS login_codes (
+    email TEXT PRIMARY KEY, nonce TEXT NOT NULL, proof BLOB NOT NULL,
+    expires INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0
+)"""
+SCHEMA = CODE_TABLE + ";\n" + """
 CREATE TABLE IF NOT EXISTS login_emails (
     email TEXT PRIMARY KEY, actor TEXT NOT NULL UNIQUE REFERENCES actors(id)
-);
-CREATE TABLE IF NOT EXISTS login_codes (
-    email TEXT PRIMARY KEY REFERENCES login_emails(email), nonce TEXT NOT NULL,
-    proof BLOB NOT NULL, expires INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS login_sessions (
     id TEXT PRIMARY KEY, actor TEXT NOT NULL REFERENCES actors(id), device TEXT NOT NULL,
@@ -32,6 +32,10 @@ CREATE TABLE IF NOT EXISTS login_session_methods (
     session TEXT PRIMARY KEY REFERENCES login_sessions(id) ON DELETE CASCADE, client TEXT NOT NULL, method TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS login_session_expiry ON login_sessions(refresh_until);
+CREATE TABLE IF NOT EXISTS signup_tickets (
+    proof TEXT PRIMARY KEY, email TEXT NOT NULL, device TEXT NOT NULL, client TEXT NOT NULL, expires INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS signup_expiry ON signup_tickets(expires);
 CREATE TABLE IF NOT EXISTS login_limits (
     bucket TEXT PRIMARY KEY, start INTEGER NOT NULL, count INTEGER NOT NULL
 );
@@ -56,11 +60,27 @@ class RateLimited(ApiError):
 class EmailAuth:
     def __init__(self, store, clock=time.time):
         self.store, self.db, self.clock = store, store.db, clock
+        self.public_signup = False
         self.db.executescript(SCHEMA)
+        # Earlier versions required every challenge address to already have an actor.
+        if self.db.execute("PRAGMA foreign_key_list(login_codes)").fetchone():
+            with store.transaction(True):
+                if self.db.execute("PRAGMA foreign_key_list(login_codes)").fetchone():
+                    self.db.execute("ALTER TABLE login_codes RENAME TO preenrolled_login_codes")
+                    self.db.execute(CODE_TABLE)
+                    self.db.execute("INSERT INTO login_codes SELECT * FROM preenrolled_login_codes")
+                    self.db.execute("DROP TABLE preenrolled_login_codes")
         self.db.execute("INSERT OR IGNORE INTO login_signing_key VALUES(1,?)", (secrets.token_bytes(32),))
         self.key = self.db.execute("SELECT secret FROM login_signing_key WHERE id=1").fetchone()[0]
         # Losing this process invalidates pending email codes; existing sessions survive restart.
         self.code_key = secrets.token_bytes(32)
+
+    def add_personal_identity(self, email, name):
+        actor = uid()
+        self.db.execute("INSERT INTO actors VALUES(?,?,'human',?,NULL)",
+                        (actor,actor,string(name,100,strip=True)))
+        self.db.execute("INSERT INTO login_emails VALUES(?,?)",(email,actor))
+        return actor
 
     def enroll(self, email, name=None, actor=None):
         email = address(email)
@@ -68,14 +88,12 @@ class EmailAuth:
             check(not self.db.execute("SELECT 1 FROM login_emails WHERE email=?", (email,)).fetchone(),
                   "EMAIL_ALREADY_REGISTERED",409)
             if actor is None:
-                actor = uid()
-                self.db.execute("INSERT INTO actors VALUES(?,?,'human',?,NULL)",
-                                (actor,actor,string(name,100,strip=True)))
+                actor = self.add_personal_identity(email,name)
             else:
                 check(self.store.actor(actor)["kind"] == "human", "HUMAN_REQUIRED")
                 check(not self.db.execute("SELECT 1 FROM login_emails WHERE actor=?", (actor,)).fetchone(),
                       "ACTOR_ALREADY_REGISTERED",409)
-            self.db.execute("INSERT INTO login_emails VALUES(?,?)", (email,actor))
+                self.db.execute("INSERT INTO login_emails VALUES(?,?)", (email,actor))
         return {"actorId":actor}
 
     def membership(self, actor):
@@ -107,7 +125,7 @@ class EmailAuth:
             self.rate("send-email",email,1,60,now)
             self.rate("send-day",email,10,86400,now)
             enrolled = self.db.execute("SELECT 1 FROM login_emails WHERE email=?", (email,)).fetchone()
-            if not enrolled:
+            if not enrolled and not self.public_signup:
                 return None
             code, nonce = f"{secrets.randbelow(1_000_000):06d}", secrets.token_hex(16)
             self.db.execute("INSERT OR REPLACE INTO login_codes VALUES(?,?,?,?,0)",
@@ -150,11 +168,39 @@ class EmailAuth:
                 if hmac.compare_digest(row["proof"], self.proof(email,row["nonce"],code)):
                     self.forget_code(email,row["nonce"])
                     self.db.execute("DELETE FROM login_sessions WHERE refresh_until<=?", (now,))
-                    actor = self.db.execute("SELECT actor FROM login_emails WHERE email=?", (email,)).fetchone()[0]
-                    return {"status":"ok", **self.issue(uid(),actor,device,now,now+REFRESH_SECONDS,client=body["clientType"],method="email")}
+                    member = self.db.execute("SELECT actor FROM login_emails WHERE email=?", (email,)).fetchone()
+                    if member:
+                        return self.personal_login(member["actor"],device,body["clientType"],now)
+                    check(self.public_signup,"SIGNUP_DISABLED",403)
+                    capabilities = body.get("capabilities",[])
+                    check(isinstance(capabilities,list),"INVALID_CAPABILITIES")
+                    if "signup_confirmation_v1" in capabilities:
+                        ticket = secrets.token_urlsafe(48)
+                        self.db.execute("DELETE FROM signup_tickets WHERE expires<=?", (now,))
+                        self.db.execute("INSERT INTO signup_tickets VALUES(?,?,?,?,?)",
+                                        (digest(ticket),email,device,body["clientType"],now+CODE_SECONDS))
+                        return {"status":"signup_required","signupTicket":ticket,"channel":"email"}
+                    return self.personal_login(self.add_personal_identity(email,email.split("@")[0][:100]),
+                                               device,body["clientType"],now)
                 self.db.execute("UPDATE login_codes SET attempts=attempts+1 WHERE email=?", (email,))
         # Failed guesses and their rate limits must commit before reporting the error.
         raise ApiError(401, "INVALID_CODE")
+
+    def personal_login(self, actor, device, client, now):
+        return {"status":"ok", **self.issue(uid(),actor,device,now,now+REFRESH_SECONDS,client=client,method="email")}
+
+    def signup(self, body):
+        check(self.public_signup,"SIGNUP_DISABLED",403)
+        ticket = string(body.get("signupTicket"),256)
+        device = string(body.get("deviceId"),256)
+        now = int(self.clock())
+        with self.store.transaction(True):
+            row = self.db.execute("SELECT * FROM signup_tickets WHERE proof=?", (digest(ticket),)).fetchone()
+            check(row and row["device"] == device and row["expires"] > now,"INVALID_SIGNUP_TICKET",401)
+            self.db.execute("DELETE FROM signup_tickets WHERE proof=?", (row["proof"],))
+            member = self.db.execute("SELECT actor FROM login_emails WHERE email=?", (row["email"],)).fetchone()
+            actor = member["actor"] if member else self.add_personal_identity(row["email"],row["email"].split("@")[0][:100])
+            return self.personal_login(actor,device,row["client"],now)
 
     def access(self, token):
         # Only the exact issued token digest is usable. Forged or stale JWT claims grant nothing.
@@ -183,6 +229,7 @@ class EmailAuth:
         with self.store.transaction(True):
             self.store.actor(actor)
             sessions = self.db.execute("DELETE FROM login_sessions WHERE actor=?", (actor,)).rowcount
+            self.db.execute("DELETE FROM signup_tickets WHERE email IN (SELECT email FROM login_emails WHERE actor=?)",(actor,))
             keys = self.db.execute("DELETE FROM credentials WHERE actor=?", (actor,)).rowcount
             self.db.execute("""DELETE FROM login_codes WHERE email IN
                 (SELECT email FROM login_emails WHERE actor=?)""", (actor,))

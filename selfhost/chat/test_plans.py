@@ -123,6 +123,96 @@ class Plans(unittest.IsolatedAsyncioTestCase):
         await self.post(f"conversations/{self.room}/plans", dict(form, operationId=uid()),
                         status=409)
 
+    async def test_a_held_request_is_released_once(self):
+        held = await self.post(f"conversations/{self.room}/messages",
+                               {"operationId": uid(),
+                                "content": [{"type": "text", "text": "Plan this"}],
+                                "mentions": [self.bot], "deferExecution": True})
+        self.assertEqual(await self.executions(), [])
+        # Only the sender, or a group manager, may release it.
+        await self.post(f"conversations/{self.room}/messages/{held['id']}/continue",
+                        {"operationId": uid()}, user=self.other, status=403)
+        released = await self.post(f"conversations/{self.room}/messages/{held['id']}/continue",
+                                   {"operationId": uid()})
+        self.assertEqual(released["id"], held["id"])
+        work = await self.executions()
+        self.assertEqual([(row["source_message_id"], row["bot_id"]) for row in work],
+                         [(held["id"], self.bot)])
+        # A repeated release under a fresh operation id still queues one turn.
+        await self.post(f"conversations/{self.room}/messages/{held['id']}/continue",
+                        {"operationId": uid()})
+        self.assertEqual(len(await self.executions()), 1)
+        # An ordinary message was never held.
+        normal = await self.message("Normal")
+        await self.post(f"conversations/{self.room}/messages/{normal['id']}/continue",
+                        {"operationId": uid()}, status=409)
+
+    async def test_an_unanswered_hold_falls_back_after_two_minutes(self):
+        held = await self.post(f"conversations/{self.room}/messages",
+                               {"operationId": uid(),
+                                "content": [{"type": "text", "text": "Plan this"}],
+                                "mentions": [self.bot], "deferExecution": True})
+        self.assertEqual(await self.executions(), [])
+        # The pinned server only delayed the held request; past that window the next request
+        # releases it like an ordinary message instead of stranding it forever.
+        with self.db.transaction(True):
+            self.db.db.execute("UPDATE message_deferrals SET created=? WHERE message=?",
+                               ("2020-01-01T00:00:00.000Z", held["id"]))
+        await self.request("GET", f"conversations/{self.room}/messages")
+        work = await self.executions()
+        self.assertEqual([(row["source_message_id"], row["bot_id"]) for row in work],
+                         [(held["id"], self.bot)])
+        # The fallback happens once and does not wake the group again.
+        await self.request("GET", f"conversations/{self.room}/messages")
+        self.assertEqual(len(await self.executions()), 1)
+
+    async def test_a_plan_consumes_the_hold_and_one_arrangement_stays_open(self):
+        held = await self.post(f"conversations/{self.room}/messages",
+                               {"operationId": uid(),
+                                "content": [{"type": "text", "text": "Plan this"}],
+                                "mentions": [self.bot], "deferExecution": True})
+        plan = await self.post(f"conversations/{self.room}/plans",
+                               {"operationId": uid(), "sourceMessageId": held["id"],
+                                "organizerId": self.bot, "request": "Plan this",
+                                "steps": [{"botId": self.bot, "task": "Build"}]})
+        # The plan owns the request: releasing afterwards adds no ordinary turn.
+        await self.post(f"conversations/{self.room}/messages/{held['id']}/continue",
+                        {"operationId": uid()})
+        self.assertEqual(await self.executions(), [])
+        started = await self.act(plan, "start")
+        self.assertEqual((await self.executions())[0]["plan_id"], plan["id"])
+        # A running arrangement refuses another card in the same group.
+        source = await self.message("Another")
+        await self.post(f"conversations/{self.room}/plans",
+                        {"operationId": uid(), "sourceMessageId": source["id"],
+                         "organizerId": self.bot, "request": "Another",
+                         "steps": [{"botId": self.bot, "task": "Other"}]}, status=409)
+        await self.act(started, "stop")
+
+    async def test_an_unstarted_card_is_superseded_but_not_by_another_member(self):
+        _, first = await self.make()
+        source = await self.message("Revised")
+        form = {"operationId": uid(), "sourceMessageId": source["id"],
+                "organizerId": self.bot, "request": "Revised",
+                "steps": [{"botId": self.bot, "task": "Build"}]}
+        second = await self.post(f"conversations/{self.room}/plans", form)
+        self.assertEqual((await self.plans(ids=[first["id"]]))[0]["status"], "superseded")
+        self.assertEqual(second["status"], "proposed")
+        # Another plain member cannot replace the owner's proposed card.
+        other_source = await self.message("Mine", user=self.other)
+        await self.post(f"conversations/{self.room}/plans",
+                        {"operationId": uid(), "sourceMessageId": other_source["id"],
+                         "organizerId": self.peer, "request": "Mine",
+                         "steps": [{"botId": self.peer, "task": "Review"}]},
+                        user=self.other, status=409)
+        # Nor can anyone replace it once it started.
+        started = await self.act(second, "start")
+        await self.post(f"conversations/{self.room}/plans",
+                        {"operationId": uid(), "sourceMessageId": other_source["id"],
+                         "organizerId": self.peer, "request": "Mine",
+                         "steps": [{"botId": self.peer, "task": "Review"}]}, status=409)
+        await self.act(started, "stop")
+
     async def test_start_runs_steps_in_order_and_closes_after_the_last(self):
         _, plan = await self.make()
         started = await self.act(plan, "start")
@@ -219,9 +309,6 @@ class Plans(unittest.IsolatedAsyncioTestCase):
         reassigned = await self.act(removed, "reassign", position=1, botId=self.peer)
         self.assertEqual((reassigned["steps"][1]["botId"], reassigned["steps"][1]["botName"]),
                          (self.peer, "Reviewer"))
-        # A one-step plan cannot lose its last step.
-        _, single = await self.make(steps=[{"botId": self.bot, "task": "Only"}])
-        await self.act(single, "remove", position=0, status=400)
         # Outside proposed, remove is closed; reassign is open only for a pending/failed step.
         started = await self.act(reassigned, "start")
         await self.act(started, "remove", position=0, status=409)
@@ -231,6 +318,10 @@ class Plans(unittest.IsolatedAsyncioTestCase):
         latest = await self.act(waiting, "reassign", position=1, botId=self.bot)
         await self.act(latest, "reassign", position=0, botId=self.peer, status=409)
         await self.act(latest, "reassign", position=1, botId=self.other["actorId"], status=409)
+        await self.act(latest, "stop")
+        # A one-step plan cannot lose its last step.
+        _, single = await self.make(steps=[{"botId": self.bot, "task": "Only"}])
+        await self.act(single, "remove", position=0, status=400)
 
     async def test_removing_the_step_companion_leaves_the_plan_waiting(self):
         _, plan = await self.make(steps=[{"botId": self.bot, "task": "Build"},

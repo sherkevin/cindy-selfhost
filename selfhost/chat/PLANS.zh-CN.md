@@ -22,12 +22,31 @@ POST /v1/conversations/{id}/plans
 
 - 只有人类成员能创建，直聊房间不行，归档或解散的房间不行。
 - `sourceMessageId` 必须属于本群、未删除、不是系统消息；同一个请求消息只能有一个计划，重复创建返回 `409 PLAN_EXISTS`。
+- 一个群同时只有一张未结束的安排（`proposed`/`running`/`waiting`）。自己未开始的卡可以被新请求替换，旧卡变 `superseded`；已开始或等待中的安排必须先 `stop` 或做完，别人的 `proposed` 卡也不能被替换，这些情况返回 `409 PLAN_OPEN`。
 - 组织者和每一步的伙伴都必须是已加入本群的伙伴；被撤权（`bot-access=none`）的伙伴不能开始新的步骤。
 - 请求文本 1–8000 字符，步骤 1–6 个，每个任务 1–2000 字符。
 
+## 安排前的暂存
+
+桌面端发「安排分工」请求时，先发消息、再让用户决定怎么分，所以它带 `deferExecution: true`：
+
+```
+POST /v1/conversations/{id}/messages
+{"operationId":"…","text":"…","mentions":["…"],"deferExecution":true}
+```
+
+消息照常入库、照常显示，但不会唤醒任何伙伴，也不发起代答。之后有两条路：
+
+- 建计划：`POST /conversations/{id}/plans` 成功后，这条请求归计划所有。
+- 不建计划：`POST /v1/conversations/{id}/messages/{messageId}/continue` 放开请求，按普通消息规则唤醒被点名伙伴（无人点名则进入代答）。
+
+两分钟是服务端的兜底：固定版本里 `deferExecution` 只是把执行推迟两分钟，所以规划器崩溃、电脑退出或用户中途放弃时，下一条到达服务端的请求会把超时的暂存按普通消息放开，消息不会永久搁置；已经建了计划的请求在超时后也只消费暂存、不额外唤醒。
+
+暂存只对群有效，直聊返回 `400 UNSUPPORTED_CAPABILITY`。只有消息作者或群主/管理员能放开（否则 `403 ROLE_REQUIRED`）；普通消息调用返回 `409 NOT_DEFERRED`；重复放开是幂等的，不会产生第二轮执行。已经建了计划的请求再放开，也只消费暂存、不额外唤醒。
+
 ## 状态与动作
 
-计划状态：`proposed`（待开始）、`running`（某一步执行中）、`waiting`（等创建者决定）、`done`、`stopped`、`dismissed`。
+计划状态：`proposed`（待开始）、`running`（某一步执行中）、`waiting`（等创建者决定）、`done`、`stopped`、`dismissed`、`superseded`（被同群新安排替换）。
 步骤状态：`pending`、`running`、`done`、`failed`。
 
 | 动作 | 允许的计划状态 | 结果 |
@@ -71,11 +90,12 @@ POST /v1/conversations/{id}/plans
 `python selfhost/tests/upstream_plans.py --upstream <v0.1.150 源码 checkout> --workspace <data3 可写目录> --node <node> --esbuild <esbuild>`。
 [脚本](../tests/upstream_plans.py) · [场景](../tests/upstream_plans.mjs)
 
-后端契约测试是 `test_plans.py`（10 项），覆盖创建与卡片、两步完成、失败重试复用执行、仅创建者能停、排队停止、移除/重派限制、成员被移出、权限与修订校验、归档关闭，以及旧库升级：只有 `(bot, source)` 唯一键的执行表在启动时重建为 `(bot, source, plan, plan_step)`，原有执行行保留、外键检查为空。
+后端契约测试是 `test_plans.py`（14 项），覆盖创建与卡片、两步完成、失败重试复用执行、仅创建者能停、排队停止、移除/重派限制、成员被移出、权限与修订校验、归档关闭、暂存请求只放开一次、暂存被计划消费后不再产生普通执行、超时暂存按普通消息回退、一张未结束安排与 `superseded`，以及旧库升级：只有 `(bot, source)` 唯一键的执行表在启动时重建为 `(bot, source, plan, plan_step)`，原有执行行保留、外键检查为空。
 
 ## 边界
 
 - 没有 talk 计划与跳过：本服务不提供「轮流发言」的群能力，固定客户端也不会为工作型计划发 `skip`。
-- 没有计划评论消息（`POST /plans/{id}/messages`）、没有带模型的规划器、没有桌面端的 `deferExecution` 计划保留。
+- 没有计划评论消息（`POST /plans/{id}/messages`）、没有带模型的规划器。
+- `deferExecution` 与 `/messages/{id}/continue` 已有后端契约测试，但还没有用桌面端原生客户端跑过这条路径；桌面计划窗口本身也未验。
 - 没有真实双引擎并行执行、返工审核与人工验收；执行端是合成执行器，只验证协议、状态与租约，不验证模型质量。
 - 矩阵 C07 因此仍是「局部」：计划、顺序分工、失败重试和停止已有，真实多引擎协作与验收标准未验。

@@ -5,7 +5,7 @@ import secrets
 import sqlite3
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 
 class ApiError(Exception):
@@ -115,6 +115,11 @@ CREATE TABLE IF NOT EXISTS messages (
     root TEXT REFERENCES messages(id), body TEXT NOT NULL, UNIQUE(room,seq)
 );
 CREATE INDEX IF NOT EXISTS thread_page ON messages(room,root,seq);
+CREATE TABLE IF NOT EXISTS message_deferrals (
+    room TEXT NOT NULL REFERENCES rooms(id), message TEXT NOT NULL REFERENCES messages(id),
+    created TEXT NOT NULL, released TEXT, PRIMARY KEY(room,message)
+);
+CREATE INDEX IF NOT EXISTS deferral_open ON message_deferrals(released,created);
 CREATE TABLE IF NOT EXISTS message_reactions (
     message TEXT NOT NULL REFERENCES messages(id), emoji TEXT NOT NULL,
     actor TEXT NOT NULL REFERENCES actors(id), PRIMARY KEY(message,emoji,actor)
@@ -661,7 +666,12 @@ class Store:
         self.require_active_room(room)
         allowed = {"operationId", "content", "mentions", "threadRootId", "deferExecution",
                    "namedMentions", "mentionAudience"}
-        check(not (set(body)-allowed) and not body.get("deferExecution"), "UNSUPPORTED_CAPABILITY", 400)
+        check(not (set(body)-allowed), "UNSUPPORTED_CAPABILITY", 400)
+        deferred = body.get("deferExecution", False)
+        check(isinstance(deferred, bool), "INVALID_PARAMS", 400)
+        # A held request belongs to a group arranging its answer; a private chat has one companion
+        # and nothing to arrange.
+        check(not (deferred and self.direct_room(room)), "UNSUPPORTED_CAPABILITY", 400)
         blocks = body.get("content")
         check(isinstance(blocks, list) and 0 < len(blocks) <= 32)
         a = self.actor(actor)
@@ -708,7 +718,14 @@ class Store:
         if historical_at is not None:
             return result
         direct = self.direct_room(room)
-        if direct:
+        if deferred:
+            # The sender is arranging the answer: nobody is woken until the arrangement opens a
+            # plan or releases the request through messages/{id}/continue.
+            self.db.execute("INSERT INTO message_deferrals(room,message,created) VALUES(?,?,?)",
+                            (room, mid, stamp))
+            if a["kind"] == "human":
+                self.mask.took_over(room, actor)
+        elif direct:
             if actor == direct["owner"]:
                 self.work.enqueue(room,result,depth,origin,targets=[direct["bot"]])
         else:
@@ -719,6 +736,74 @@ class Store:
             if mask_attribution is None:
                 self.mask.offer(room, result)
         return result
+
+    def continue_message(self, room, user, actor, message_id, body):
+        """Release a request the sender held for an arrangement, exactly once.
+
+        The desktop client posts an unaddressed group request with `deferExecution: true`, asks
+        its planner whether the work needs steps, then either opens a plan from that message or
+        calls this route so the ordinary chat rules answer it. A plan consumes the hold, so a
+        late or repeated release never queues a second, unplanned turn.
+        """
+        self.require_active_room(room)
+        check(not self.direct_room(room), "GROUP_REQUIRED", 400)
+        check(set(body) <= {"operationId", "automatic"}, "INVALID_PARAMS", 400)
+        check(isinstance(body.get("automatic", False), bool), "INVALID_PARAMS", 400)
+        message = self.message(room, message_id)
+        check(not message.get("deleted"), "INVALID_PARAMS", 400)
+        row = self.db.execute("SELECT * FROM message_deferrals WHERE room=? AND message=?",
+                              (room, message_id)).fetchone()
+        check(row is not None, "NOT_DEFERRED", 409)
+        role = self.role(room, actor)
+        check(actor == message["authorId"] or role in ("owner", "admin"), "ROLE_REQUIRED", 403)
+        if row["released"] is not None:
+            return message
+        self.db.execute("UPDATE message_deferrals SET released=? WHERE room=? AND message=?",
+                        (now(), room, message_id))
+        # A plan owns this request now; only a released request wakes companions.
+        if not self.db.execute("SELECT 1 FROM group_plans WHERE room=? AND source=?",
+                               (room, message_id)).fetchone():
+            self.work.enqueue(room, message)
+            self.mask.offer(room, message)
+        return message
+
+    def release_due_deferrals(self, seconds=120):
+        """A held request falls back to an ordinary one when its arrangement never resolves.
+
+        The pinned desktop holds a request while it decides on a plan, and the server it was
+        written against only delayed that execution for two minutes. A crashed or abandoned
+        decision must not strand the message, so the next request after the delay releases it;
+        a plan that already owns the message keeps it silent.
+        """
+        cutoff = (datetime.now(timezone.utc) - timedelta(seconds=seconds)).isoformat(
+            timespec="milliseconds").replace("+00:00", "Z")
+        rows = self.db.execute("""SELECT d.room,d.message FROM message_deferrals d
+            JOIN messages m ON m.id=d.message
+            WHERE d.released IS NULL AND d.created<=?""", (cutoff,)).fetchall()
+        if not rows:
+            return 0
+        released = 0
+        with self.transaction(True):
+            for row in rows:
+                changed = self.db.execute("""UPDATE message_deferrals SET released=?
+                    WHERE room=? AND message=? AND released IS NULL""",
+                    (now(), row["room"], row["message"]))
+                if not changed.rowcount:
+                    continue
+                message = self.message(row["room"], row["message"])
+                if message.get("deleted"):
+                    continue
+                if self.db.execute("SELECT 1 FROM group_plans WHERE room=? AND source=?",
+                                   (row["room"], row["message"])).fetchone():
+                    continue
+                try:
+                    self.require_active_room(row["room"])
+                except ApiError:
+                    continue
+                self.work.enqueue(row["room"], message)
+                self.mask.offer(row["room"], message)
+                released += 1
+        return released
 
     def import_direct(self, room, user, body):
         direct = self.direct_room(room)

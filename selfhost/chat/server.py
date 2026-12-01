@@ -86,6 +86,8 @@ def route(store, user, actor, method, parts, query, body, device=None):
     if resource == "mentions" and tail == ["read"] and method == "POST":
         return store.mask.read(room,user,actor,body)
     if resource == "messages":
+        if len(tail) == 2 and tail[1] == "continue" and method == "POST":
+            return store.continue_message(room, user, actor, tail[0], body)
         if len(tail) == 2 and tail[1] == "reactions":
             return store.reactions(room, tail[0], actor, method, query if method == "GET" else body)
         if method == "GET" and len(tail) == 1:
@@ -186,6 +188,9 @@ def build_app(path, *, delivery=None, region=None, objects=None, share_config=No
             except (ValueError, UnicodeError, RecursionError):
                 raise ApiError(400, "INVALID_JSON") from None
             check(isinstance(body,dict))
+        # A request held for an arrangement falls back to an ordinary turn after two minutes,
+        # the delay the pinned server applied; the next request performs that release.
+        store.release_due_deferrals()
         receipt = write and not (refresh or profile_write or home_write) and parts not in (["executions","availability"], ["executions","claim"]) and not (
             len(parts) == 4 and parts[2] == "executions" and body.get("action") == "heartbeat")
         if receipt:

@@ -186,7 +186,9 @@ class ChatContract(unittest.IsolatedAsyncioTestCase):
         room = await self.room("validation")
         base = f"/conversations/{room}/messages"
         await self.request("POST",base,{"operationId":"a","content":[{"type":"media","mediaId":"unknown"}]},status=400)
-        await self.request("POST",base,self.text("b","plan",deferExecution=True),status=400)
+        # planningMode belongs to the groupDiscussionParity capability, which this service does not declare.
+        await self.request("POST",base,self.text("b","plan",planningMode="auto"),status=400)
+        await self.request("POST",base,self.text("d","plan",deferExecution="yes"),status=400)
         await self.request("POST",base,{"operationId":"c","content":[{"type":"text","text":"x"}],"mentions":[{}]},status=400)
         await self.request("GET",base+"?before=foo",status=400)
         self.assertEqual(await self.request("GET",base),[])

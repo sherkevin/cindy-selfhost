@@ -1,0 +1,47 @@
+{
+  "observedDate": "2026-12-02",
+  "base": "1d556beddfaf1c5ab72cb40234aa815f448a7d11",
+  "upstreamTarget": "v0.1.150",
+  "scope": "The desktop's pre-plan hold: a group request posted with deferExecution wakes nobody until a plan owns it, the sender releases it through messages/{id}/continue, or two minutes pass; plus one unfinished arrangement per group",
+  "implemented": [
+    "POST /v1/conversations/{id}/messages accepts deferExecution: true on a group message: it is stored and shown, but no companion is woken and no answer is offered",
+    "a direct room refuses deferExecution with 400 UNSUPPORTED_CAPABILITY; a non-boolean value is 400 INVALID_PARAMS",
+    "POST /v1/conversations/{id}/messages/{messageId}/continue releases the hold exactly once and queues the ordinary turn the message would have had",
+    "only the message author or a group owner/admin may release it; another member gets 403 ROLE_REQUIRED and an ordinary message gets 409 NOT_DEFERRED",
+    "opening a plan from a held message consumes the hold, so a later release adds no unplanned turn",
+    "a hold older than two minutes is released as an ordinary message by the next request that reaches the service, matching the pinned server's two-minute deferral; a plan that already owns the message keeps it silent",
+    "a group allows one unfinished plan (proposed/running/waiting); a new request may replace its own unstarted card, which becomes superseded, and every other case answers 409 PLAN_OPEN",
+    "plan.changed is emitted when an old proposed card becomes superseded"
+  ],
+  "desktopContract": {
+    "client": "apps/desktop/src/main/maker-ipc/chatServer.ts v0.1.150",
+    "postField": "line 5233: deferExecution: shouldPlan",
+    "releaseAfterDecision": "lines 2908, 2913: POST /conversations/{id}/messages/{id}/continue after the planner declines a plan or fails",
+    "explicitRelease": "line 2930: settleExplicitRequest releases a request that cannot be arranged",
+    "continueRound": "line 5559: continueRound releases a discussion source",
+    "unsupported": "line 656: cancel-planning is only called with groupDiscussionParity, which this service does not advertise; this path is not implemented"
+  },
+  "regression": {
+    "suites": 22,
+    "passed_suites": 22,
+    "tests": 140,
+    "skipped": 0
+  },
+  "environment": {
+    "python": "3.12.16",
+    "aiohttp": "3.14.5",
+    "pyjwt": "2.15.1",
+    "cryptography": "50.0.2",
+    "node": "20.20.2"
+  },
+  "notCovered": [
+    "the pinned desktop client itself was not driven through this path; the evidence is its source contract plus backend tests",
+    "cancel-planning (POST /messages/{id}/cancel-planning) and the groupDiscussionParity capability are not implemented",
+    "a model planner and the desktop plan window were not run",
+    "talk plans, skip, plan comment messages",
+    "two real engines executing in parallel, rework loops, review and human acceptance"
+  ],
+  "parityRows": {
+    "C07": "partial: plans, holds and releases, ordered division of work, retry, reassignment and stop exist; real dual-engine collaboration and acceptance remain"
+  }
+}

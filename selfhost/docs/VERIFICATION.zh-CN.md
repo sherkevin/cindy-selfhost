@@ -153,3 +153,17 @@ A05 由「未验」升为「局部」，矩阵 **10 已验 / 13 局部 / 57 未�
 边界：没有 talk 计划与 `skip`（本服务不提供轮流发言的群能力，固定客户端也不会为工作型计划发跳过）；没有计划评论消息、带模型的规划器、桌面端 `deferExecution` 计划保留；执行端是合成执行器，不验证模型质量、双引擎并行、返工与人工验收；原生计划窗口没有点过。
 
 复跑：安装 `requirements.txt` 与 `requirements-invitations.txt`，在 `selfhost/chat` 执行 `python -m unittest -v test_plans`；原版场景在仓库根执行 `python selfhost/tests/upstream_plans.py --upstream <v0.1.150 源码> --workspace <data3 可写目录> --node <node> --esbuild <esbuild>`。
+
+## 2026-12-02 安排前的暂存与一张未结束安排（C07 局部补全）
+
+固定 v0.1.150 桌面端发「安排分工」请求时，先以 `deferExecution: true` 发消息，再让本机规划器决定是否建卡（`chatServer.ts:5233`）；规划器不建卡、失败或请求无法安排时，客户端用 `POST /conversations/{id}/messages/{id}/continue` 让这条请求按普通消息回答（`2908`、`2913`、`2930`、`5559`）。本服务此前原样拒绝这个字段，桌面端的分工请求发不出去。本轮补上这条闭环：暂存消息照常入库与显示，但不唤醒任何伙伴；建计划会消费暂存；`continue` 只放开一次，重复调用不会产生第二轮执行；普通消息 `409 NOT_DEFERRED`，直聊 `400 UNSUPPORTED_CAPABILITY`，他人放开 `403 ROLE_REQUIRED`。
+
+同时按产品规则补上两处：一个群同时只有一张未结束的安排（`proposed`/`running`/`waiting`），自己未开始的卡可被新请求替换为 `superseded`，其余情况 `409 PLAN_OPEN`；暂存不是永久挂起——固定版本里 `deferExecution` 只是推迟两分钟，所以超过两分钟的暂存由下一条到达服务端的请求按普通消息放开，规划器崩溃或用户中途放弃不会把消息永久搁置。桌面端只有在服务端声明 `groupDiscussionParity` 时才会调用 `cancel-planning`（`chatServer.ts:656`），本服务不声明该能力，这条路径明确未实现。
+
+开发中自身错误两处：最初把暂存实现成永久挂起并写进了文档，重读固定产品规则 `bot-group-chat.md` 第 564、568、1299 行后发现服务端只是推迟两分钟，改为超时回退并补测试；原有的移除/重派测试在结尾创建单步计划，新「一张未结束安排」规则会把正测试的计划顶成 `superseded`，改为先 `stop` 再建单步计划。
+
+专项 14/14；完整后端 **22 模块 / 140 项全部通过，0 失败、0 跳过**。本轮没有重跑原生客户端场景：移动端客户端不发送 `deferExecution` 也不创建计划，这条路径只存在于桌面端主进程，而驱动桌面端需要它的界面与规划器；证据是固定客户端源码契约加后端真实 HTTP/SQLite 测试。矩阵维持 **10 已验 / 13 局部 / 57 未验**，C07 的真实双引擎并行、返工、审核与人工验收仍未做。[功能说明](../chat/PLANS.zh-CN.md) · [机器可读结果](../tests/planning-hold-20261202.json)
+
+边界：桌面端本身未驱动，`cancel-planning`/`groupDiscussionParity` 未实现，规划器与原生计划窗口未跑；talk 计划、`skip`、计划评论消息仍没有；执行端是合成执行器，不验证模型质量。
+
+复跑：安装 `requirements.txt` 与 `requirements-invitations.txt`，在 `selfhost/chat` 执行 `python -m unittest -v test_plans`。

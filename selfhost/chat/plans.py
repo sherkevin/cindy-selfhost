@@ -139,6 +139,16 @@ class Plans:
             steps.append((self._joined_bot(room, bot), task))
         check(self.db.execute("SELECT 1 FROM group_plans WHERE room=? AND source=?",
                               (room, source)).fetchone() is None, "PLAN_EXISTS", 409)
+        # One group carries one unfinished arrangement. A fresh request may replace an
+        # unstarted card of its own (the old card becomes superseded); a running or waiting
+        # one must be finished or stopped first, and another member's proposed card is not
+        # this member's to replace.
+        open_rows = self.db.execute("""SELECT * FROM group_plans WHERE room=?
+            AND status IN ('proposed','running','waiting') ORDER BY rowid""", (room,)).fetchall()
+        for old in open_rows:
+            check(old["status"] == "proposed" and old["creator"] == actor, "PLAN_OPEN", 409)
+        for old in open_rows:
+            self._changed(old, status="superseded")
         plan, stamp = uid(), now()
         self.db.execute("""INSERT INTO group_plans
             (id,room,source,organizer,creator,request,kind,status,current,revision,created,updated)
@@ -148,6 +158,9 @@ class Plans:
             self.db.execute("""INSERT INTO group_plan_steps
                 (plan,position,bot,bot_name,task,status) VALUES(?,?,?,?,?,'pending')""",
                 (plan, position, bot["id"], bot["name"], task))
+        # The plan owns this request now: a later release must not add an unplanned turn.
+        self.db.execute("""UPDATE message_deferrals SET released=?
+            WHERE room=? AND message=? AND released IS NULL""", (stamp, room, source))
         row = self._row(room, plan)
         self._attach_card(row)
         self._emit(row, "proposed")

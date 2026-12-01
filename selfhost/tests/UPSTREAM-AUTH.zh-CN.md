@@ -25,3 +25,9 @@ python selfhost/tests/upstream_auth.py --upstream .
 脚本确认当前 Git 历史包含 [v0.1.150 发布提交](https://github.com/makecindy/cindy/tree/49da5e4cefdedc7b486e1371c8e8bc5e5dcf2815)，并对工作树中的客户端、响应校验类型、邮箱发现与邮箱校验四份真实源码逐一核对上游 Git blob。构建使用上游锁定的 Zod 4.3.6。实测工具版本为 Node.js 24.13.0、esbuild 0.25.12、Python 3.12.4、aiohttp 3.14.5、PyJWT 2.15.1、aiosmtpd 1.4.6 和 OpenSSL 3.2.1。
 
 本次证据限于预登记个人邮箱身份及复用该身份访问群聊。手机与桌面完整图形登录流程、公共邮箱实际送达、新用户开放注册、企业 SSO、手机号登录、第三方社交登录和账号找回需另行验收。
+
+## 2026-12-01：双账号登录、刷新、退出与群数据隔离（A02）
+
+固定 v0.1.150 原版认证 SDK，以独立 desktop/mobile 客户端身份通过真实回环 SMTP、HTTPS 和 SQLite 验证两个预登记测试账号。在两个独立群各写入一条消息，双向验证群列表、历史、快照、成员和发言权限；刷新令牌后重复隔离检查；退出第一账号后第二账号仍可读写自己的会话及刷新；随后退出第二账号并验证撤权。两封邮件、52 次 HTTPS 请求（26 次 200、9 次预期 401、17 次预期 403）全部符合断言。同期原单账号 SDK 回归通过，后端鉴权测试 7/7 通过。
+
+[双账号可复跑测试](upstream_auth_isolation.py) · [机器可读验收](auth-isolation-20261201.json)。依赖与原认证测试一致，命令为 `python selfhost/tests/upstream_auth_isolation.py --upstream <固定源码> --esbuild <esbuild路径> --zod <Zod 4.3.6目录>`。此证据满足 A02 原协议验收标准，不等于真实图形客户端、公共邮件、企业 SSO 或生产账号通过。

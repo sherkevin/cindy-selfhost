@@ -1,6 +1,6 @@
 id	area	feature	evidence_type	upstream	entry	requires	acceptance	selfhost_status	local_evidence
 A01	身份	首次启动与本地模式	source	docs/product-rules/first-run-guide.md	全新配置进入向导	空用户目录、离线代理	完成引导并创建本地任务，重启仍能进入	未验	-
-A02	身份	账号登录、刷新与退出	source	packages/auth-client/src/client.ts	客户端登录设置	两个测试账号、自有认证服务	登录、刷新、退出后旧凭据失效，账号间数据隔离	局部	tests/UPSTREAM-AUTH.zh-CN.md
+A02	身份	账号登录、刷新与退出	source	packages/auth-client/src/client.ts	客户端登录设置	两个测试账号、自有认证服务	登录、刷新、退出后旧凭据失效，账号间数据隔离	已验	tests/UPSTREAM-AUTH.zh-CN.md
 A06	身份	预登记个人邮箱登录与群聊身份（原版 SDK）	source	packages/auth-client/src/emailLoginDiscovery.ts	个人邮箱发现、验证码、刷新及退出接口	本机测试 SMTP、自有 HTTPS 认证与群聊、原版 SDK	发现个人登录、从 SMTP 取码、登录、刷新后群聊返回同一成员，退出后三种旧凭据调用均返回 401	已验	tests/UPSTREAM-AUTH.zh-CN.md
 A03	身份	桌面回调与手机扫码	release	packages/auth-client/src/client.ts	桌面登录页和扫码入口	桌面、手机、测试账号	验证授权、手机领取、超时和取消，以及重复领取被拒	局部	chat/QR-LOGIN.zh-CN.md
 A04	身份	区域、版本和组织 SSO	source	docs/auth-realm-routing.md	登录页切换区域或组织	两套 issuer 与测试组织	发现组织、切区、退出，验证端点及原区域凭据边界	未验	-
@@ -12,7 +12,7 @@ C04	聊天	话题列表、成员搜索、反应与外链展示	release	docs/prod
 C05	聊天	图片、文件及移动媒体	source	apps/mobile/src/chat/chatServerUpload.ts	群消息上传与预览	测试附件、自有对象存储	由另一成员下载并校验内容，移除成员后下载授权失效	局部	chat/MEDIA.zh-CN.md
 C06	聊天	定向点名、派工与幂等	source	docs/product-rules/bot-group-chat.md	在群内点名伙伴	目标伙伴、持久消息队列	检查消息目标与任务认领，重复提交得到同一消息并只执行一次	已验	tests/NATIVE-CHAT-PROTOCOL.zh-CN.md
 C07	聊天	群规划、分工、重试与验收	source	docs/product-rules/bot-group-chat.md	群内交办大任务	两种真实引擎、独立执行机	拆解、并行执行、返工、审核和验收可追溯，中途控制端退出	局部	tests/harness/TEAM.zh-CN.md
-C08	聊天	群外管理与跨群会话隔离	requirement	docs/product-rules/bot-group-chat.md	外部负责人派单及查状态	分权限管理账号、同一伙伴两个群	外部不入群建群和派单，两个群运行同伙伴，并核对两个执行会话	已验	tests/supervisor_crossroom_live.py; tests/external_acceptance_20261201.py
+C08	聊天	群外管理与跨群会话隔离	requirement	docs/product-rules/bot-group-chat.md	外部负责人派单及查状态	分权限管理账号、同一伙伴两个群	外部不入群建群和派单，两个群运行同伙伴，并核对两个执行会话	已验	tests/CROSSROOM-ACCEPTANCE.zh-CN.md
 C09	聊天	私聊、跨设备云伙伴与历史	source	docs/product-rules/cloud-companions.md	从两端打开同一伙伴私聊	自有身份与设备同步服务	私聊与群时间线分开，另一端可续聊并看见最新回复	局部	chat/DIRECT.zh-CN.md
 C10	聊天	成员名片、个人代答与群内授权	source	docs/product-rules/bot-group-chat.md	群设置与伙伴授权	群主、成员及只聊天伙伴	切换群权限并在撤权后重试，对比个人代答和伙伴自己的回复	未验	-
 S01	任务	项目目录、命名、标签和侧栏	source	docs/product-rules/project-settings.md	项目设置、任务菜单与侧栏	两个测试项目	建项目、命名、加标签、换窗与搜索，重启后内容归属正确	未验	-

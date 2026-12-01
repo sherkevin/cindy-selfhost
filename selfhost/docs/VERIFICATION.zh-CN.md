@@ -51,3 +51,7 @@ OK
 实现固定原版群生命周期合同：仅群主可不可逆解散，停止本群任务、阶段和招募槽、撤销邀请并保留原授权历史；独立账号列表移除支持同账号跨端同步及离群后使用，不删除历史或改变他人权限。旧数据库成员历史迁移只用于列表状态，不能恢复群读取授权。专项 5/5，**15 个后端模块 / 76 项全部通过，0 失败、0 跳过**。原版移动客户端 lifecycle、sync、members 三条真实 HTTPS/WSS 操作链全部通过，共 196 次 HTTP 请求（含预期权限拒绝）。首次生命周期脚本误用 Desktop archive action，修正为原版移动 update action 后通过；失败原始日志保留。此批仅后端与原版协议验收，未验图形界面、真实模型或生产部署；原 80 行矩阵状态保持不变。
 
 [机器可读验收结果](../tests/group-lifecycle-20261201.json)。复跑：安装固定 requirements.txt 与 requirements-invitations.txt；在 selfhost/chat 运行 `python -m unittest discover -s . -v`，在仓库根运行 `selfhost/tests/upstream_sync.py --upstream <固定上游源码> --scenario lifecycle`（另有 sync、members 两场景），各使用独立临时目录。
+
+## 2026-12-01 双账号认证隔离（A02）
+
+当前发布基线 84ee8c08，原认证 SDK 双账号测试、原单账号 SDK 流程和 7 项后端鉴权回归通过。双账号测试 52 次真实 HTTPS 请求、两次真实回环 SMTP 投递，确认刷新撤权和群数据隔离。A02 按原协议验收标准升级为已验；未宣称真机或生产账户验收。C08 仅修复矩阵证据文件索引格式。详见 [认证验收](../tests/UPSTREAM-AUTH.zh-CN.md)。

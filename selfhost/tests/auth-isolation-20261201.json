@@ -1,0 +1,100 @@
+{
+  "date": "2026-12-01",
+  "base": "84ee8c081845df06851e1700de27f3a4540481ea",
+  "dualClient": {
+    "result": "PASS",
+    "upstream": "v0.1.150",
+    "accounts": 2,
+    "clientInstances": 2,
+    "rooms": 2,
+    "smtpDeliveries": 2,
+    "httpRequests": 52,
+    "statusCounts": {
+      "200": 26,
+      "401": 9,
+      "403": 17
+    },
+    "checks": [
+      "distinct identities",
+      "room and history isolation before and after refresh",
+      "cross-account reads and writes rejected",
+      "refresh rotation invalidates old credentials",
+      "logout revokes access and refresh",
+      "other account unaffected by logout"
+    ],
+    "scope": "unmodified original auth SDK, loopback SMTP, HTTPS, SQLite; no graphical clients or real accounts"
+  },
+  "singleClient": {
+    "result": "PASS",
+    "client": "@cindy/auth-client v0.1.150",
+    "checks": [
+      "providers",
+      "organization-to-personal email discovery",
+      "real SMTP delivery",
+      "email code verification",
+      "auth identity",
+      "chat bearer",
+      "refresh rotation",
+      "same chat actor after refresh",
+      "logout revokes auth/chat/refresh"
+    ],
+    "authRequests": [
+      [
+        "GET",
+        "/api/auth/providers",
+        200
+      ],
+      [
+        "POST",
+        "/api/auth/sso/discovery",
+        404
+      ],
+      [
+        "POST",
+        "/api/auth/discovery",
+        200
+      ],
+      [
+        "POST",
+        "/api/auth/email/request-code",
+        200
+      ],
+      [
+        "POST",
+        "/api/auth/email/verify-code",
+        200
+      ],
+      [
+        "GET",
+        "/api/me",
+        200
+      ],
+      [
+        "POST",
+        "/api/auth/refresh",
+        200
+      ],
+      [
+        "POST",
+        "/api/auth/logout",
+        200
+      ],
+      [
+        "GET",
+        "/api/me",
+        401
+      ],
+      [
+        "POST",
+        "/api/auth/refresh",
+        401
+      ]
+    ]
+  },
+  "backendAuthRegression": {
+    "passed": 7,
+    "failed": 0,
+    "skipped": 0
+  },
+  "scope": "original SDK protocol acceptance, not graphical device, external account or production deployment"
+}

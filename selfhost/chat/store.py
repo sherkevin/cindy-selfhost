@@ -68,7 +68,9 @@ CREATE TABLE IF NOT EXISTS rooms (
 );
 CREATE TABLE IF NOT EXISTS room_settings (
     room TEXT PRIMARY KEY REFERENCES rooms(id), topic TEXT NOT NULL DEFAULT '',
-    description TEXT NOT NULL DEFAULT '', archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1))
+    description TEXT NOT NULL DEFAULT '', archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1)),
+    response_mode TEXT NOT NULL DEFAULT 'all' CHECK(response_mode IN ('all','mentioned')),
+    speaking_mode TEXT NOT NULL DEFAULT 'auto' CHECK(speaking_mode IN ('auto','sequential'))
 );
 CREATE TABLE IF NOT EXISTS members (
     room TEXT NOT NULL REFERENCES rooms(id), actor TEXT NOT NULL REFERENCES actors(id),
@@ -169,6 +171,14 @@ class Store:
                 self.db.execute("ALTER TABLE actors ADD COLUMN home_device TEXT")
             if "disabled" not in columns:
                 self.db.execute("ALTER TABLE actors ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0")
+            # A group's reply mode decides whether an unaddressed message wakes anyone. New
+            # databases get both columns from SCHEMA; older ones default to the product's
+            # "everyone may answer" setting, which is what they were missing.
+            columns = {row[1] for row in self.db.execute("PRAGMA table_info(room_settings)")}
+            if "response_mode" not in columns:
+                self.db.execute("ALTER TABLE room_settings ADD COLUMN response_mode TEXT NOT NULL DEFAULT 'all'")
+            if "speaking_mode" not in columns:
+                self.db.execute("ALTER TABLE room_settings ADD COLUMN speaking_mode TEXT NOT NULL DEFAULT 'auto'")
         self.share_invites = None
         from auth import EmailAuth
         self.auth = EmailAuth(self)
@@ -258,10 +268,46 @@ class Store:
         return {"id": row["id"], "name": row["name"], "kind": "direct" if direct else "group", "state": "joined",
                 **({"allow_member_invites":self.share_invites.members_may_invite(row["id"])} if self.share_invites and not direct else {}),
                 "topic": settings["topic"] if settings else "", "description": settings["description"] if settings else "",
-                "response_mode": "mentioned", "speaking_mode": "auto",
+                # A direct room has one companion and nothing to address; the reply mode is a
+                # group setting. A group keeps its own value, "all" unless its manager chose
+                # "mentioned".
+                "response_mode": (settings["response_mode"] if settings else "all") if not direct else "mentioned",
+                "speaking_mode": (settings["speaking_mode"] if settings else "auto") if not direct else "auto",
                 "created_at": row["created"], "updated_at": row["updated"], "revision": row["revision"],
                 "head": str(row["seq"]), "archived": bool(dissolved or (settings and settings["archived"])),
                 "dissolved_at": dissolved["dissolved_at"] if dissolved else None, "assistant": False}
+
+    def answering_bots(self, room):
+        """Companions that can answer here, in member order."""
+        return [row[0] for row in self.db.execute("""SELECT a.id FROM members m
+            JOIN actors a ON a.id=m.actor WHERE m.room=? AND a.kind='bot'
+            ORDER BY m.rowid""", (room,))]
+
+    def response_targets(self, room, message):
+        """Who one group message wakes under the room's reply mode.
+
+        Explicit mentions always win. A message that names nobody wakes every answering
+        companion only in an "all" group, and only when a person wrote it: a companion's
+        answer must not fan out again by itself, or each reply would start another round
+        nobody asked for.
+        """
+        if message["mentions"]:
+            return message["mentions"]
+        author = self.db.execute("SELECT kind FROM actors WHERE id=?",
+                                 (message["authorId"],)).fetchone()
+        if self.direct_room(room) or author is None or author[0] != "human":
+            return []
+        if message.get("mentionsAll"):
+            return self.answering_bots(room)
+        settings = self.db.execute("SELECT response_mode FROM room_settings WHERE room=?",
+                                   (room,)).fetchone()
+        if (settings["response_mode"] if settings else "all") != "all":
+            return []
+        # This server does not declare groupSingleSpeaker, so a group follows §4.1: every
+        # answering companion gets a turn, in a topic as in the main timeline. The topic
+        # exception (only the first companion) belongs to the §4.0 queue, which is not
+        # implemented here.
+        return self.answering_bots(room)
 
     def dissolution(self, room):
         return self.db.execute("SELECT * FROM room_dissolutions WHERE room=?", (room,)).fetchone()
@@ -341,9 +387,13 @@ class Store:
         check(type(rev) is int and rev > 0)
         row = self.db.execute("SELECT * FROM rooms WHERE id=?", (room,)).fetchone()
         check(row and row["revision"] == rev, "REVISION_CONFLICT", 409)
-        # Do not advertise a setting whose scheduling semantics are not implemented.
-        check(body.get("responseMode", "mentioned") == "mentioned" and body.get("speakingMode", "auto") == "auto", "UNSUPPORTED_CAPABILITY")
         before = self.room_view(row)
+        # "all" wakes every answering companion for a message that names nobody; "mentioned"
+        # leaves it quiet. Speaking order has one implemented value (auto), so an explicit
+        # request for sequential is refused instead of being stored as if it worked.
+        response_mode = body.get("responseMode", before["response_mode"])
+        check(response_mode in ("all", "mentioned"), "INVALID_PARAMS")
+        check(body.get("speakingMode", "auto") == "auto", "UNSUPPORTED_CAPABILITY")
         name = string(body["name"], 40, True) if "name" in body else row["name"]
         topic, desc = body.get("topic", before["topic"]), body.get("description", before["description"])
         check(isinstance(topic,str) and len(topic)<=250 and isinstance(desc,str) and len(desc)<=2000)
@@ -354,7 +404,10 @@ class Store:
             check(self.share_invites is not None, "UNSUPPORTED_CAPABILITY")
             check(type(body["allowMemberInvites"]) is bool)
             self.share_invites.set_member_invites(room, body["allowMemberInvites"])
-        self.db.execute("INSERT INTO room_settings VALUES(?,?,?,?) ON CONFLICT(room) DO UPDATE SET topic=excluded.topic,description=excluded.description,archived=excluded.archived", (room,topic,desc,int(archived)))
+        self.db.execute("""INSERT INTO room_settings(room,topic,description,archived,response_mode)
+            VALUES(?,?,?,?,?) ON CONFLICT(room) DO UPDATE SET topic=excluded.topic,
+            description=excluded.description,archived=excluded.archived,
+            response_mode=excluded.response_mode""", (room,topic,desc,int(archived),response_mode))
         self.db.execute("UPDATE rooms SET name=?,revision=revision+1,updated=? WHERE id=?", (name,now(),room))
         if archived and not before["archived"]:
             self.work.archive_room(room)

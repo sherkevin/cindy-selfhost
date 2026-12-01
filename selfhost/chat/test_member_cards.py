@@ -117,7 +117,8 @@ class MemberCards(unittest.IsolatedAsyncioTestCase):
                         user=self.person, status=409)
         # An archived group takes no new names; a retired companion writes nothing.
         await self.card(actorId=person, avatar="cindy://avatar/preset/lizi")
-        self.db.db.execute("INSERT INTO room_settings VALUES(?,?,?,1) ON CONFLICT(room) DO UPDATE SET archived=1",
+        # Name the columns: the table also carries the reply and speaking modes.
+        self.db.db.execute("INSERT INTO room_settings(room,topic,description,archived) VALUES(?,?,?,1) ON CONFLICT(room) DO UPDATE SET archived=1",
                            (self.room, "", ""))
         await self.card(user=self.person, actorId=person, nickname="Later", status=409)
 

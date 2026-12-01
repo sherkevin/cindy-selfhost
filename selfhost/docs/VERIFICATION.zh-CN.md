@@ -205,3 +205,17 @@ A05 由「未验」升为「局部」，矩阵 **10 已验 / 13 局部 / 57 未�
 边界：桌面端未驱动；`planningMode` 只是协议字段；两分钟兜底只留给桌面崩溃或退出；执行端是合成执行器，不验证模型质量、真实双引擎并行、返工审核与人工验收。
 
 复跑：安装 `requirements.txt` 与 `requirements-invitations.txt`，在 `selfhost/chat` 执行 `python -m unittest -v test_discussion_parity`。
+
+## 2026-12-02 回复模式与无点名消息（C07 局部补全）
+
+固定 v0.1.150 桌面端从房间读 `replyMode: s.room.response_mode`（`chatServer.ts:2729`），并用它决定一条消息是否叫醒伙伴：`canTrigger = !direct && (分工 || @所有伙伴 || 点名了伙伴 || (没有点名 && response_mode !== 'mentioned'))`（`5201`）。只有 `canTrigger` 为真时，计划进行中的无点名补充话才发到 `plans/{id}/messages`（`5202-5204`），计划判断也才运行（`5208`）。本服务此前只提供 `mentioned`，所以这两条在真实桌面操作里都不可达；产品规则 `bot-group-chat.md` §4.0/§4.1 把 `all`（「大家都可以接话」）列为默认。
+
+本轮把回复模式存进 `room_settings` 并在房间视图返回：`all` 唤醒本群全部伙伴（按成员顺序各一条普通执行），`mentioned` 保持安静，显式点名在两种模式下都只叫目标。本服务未声明 `groupSingleSpeaker`，按 §4.1 处理：话题里无点名的回复同样唤醒全员，话题内点名仍只叫被点名的人。伙伴自己无点名的回答不扇出，否则每条回答都会开启新一轮；伙伴点名其他伙伴仍照常交接。暂存放开（`continue` 或两分钟兜底）按同一模式派发，计划补充话只归属当前步骤、不参与全体派发。`PATCH /v1/conversations/{id}` 接受 `responseMode`；新群与旧库升级都默认 `all`，与产品默认一致；直聊固定 `mentioned` 并拒绝修改；`speakingMode` 仍只接受 `auto`，`sequential` 显式拒绝而不是存成看似生效。
+
+开发中自身错误四处：`test_group_management` 的非法值清单原先把 `responseMode:"all"` 当作应拒绝项，实现后必须改为 `"everyone"`，否则全量回归出现 1 项失败；`test_response_modes` 起初按参与列表断言执行顺序，但建群时 `participants` 先转成集合，成员顺序不保证等于传入顺序，改为按集合断言；最初把 §4.0 单发言队列的「话题里无点名只叫第一位伙伴」套到本服务上，审计能力位后确认本服务未声明 `groupSingleSpeaker`，应按 §4.1 让话题回复同样唤醒全员，已修正代码、测试与文档；`test_member_cards` 用 4 列裸 SQL 写 `room_settings`，`room_settings` 增加到 6 列后全量回归出现 1 个 error，改为显式列名。
+
+专项 10/10；完整后端 **25 模块 / 162 项全部通过，0 失败、0 跳过**（620.172 秒）。桌面进程未运行：证据是固定客户端源码契约加后端真实 HTTP/SQLite 测试。矩阵维持 **10 已验 / 13 局部 / 57 未验**，C07 仍为局部。[回复模式](../chat/RESPONSE-MODES.zh-CN.md) · [机器可读结果](../tests/response-modes-20261202.json)
+
+边界：原版的多轮讨论（一轮 3 圈、10 条伙伴消息、「继续讨论」）、服务端讨论队列卡、「群里的 Cindy」与 `@所有伙伴` 的广播开关都未实现；`all` 下一条消息的每位伙伴各答一次，彼此不等待；没有真实规划器；`sequential` 未实现；桌面进程、真实多引擎协作与人工验收未验。
+
+复跑：安装 `requirements.txt` 与 `requirements-invitations.txt`，在 `selfhost/chat` 执行 `python -m unittest -v test_response_modes`。

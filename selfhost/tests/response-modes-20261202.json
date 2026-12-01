@@ -1,0 +1,58 @@
+{
+  "observedDate": "2026-12-02",
+  "base": "d1c7703e47bb468649d77bba217257852010d7fd",
+  "upstreamTarget": "v0.1.150",
+  "scope": "Reply modes: store and honor response_mode all/mentioned, and dispatch a group message that names nobody",
+  "desktopContract": {
+    "file": "apps/desktop/src/main/maker-ipc/chatServer.ts",
+    "lines": {
+      "2729": "reads room.response_mode into replyMode",
+      "5201": "canTrigger requires a named companion or response_mode !== 'mentioned'",
+      "5202-5204": "an unaddressed plan comment is routed to plans/:id/messages only when canTrigger",
+      "5208": "the host's plan decision runs only when canTrigger",
+      "4797": "PATCH conversation accepts responseMode all|mentioned",
+      "5356": "group creation sends no mode, so the server default applies"
+    },
+    "productRules": "docs/product-rules/bot-group-chat.md §4.0/§4.1: 'all' is the default reply mode and means everyone may answer an unaddressed message"
+  },
+  "backend": {
+    "tests": 10,
+    "passed": 10,
+    "failed": 0,
+    "skipped": 0,
+    "checks": [
+      "a new group is 'all' and wakes every companion once",
+      "'mentioned' keeps an unaddressed message quiet",
+      "an unexpanded mentionsAll still reaches every companion",
+      "an unaddressed topic reply reaches every companion, while a mention in a topic reaches only its target",
+      "an explicit mention answers only its target in both modes",
+      "a companion's unaddressed answer does not fan out; its explicit mention still hands work on",
+      "releasing a held request follows the reply mode",
+      "a plan note stays with its step",
+      "the mode is validated, sequential is refused, direct rooms cannot change it",
+      "an older database gains both columns"
+    ]
+  },
+  "regression": {
+    "suites": 25,
+    "tests": 162,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 620.172
+  },
+  "native": {
+    "desktopRun": false,
+    "reason": "The pinned desktop process was not driven; the desktop side is the fixed client source contract above."
+  },
+  "parityRows": {
+    "C07": "partial; reply modes are implemented, real multi-engine collaboration and acceptance are not"
+  },
+  "notCovered": [
+    "desktop process and real planner",
+    "multi-round discussion (three rounds, ten companion messages, continue-discussion)",
+    "server-side talk queue card and group Cindy answering for the group",
+    "speaking mode sequential",
+    "the @all broadcast switches (groupMentionAudiences, groupMemberMentionAll)",
+    "real multi-engine collaboration and human acceptance"
+  ]
+}

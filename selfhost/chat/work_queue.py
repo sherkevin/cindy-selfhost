@@ -130,7 +130,9 @@ class GroupWork:
                         {"status": status, "botId": bot, "conversationId": room})
 
     def enqueue(self, room, message, depth=0, origin=None, *, targets=None):
-        targets = message["mentions"] if targets is None else targets
+        # The room's reply mode decides whether a message that names nobody wakes anyone;
+        # explicit mentions are passed through unchanged.
+        targets = self.store.response_targets(room, message) if targets is None else targets
         if depth > MAX_HANDOFFS or not targets:
             return
         origin = origin or message["id"]

@@ -26,6 +26,12 @@ class Plans(unittest.IsolatedAsyncioTestCase):
                                          {"kind": "bot", "name": "Reviewer", "externalId": "review"})["id"]
         self.room = self.db.create_room(self.owner["actorId"], {"kind": "group", "name": "Room",
                                                                 "participants": [self.bot, self.peer]})["id"]
+        # These tests exercise plan mechanics. The room keeps the quiet reply mode so an
+        # unaddressed request is a deliberate fixture, not a broadcast to every member;
+        # plans in an "all" room are covered by test_response_modes.
+        with self.db.transaction(True):
+            self.db.db.execute("INSERT INTO room_settings(room,response_mode) VALUES(?,'mentioned')",
+                               (self.room,))
         self.join(self.other, "member")
         self.join(self.admin, "admin")
         self.client = TestClient(TestServer(build_app(self.path)))

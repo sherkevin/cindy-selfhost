@@ -56,7 +56,7 @@ class GroupManagement(unittest.IsolatedAsyncioTestCase):
         room = await self.room("Controls", [bot])
         before = (await self.snapshot(room))["room"]
         path = f"/conversations/{room}"
-        for fields in ({"name":""},{"topic":"x"*251},{"archived":1},{"responseMode":"all"},{"speakingMode":"sequential"},{"allowMentionAllBots":True},{"allowMemberInvites":True},{"organizerId":bot}):
+        for fields in ({"name":""},{"topic":"x"*251},{"archived":1},{"responseMode":"everyone"},{"speakingMode":"sequential"},{"allowMentionAllBots":True},{"allowMemberInvites":True},{"organizerId":bot}):
             await self.request("PATCH",path,{"operationId":uid(),"expectedRevision":before["revision"],**fields},status=400)
         self.assertEqual((await self.snapshot(room))["room"],before)
         await self.request("PATCH",path+"/messages",{"operationId":uid(),"expectedRevision":before["revision"],"name":"bad"},status=405)

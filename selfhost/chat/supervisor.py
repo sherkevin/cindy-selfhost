@@ -124,6 +124,10 @@ class Supervisor:
         approved = {entry["id"] for entry in self.teams(project["id"])}
         check(set(bots) <= approved, "UNAPPROVED_TEAM", 403)
         room = self.store.create_room(project["owner"],{"kind":"group","name":body.get("name"),"participants":bots})["id"]
+        # A control room exists for explicit dispatch to one member. An unaddressed message
+        # there is context, not a question for every companion, so it answers no one.
+        self.db.execute("""INSERT INTO room_settings(room,response_mode) VALUES(?,'mentioned')
+            ON CONFLICT(room) DO UPDATE SET response_mode='mentioned'""", (room,))
         self.db.execute("INSERT INTO control_rooms VALUES(?,?,?)", (room,project["id"],leader))
         return {"roomId":room,"leaderId":leader}
 

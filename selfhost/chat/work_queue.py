@@ -82,12 +82,16 @@ class GroupWork:
         for row in rows:
             self.finish(room, row["bot"], row["id"], "cancelled")
 
-    def archive_room(self, room):
+    def archive_room(self, room, *, permanent=False):
         # Same transaction as the room revision, so new claims and late results cannot race the stop.
         if self.milestones:
-            plan = self.db.execute("SELECT * FROM milestone_plans WHERE room=? AND state='active'", (room,)).fetchone()
+            states = ("configured","paused","active","needs_attention") if permanent else ("active",)
+            placeholders=",".join("?" for _ in states)
+            plan = self.db.execute(f"SELECT * FROM milestone_plans WHERE room=? AND state IN ({placeholders})", (room,*states)).fetchone()
             if plan:
-                self.milestones.stop(plan, "paused", "conversation archived")
+                self.milestones.stop(plan, "cancelled" if permanent else "paused", "conversation dissolved" if permanent else "conversation archived")
+            if permanent:
+                self.db.execute("UPDATE control_tasks SET manual_state='cancelled',resolved=? WHERE room=? AND manual_state='awaiting_member'",(now(),room))
         rows = self.db.execute("SELECT id,bot FROM group_work WHERE room=? AND status IN ('queued','running')", (room,)).fetchall()
         for row in rows:
             self.finish(room,row["bot"],row["id"],"cancelled")
@@ -105,7 +109,7 @@ class GroupWork:
         scope = "" if project is None else """
             AND EXISTS (SELECT 1 FROM control_rooms r WHERE r.room=w.room AND r.project=?)"""
         args = (bot, self.clock(), target, target) + (() if project is None else (project,))
-        scope += " AND NOT EXISTS (SELECT 1 FROM room_settings rs WHERE rs.room=w.room AND rs.archived=1)"
+        scope += " AND NOT EXISTS (SELECT 1 FROM room_settings rs WHERE rs.room=w.room AND rs.archived=1) AND NOT EXISTS (SELECT 1 FROM room_dissolutions d WHERE d.room=w.room)"
         if not include_direct:
             scope += " AND NOT EXISTS (SELECT 1 FROM companion_rooms d WHERE d.room=w.room)"
         if room is not None:

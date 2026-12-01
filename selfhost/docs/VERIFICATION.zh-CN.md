@@ -45,3 +45,9 @@ OK
 ## 2026-12-01 原版移动客户端群聊协议闭环
 
 固定已发布后端 f052d862，原版客户端和订阅源码两条独立真实网络操作链均通过（47 / 89 次 HTTP 请求）。C01/C02/C03/C06 按原矩阵验收条件通过，详见 [原版移动群聊协议验收](../tests/NATIVE-CHAT-PROTOCOL.zh-CN.md)。仅协议及测试 worker 验收，原生界面、真实模型执行及其他能力不扩大认定。
+
+## 2026-12-01 群解散及个人列表状态
+
+实现固定原版群生命周期合同：仅群主可不可逆解散，停止本群任务、阶段和招募槽、撤销邀请并保留原授权历史；独立账号列表移除支持同账号跨端同步及离群后使用，不删除历史或改变他人权限。旧数据库成员历史迁移只用于列表状态，不能恢复群读取授权。专项 5/5，**15 个后端模块 / 76 项全部通过，0 失败、0 跳过**。原版移动客户端 lifecycle、sync、members 三条真实 HTTPS/WSS 操作链全部通过，共 196 次 HTTP 请求（含预期权限拒绝）。首次生命周期脚本误用 Desktop archive action，修正为原版移动 update action 后通过；失败原始日志保留。此批仅后端与原版协议验收，未验图形界面、真实模型或生产部署；原 80 行矩阵状态保持不变。
+
+[机器可读验收结果](../tests/group-lifecycle-20261201.json)。复跑：安装固定 requirements.txt 与 requirements-invitations.txt；在 selfhost/chat 运行 `python -m unittest discover -s . -v`，在仓库根运行 `selfhost/tests/upstream_sync.py --upstream <固定上游源码> --scenario lifecycle`（另有 sync、members 两场景），各使用独立临时目录。

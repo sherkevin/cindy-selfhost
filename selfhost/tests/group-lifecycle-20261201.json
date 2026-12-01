@@ -1,0 +1,219 @@
+{
+  "observedDate": "2026-12-01",
+  "base": "0a8d12762f21645695acbd9363bc9b39718ec842",
+  "upstreamTarget": "v0.1.150",
+  "scope": "Real local HTTP, SQLite, isolated group lifecycle and original mobile client HTTPS/WSS protocol; no graphical client or actual model acceptance",
+  "dependencies": {
+    "python": "3.12.16",
+    "aiohttp": "3.14.5",
+    "PyJWT": "2.15.1",
+    "cryptography": "50.0.2",
+    "node": "24.23.0",
+    "esbuild": "0.25.12"
+  },
+  "integrated": [
+    "owner-only irreversible group dissolution",
+    "room-scoped work and milestone cancellation",
+    "invitation revocation with authorized history retained",
+    "account-only list removal and synchronization after departure",
+    "legacy membership history migration without restored access"
+  ],
+  "result": {
+    "suites": 15,
+    "passed_suites": 15,
+    "tests": 76,
+    "skipped": 0,
+    "results": [
+      {
+        "module": "test_auth",
+        "tests": 7,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 55.77
+      },
+      {
+        "module": "test_contract",
+        "tests": 8,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 113.12
+      },
+      {
+        "module": "test_delivery",
+        "tests": 3,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 60.88
+      },
+      {
+        "module": "test_delivery_text_contract",
+        "tests": 1,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 0.62
+      },
+      {
+        "module": "test_group_lifecycle",
+        "tests": 5,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 78.77
+      },
+      {
+        "module": "test_group_management",
+        "tests": 5,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 78.77
+      },
+      {
+        "module": "test_group_members",
+        "tests": 4,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 62.32
+      },
+      {
+        "module": "test_media_records",
+        "tests": 2,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 18.81
+      },
+      {
+        "module": "test_milestones",
+        "tests": 7,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 134.51
+      },
+      {
+        "module": "test_qr_login",
+        "tests": 3,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 21.92
+      },
+      {
+        "module": "test_recruitment",
+        "tests": 8,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 159.08
+      },
+      {
+        "module": "test_runner_api",
+        "tests": 8,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 103.18
+      },
+      {
+        "module": "test_signup",
+        "tests": 5,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 35.32
+      },
+      {
+        "module": "test_supervisor",
+        "tests": 6,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 82.43
+      },
+      {
+        "module": "test_work_queue",
+        "tests": 4,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 60.77
+      }
+    ]
+  },
+  "upstreamMobileRegression": {
+    "lifecycle": {
+      "result": "PASS",
+      "upstream": "v0.1.150",
+      "accounts": 2,
+      "clientInstances": 3,
+      "groups": 2,
+      "httpRequests": 60,
+      "checks": [
+        "owner-only irreversible dissolution",
+        "historical read-only access",
+        "queued or running work cancelled",
+        "late completion denied",
+        "invite revocation",
+        "personal hide synchronized across same-account clients",
+        "personal hide after leaving",
+        "other account and room unaffected",
+        "revision and dissolution event"
+      ],
+      "scope": "unmodified upstream mobile client methods and real HTTPS/SQLite; no native UI or actual model"
+    },
+    "sync": {
+      "result": "PASS",
+      "upstream": "v0.1.150",
+      "accounts": 2,
+      "partners": 2,
+      "groups": 2,
+      "httpRequests": 47,
+      "onlineMessages": 1,
+      "offlineMessagesRecovered": 3,
+      "socketConnections": 2,
+      "readCursorPersisted": true,
+      "readCursorAccountIsolation": true,
+      "noDuplicateMessageEvents": true,
+      "roomIsolation": true,
+      "revokedSocket": true,
+      "targetedJobCount": 1,
+      "acceptedCompletionCount": 1,
+      "otherPartnerExecutions": 0,
+      "fixtureWorker": true,
+      "scope": "unmodified mobile client and subscription protocol; synthetic worker, no Android UI or LLM"
+    },
+    "members": {
+      "result": "PASS",
+      "upstream": "v0.1.150",
+      "accounts": 2,
+      "partners": 2,
+      "groups": 2,
+      "httpRequests": 89,
+      "ownPartnerInviteIndependentOfFriendToggle": true,
+      "ownPartnerWithdrawal": true,
+      "roles": true,
+      "humanOwnerTransfer": true,
+      "crossAccountInviteDenied": true,
+      "ownerLeaveDenied": true,
+      "departureCascadesPartners": true,
+      "removalCascadesPartners": true,
+      "scopedWorkCancellation": true,
+      "oldInviteRevokedAfterRejoin": true,
+      "formerOwnerDeparture": true,
+      "historyAfterLeavingDenied": true,
+      "otherGroupUnaffected": true,
+      "scope": "unmodified upstream mobile protocol; real HTTP/SQLite; no Android UI or LLM"
+    }
+  },
+  "firstNativeAttempt": {
+    "result": "FAIL",
+    "reason": "test script used desktop archive action instead of upstream mobile update action",
+    "correctedAndRetested": true
+  }
+}

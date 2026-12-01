@@ -73,6 +73,25 @@ CREATE TABLE IF NOT EXISTS members (
     room TEXT NOT NULL REFERENCES rooms(id), actor TEXT NOT NULL REFERENCES actors(id),
     role TEXT NOT NULL, PRIMARY KEY(room,actor)
 );
+CREATE TABLE IF NOT EXISTS room_dissolutions (
+    room TEXT PRIMARY KEY REFERENCES rooms(id), dissolved_at TEXT NOT NULL,
+    dissolved_by TEXT NOT NULL REFERENCES actors(id)
+);
+CREATE TABLE IF NOT EXISTS room_account_history (
+    room TEXT NOT NULL REFERENCES rooms(id), account TEXT NOT NULL REFERENCES actors(id),
+    PRIMARY KEY(room,account)
+);
+CREATE TRIGGER IF NOT EXISTS remember_room_account AFTER INSERT ON members BEGIN
+    INSERT OR IGNORE INTO room_account_history(room,account)
+      SELECT NEW.room,a.owner FROM actors a JOIN actors u ON u.id=a.owner
+      WHERE a.id=NEW.actor AND u.kind='human';
+END;
+CREATE TABLE IF NOT EXISTS conversation_list_state (
+    account TEXT NOT NULL REFERENCES actors(id), room TEXT NOT NULL REFERENCES rooms(id),
+    hidden INTEGER NOT NULL CHECK(hidden IN (0,1)), revision INTEGER NOT NULL CHECK(revision>0),
+    PRIMARY KEY(account,room)
+);
+CREATE TABLE IF NOT EXISTS selfhost_chat_migrations (name TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS companion_rooms (
     room TEXT PRIMARY KEY REFERENCES rooms(id), owner TEXT NOT NULL REFERENCES actors(id),
     bot TEXT NOT NULL UNIQUE REFERENCES actors(id)
@@ -112,6 +131,18 @@ class Store:
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(SCHEMA)
+        # Older releases removed member rows. Their own membership-change events are
+        # authoritative evidence of former membership, not authorization to read history.
+        with self.transaction(True):
+            if not self.db.execute("SELECT 1 FROM selfhost_chat_migrations WHERE name='room-account-history-v1'").fetchone():
+                self.db.execute("""INSERT OR IGNORE INTO room_account_history(room,account)
+                    SELECT m.room,a.owner FROM members m JOIN actors a ON a.id=m.actor
+                    JOIN actors u ON u.id=a.owner AND u.kind='human'""")
+                self.db.execute("""INSERT OR IGNORE INTO room_account_history(room,account)
+                    SELECT r.id,a.id FROM events e JOIN actors a ON e.scope='actor:'||a.id AND a.kind='human'
+                    JOIN rooms r ON r.id=json_extract(e.data,'$.entityId')
+                    WHERE json_extract(e.data,'$.type')='membership.changed'""")
+                self.db.execute("INSERT INTO selfhost_chat_migrations VALUES('room-account-history-v1')")
         self.share_invites = None
         from auth import EmailAuth
         self.auth = EmailAuth(self)
@@ -167,29 +198,86 @@ class Store:
     def room_view(self, row):
         direct = self.direct_room(row["id"])
         settings = self.db.execute("SELECT * FROM room_settings WHERE room=?", (row["id"],)).fetchone()
+        dissolved = self.dissolution(row["id"])
         return {"id": row["id"], "name": row["name"], "kind": "direct" if direct else "group", "state": "joined",
                 **({"allow_member_invites":self.share_invites.members_may_invite(row["id"])} if self.share_invites and not direct else {}),
                 "topic": settings["topic"] if settings else "", "description": settings["description"] if settings else "",
                 "response_mode": "mentioned", "speaking_mode": "auto",
                 "created_at": row["created"], "updated_at": row["updated"], "revision": row["revision"],
-                "head": str(row["seq"]), "archived": bool(settings and settings["archived"]), "assistant": False}
+                "head": str(row["seq"]), "archived": bool(dissolved or (settings and settings["archived"])),
+                "dissolved_at": dissolved["dissolved_at"] if dissolved else None, "assistant": False}
+
+    def dissolution(self, room):
+        return self.db.execute("SELECT * FROM room_dissolutions WHERE room=?", (room,)).fetchone()
 
     def is_archived(self, room):
+        if self.dissolution(room):
+            return True
         row = self.db.execute("SELECT archived FROM room_settings WHERE room=?", (room,)).fetchone()
         return bool(row and row[0])
 
     def require_active_room(self, room):
+        check(not self.dissolution(room), "CONVERSATION_DISSOLVED", 409)
         check(not self.is_archived(room), "CONVERSATION_ARCHIVED", 409)
 
-    def emit_room_updated(self, room):
-        self.emit("conversation:"+room, "conversation.updated", room)
+    def emit_room_updated(self, room, data=None):
+        self.emit("conversation:"+room, "conversation.updated", room, data)
         owners = self.db.execute("SELECT DISTINCT a.owner FROM members m JOIN actors a ON a.id=m.actor WHERE m.room=?", (room,)).fetchall()
         for owner in owners:
-            self.emit("actor:"+owner[0], "conversation.updated", room)
+            self.emit("actor:"+owner[0], "conversation.updated", room, data)
+
+    def authorize_list_state(self, room, user, actor):
+        check(user == actor and self.actor(user)["kind"] == "human", "FORBIDDEN", 403)
+        check(not self.direct_room(room) and self.db.execute(
+            "SELECT 1 FROM room_account_history WHERE room=? AND account=?",(room,user)).fetchone(),
+            "CONVERSATION_NOT_FOUND",404)
+
+    def list_states(self, user, actor, query):
+        check(user == actor and self.actor(user)["kind"] == "human", "FORBIDDEN", 403)
+        limit = natural(query.get("limit",100),100)
+        after = query.get("after","")
+        check(limit > 0 and isinstance(after,str) and len(after)<=36)
+        return [{"conversationId":r["room"],"hidden":bool(r["hidden"]),"revision":r["revision"]}
+                for r in self.db.execute("SELECT * FROM conversation_list_state WHERE account=? AND room>? ORDER BY room LIMIT ?",(user,after,limit))]
+
+    def set_list_state(self, room, user, actor, body):
+        self.authorize_list_state(room,user,actor)
+        check(set(body)=={"operationId","hidden","expectedRevision"})
+        value,expected=body["hidden"],body["expectedRevision"]
+        check(type(value) is bool and type(expected) is int and expected>=0)
+        row=self.db.execute("SELECT * FROM conversation_list_state WHERE account=? AND room=?",(user,room)).fetchone()
+        rev=row["revision"] if row else 0
+        check(expected==rev,"REVISION_CONFLICT",409)
+        result={"conversationId":room,"hidden":value,"revision":rev+1}
+        self.db.execute("""INSERT INTO conversation_list_state VALUES(?,?,?,?) ON CONFLICT(account,room)
+            DO UPDATE SET hidden=excluded.hidden,revision=excluded.revision""",(user,room,int(value),rev+1))
+        self.emit("actor:"+user,"conversation.list.changed",room,result)
+        return result
+
+    def dissolve_room(self, room, user, actor, body):
+        check(not self.direct_room(room),"FIXED_DIRECT_ROOM",403)
+        check(self.actor(actor)["owner"]==user and self.role(room,actor)=="owner","OWNER_REQUIRED",403)
+        check(set(body)=={"operationId","expectedRevision"})
+        rev=body["expectedRevision"]
+        check(type(rev) is int and rev>0)
+        check(not self.dissolution(room),"CONVERSATION_DISSOLVED",409)
+        current=self.db.execute("SELECT revision FROM rooms WHERE id=?",(room,)).fetchone()
+        check(current and current[0]==rev,"REVISION_CONFLICT",409)
+        stamp=now()
+        self.db.execute("INSERT INTO room_dissolutions VALUES(?,?,?)",(room,stamp,actor))
+        self.db.execute("INSERT INTO room_settings(room,archived) VALUES(?,1) ON CONFLICT(room) DO UPDATE SET archived=1",(room,))
+        self.db.execute("UPDATE rooms SET revision=revision+1,updated=? WHERE id=?",(stamp,room))
+        if self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_invites'").fetchone():
+            self.db.execute("UPDATE chat_invites SET revoked=1 WHERE room=?",(room,))
+        self.work.archive_room(room,permanent=True)
+        result={"revision":rev+1,"dissolvedAt":stamp,"dissolvedBy":actor}
+        self.emit_room_updated(room,result)
+        return result
 
     def update_room(self, room, actor, role, body):
         check(not self.direct_room(room), "FIXED_DIRECT_ROOM", 403)
         check(role in ("owner", "admin"), "FORBIDDEN", 403)
+        check(not self.dissolution(room),"CONVERSATION_DISSOLVED",409)
         allowed = {"operationId", "expectedRevision", "name", "topic", "description", "archived", "allowMemberInvites", "responseMode", "speakingMode"}
         check(not set(body)-allowed, "UNSUPPORTED_CAPABILITY")
         check(bool(set(body)-{"operationId", "expectedRevision"}))
@@ -316,6 +404,8 @@ class Store:
         check(not self.direct_room(room),"FIXED_DIRECT_ROOM",403)
         action = body.get("action")
         check(action in ("invite","remove","leave","role"),"UNSUPPORTED_CAPABILITY")
+        if action != "leave":
+            check(not self.dissolution(room),"CONVERSATION_DISSOLVED",409)
         allowed = {"operationId","actorId","action"} | ({"role"} if action == "role" else set())
         check(not set(body)-allowed)
         check(self.actor(actor)["owner"] == user,"ACTOR_NOT_OWNED",403)
@@ -369,6 +459,7 @@ class Store:
         check(not self.direct_room(room),"FIXED_DIRECT_ROOM",403)
         check(not set(body)-{"operationId","actorId"})
         check(actor == user and self.actor(actor)["kind"] == "human" and self.role(room,actor) == "owner","OWNER_REQUIRED",403)
+        check(not self.dissolution(room),"CONVERSATION_DISSOLVED",409)
         # Changing a project room's human owner independently of its project grants would split authority.
         check(not self.managed_room(room),"PROJECT_OWNER_TRANSFER_UNSUPPORTED",409)
         target = string(body.get("actorId"),100)

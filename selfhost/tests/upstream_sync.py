@@ -31,7 +31,7 @@ async def exercise(args, folder):
     try:
         env = {**os.environ, "NODE_EXTRA_CA_CERTS": str(cert),
                "AINDY_SYNC_BASE": str(server.make_url("/v1")), "AINDY_SYNC_FIXTURES": json.dumps(accounts)}
-        proc = await asyncio.create_subprocess_exec(args.node, str(HERE / ("upstream_members.mjs" if args.scenario=="members" else "upstream_sync.mjs")), str(bundle), env=env)
+        proc = await asyncio.create_subprocess_exec(args.node, str(HERE / {"sync":"upstream_sync.mjs","members":"upstream_members.mjs","lifecycle":"upstream_lifecycle.mjs"}[args.scenario]), str(bundle), env=env)
         try:
             if await asyncio.wait_for(proc.wait(), timeout=90):
                 raise RuntimeError(f"Native client sync failed (exit {proc.returncode})")
@@ -45,7 +45,7 @@ async def exercise(args, folder):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--upstream", required=True, type=Path)
-    parser.add_argument("--scenario", choices=("sync","members"), default="sync")
+    parser.add_argument("--scenario", choices=("sync","members","lifecycle"), default="sync")
     parser.add_argument("--node", default="node")
     parser.add_argument("--esbuild", default="esbuild")
     parser.add_argument("--openssl", default="openssl")

@@ -9,14 +9,14 @@ from datetime import datetime, timezone
 
 
 class ApiError(Exception):
-    def __init__(self, status, code):
+    def __init__(self, status, code, details=None):
         super().__init__(code)
-        self.status, self.code = status, code
+        self.status, self.code, self.details = status, code, details
 
 
-def check(condition, code="INVALID_PARAMS", status=400):
+def check(condition, code="INVALID_PARAMS", status=400, details=None):
     if not condition:
-        raise ApiError(status, code)
+        raise ApiError(status, code, details)
 
 
 def string(value, length, strip=False):
@@ -53,7 +53,8 @@ def digest(text):
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS actors (
     id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES actors(id), kind TEXT NOT NULL,
-    name TEXT NOT NULL, external TEXT, UNIQUE(owner,external)
+    name TEXT NOT NULL, external TEXT, home_device TEXT, disabled INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(owner,external)
 );
 CREATE TABLE IF NOT EXISTS actor_profiles (
     actor TEXT PRIMARY KEY REFERENCES actors(id) ON DELETE CASCADE, avatar TEXT, source TEXT
@@ -147,6 +148,13 @@ class Store:
                     JOIN rooms r ON r.id=json_extract(e.data,'$.entityId')
                     WHERE json_extract(e.data,'$.type')='membership.changed'""")
                 self.db.execute("INSERT INTO selfhost_chat_migrations VALUES('room-account-history-v1')")
+            # A companion's main computer and its retirement flag. New databases get both
+            # columns from SCHEMA; databases created before this release are upgraded in place.
+            columns = {row[1] for row in self.db.execute("PRAGMA table_info(actors)")}
+            if "home_device" not in columns:
+                self.db.execute("ALTER TABLE actors ADD COLUMN home_device TEXT")
+            if "disabled" not in columns:
+                self.db.execute("ALTER TABLE actors ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0")
         self.share_invites = None
         from auth import EmailAuth
         self.auth = EmailAuth(self)
@@ -169,7 +177,7 @@ class Store:
         name = string(name, 100, strip=True)
         actor, token = uid(), secrets.token_urlsafe(32)
         with self.transaction(True):
-            self.db.execute("INSERT INTO actors VALUES(?,?,'human',?,NULL)", (actor, actor, name))
+            self.db.execute("INSERT INTO actors(id,owner,kind,name,external) VALUES(?,?,'human',?,NULL)", (actor, actor, name))
             self.db.execute("INSERT INTO credentials VALUES(?,?)", (digest(token), actor))
         return {"actorId": actor, "token": token}
 
@@ -189,7 +197,8 @@ class Store:
     def actor_view(self, a):
         profile = self.db.execute("SELECT avatar,source FROM actor_profiles WHERE actor=?", (a["id"],)).fetchone()
         return {"id": a["id"], "kind": a["kind"], "name": a["name"], "externalId": a["external"],
-                "avatar": profile["avatar"] if profile else None, "avatarSource": profile["source"] if profile else None}
+                "avatar": profile["avatar"] if profile else None, "avatarSource": profile["source"] if profile else None,
+                "homeDeviceId": a["home_device"], "disabled": bool(a["disabled"])}
 
     def role(self, room, actor):
         row = self.db.execute("SELECT role FROM members WHERE room=? AND actor=?", (room, actor)).fetchone()
@@ -362,10 +371,35 @@ class Store:
     def register_bot(self, user, body):
         check(body.get("kind") == "bot")
         external, name = string(body.get("externalId"), 256), string(body.get("name"), 100, True)
-        self.db.execute("""INSERT INTO actors VALUES(?,?,'bot',?,?)
+        self.db.execute("""INSERT INTO actors(id,owner,kind,name,external) VALUES(?,?,'bot',?,?)
             ON CONFLICT(owner,external) DO NOTHING""", (uid(), user, name, external))
         a = self.db.execute("SELECT * FROM actors WHERE owner=? AND external=?", (user, external)).fetchone()
         return self.actor_view(a)
+
+    def set_home(self, user, ident, body):
+        """Point a companion at its main computer, only if it is still where the caller last saw it.
+
+        Compare-and-set: two devices racing for the same companion produce exactly one
+        winner, and the loser is told the winner's device instead of overwriting it.
+        Retiring a companion travels the same comparison, so a copy on a computer that
+        has since lost the companion cannot retire the real one.
+        """
+        check(set(body) in ({"homeDeviceId","expectedHomeDeviceId"},
+                            {"homeDeviceId","expectedHomeDeviceId","disabled"}))
+        a = self.owned_bot(user, ident)
+        home, expected = body["homeDeviceId"], body["expectedHomeDeviceId"]
+        check(home is None or (isinstance(home,str) and 0 < len(home) <= 100))
+        check(expected is None or isinstance(expected,str))
+        disabled = body.get("disabled", bool(a["disabled"]))
+        check(isinstance(disabled,bool))
+        current = a["home_device"]
+        check(current == expected, "HOME_DEVICE_CONFLICT", 409, {"homeDeviceId": current})
+        if home != current or disabled != bool(a["disabled"]):
+            self.db.execute("UPDATE actors SET home_device=?, disabled=? WHERE id=?",
+                            (home, int(disabled), a["id"]))
+            self.emit("actor:"+user, "actor.updated", a["id"],
+                      {"homeDeviceId": home, "disabled": disabled})
+        return {"homeDeviceId": home}
 
     def create_room(self, user, body):
         if body.get("kind") == "direct":

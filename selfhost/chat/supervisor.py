@@ -67,7 +67,7 @@ class Supervisor:
         check(self.store.actor(owner)["kind"] == "human", "HUMAN_OWNER_REQUIRED")
         bot_ids = {self.store.owned_bot(owner, bot)["id"] for bot in bots}
         # A service author has no credentials and cannot be selected by X-Chat-Actor on any account.
-        self.db.execute("INSERT INTO actors VALUES(?,?,'bot','External project dispatch',NULL)", (publisher,publisher))
+        self.db.execute("INSERT INTO actors(id,owner,kind,name,external) VALUES(?,?,'bot','External project dispatch',NULL)", (publisher,publisher))
         self.db.execute("INSERT INTO control_projects VALUES(?,?,?,?)", (project,string(name,100,True),owner,publisher))
         self.db.executemany("INSERT INTO control_bots VALUES(?,?)", [(project,bot) for bot in bot_ids])
         return {"projectId":project}

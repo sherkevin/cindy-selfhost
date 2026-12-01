@@ -47,6 +47,8 @@ def route(store, user, actor, method, parts, query, body):
         if method == "GET":
             return [store.actor_view(r) for r in store.db.execute("SELECT * FROM actors WHERE owner=?", (user,))]
         return store.register_bot(user, body)
+    if method == "PATCH" and len(parts) == 2 and parts[0] == "actors":
+        return store.set_home(user, parts[1], body)
     if parts == ["conversations"]:
         if method == "POST":
             check(actor == user, "FORBIDDEN", 403)
@@ -105,7 +107,10 @@ async def errors(request, handler):
         return web.json_response({"error":{"code":error.code}},status=429,
                                  headers={"Retry-After":str(error.seconds),"Cache-Control":"no-store"})
     except ApiError as error:
-        return web.json_response({"error": {"code": error.code}}, status=error.status)
+        payload = {"error": {"code": error.code}}
+        if error.details:
+            payload["error"]["details"] = error.details
+        return web.json_response(payload, status=error.status)
     except web.HTTPRequestEntityTooLarge:
         return web.json_response({"error": {"code": "PAYLOAD_TOO_LARGE"}}, status=413)
     except sqlite3.OperationalError as error:
@@ -125,16 +130,22 @@ def build_app(path, *, delivery=None, region=None, objects=None, share_config=No
         check(scheme.lower() == "bearer", "INVALID_TOKEN", 401)
         user = store.authenticate(token)
         actor = request.headers.get("X-Chat-Actor", user)
-        check(store.actor(actor)["owner"] == user, "ACTOR_NOT_OWNED", 403)
+        actor_row = store.actor(actor)
+        check(actor_row["owner"] == user, "ACTOR_NOT_OWNED", 403)
+        # A retired companion stops writing, even from a client that still holds its actor id.
+        if request.method in ("POST", "PATCH"):
+            check(not actor_row["disabled"], "ACTOR_DISABLED", 403)
         parts = request.match_info["resource"].split("/")
         if request.method == "PATCH":
-            check(len(parts)==2 and parts[0]=="conversations", "METHOD_NOT_ALLOWED", 405)
+            check(len(parts)==2 and parts[0] in ("conversations","actors"), "METHOD_NOT_ALLOWED", 405)
         write = request.method in ("POST", "PATCH")
         private_state = parts == ["conversation-list-state"] or (len(parts)==3 and parts[0]=="conversations" and parts[2] in ("list-state","dissolve"))
         response_headers = {"Cache-Control":"no-store"} if request.method == "PATCH" or private_state else None
         body = None
         refresh = parts == ["profile","refresh"]
         profile_write = len(parts) == 3 and parts[0] == "actors" and parts[2] == "profile"
+        # A companion's home is its own compare-and-set; replaying it must re-run the comparison.
+        home_write = request.method == "PATCH" and len(parts) == 2 and parts[0] == "actors"
         if write and refresh and not request.can_read_body:
             body = {}
         elif write:
@@ -145,7 +156,7 @@ def build_app(path, *, delivery=None, region=None, objects=None, share_config=No
             except (ValueError, UnicodeError, RecursionError):
                 raise ApiError(400, "INVALID_JSON") from None
             check(isinstance(body,dict))
-        receipt = write and not (refresh or profile_write) and parts not in (["executions","availability"], ["executions","claim"]) and not (
+        receipt = write and not (refresh or profile_write or home_write) and parts not in (["executions","availability"], ["executions","claim"]) and not (
             len(parts) == 4 and parts[2] == "executions" and body.get("action") == "heartbeat")
         if receipt:
             operation = string(body.get("operationId"),200)

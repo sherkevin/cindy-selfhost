@@ -77,7 +77,7 @@ class EmailAuth:
 
     def add_personal_identity(self, email, name):
         actor = uid()
-        self.db.execute("INSERT INTO actors VALUES(?,?,'human',?,NULL)",
+        self.db.execute("INSERT INTO actors(id,owner,kind,name,external) VALUES(?,?,'human',?,NULL)",
                         (actor,actor,string(name,100,strip=True)))
         self.db.execute("INSERT INTO login_emails VALUES(?,?)",(email,actor))
         return actor

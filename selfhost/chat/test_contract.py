@@ -186,12 +186,15 @@ class ChatContract(unittest.IsolatedAsyncioTestCase):
         room = await self.room("validation")
         base = f"/conversations/{room}/messages"
         await self.request("POST",base,{"operationId":"a","content":[{"type":"media","mediaId":"unknown"}]},status=400)
-        # planningMode belongs to the groupDiscussionParity capability, which this service does not declare.
-        await self.request("POST",base,self.text("b","plan",planningMode="auto"),status=400)
+        # The parity hint is understood now; only its documented values are allowed.
+        accepted = await self.request("POST",base,self.text("b","plan",planningMode="auto"))
+        self.assertEqual(accepted["content"][0]["text"],"plan")
+        await self.request("POST",base,self.text("b2","plan",planningMode="manual"),status=400)
         await self.request("POST",base,self.text("d","plan",deferExecution="yes"),status=400)
         await self.request("POST",base,{"operationId":"c","content":[{"type":"text","text":"x"}],"mentions":[{}]},status=400)
         await self.request("GET",base+"?before=foo",status=400)
-        self.assertEqual(await self.request("GET",base),[])
+        # Only the accepted parity message is stored; every malformed payload left nothing.
+        self.assertEqual([m["content"][0]["text"] for m in await self.request("GET",base)],["plan"])
 
     async def test_stock_runner_optional_locator_fallback_and_text_limit(self):
         bot = await self.bot()

@@ -1,0 +1,56 @@
+{
+  "observedDate": "2026-12-02",
+  "base": "6d32abd810fd1219eb1a10ab6aaf21602bd95792",
+  "upstreamTarget": "v0.1.150",
+  "scope": "Group discussion parity: optional mentionsAll/planningMode send hints, automatic release, cancel-planning",
+  "capability": {
+    "name": "groupDiscussionParity",
+    "value": 1
+  },
+  "desktopContract": {
+    "file": "apps/desktop/src/main/maker-ipc/chatServer.ts",
+    "lines": {
+      "1315": "reads capabilities.groupDiscussionParity from /me",
+      "1330": "enables the parity behavior only when the value is exactly 1",
+      "5236": "group send adds mentionsAll and planningMode",
+      "2908, 2913": "continue after the host's no-plan decision carries automatic",
+      "656-661": "cancelPlanning posts operationId and failed to messages/:id/cancel-planning",
+      "5265, 5270": "a replaced decision or an overtaken send cancels its held message",
+      "2930": "a failed explicit arrangement cancels the hold with failed: true instead of answering it"
+    }
+  },
+  "backend": {
+    "tests": 6,
+    "passed": 6,
+    "failed": 0,
+    "skipped": 0,
+    "checks": [
+      "/me declares groupDiscussionParity",
+      "mentionsAll and planningMode accepted, echoed and validated",
+      "direct rooms reject both hints",
+      "cancelled hold ignores continue and the two-minute fallback, message retained",
+      "cancel is idempotent and limited to the author or a group manager",
+      "a queued fallback turn is cancelled while plan work is untouched",
+      "automatic continue releases once"
+    ]
+  },
+  "regression": {
+    "suites": 24,
+    "tests": 152,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 566.7
+  },
+  "native": {
+    "desktopRun": false,
+    "reason": "The pinned desktop process and its local planner were not driven; the desktop side is the fixed client source contract above."
+  },
+  "parityRows": {
+    "C07": "partial; desktop and real multi-engine collaboration not run"
+  },
+  "notCovered": [
+    "desktop process and real planner",
+    "response modes other than mentioned",
+    "real multi-engine collaboration and human acceptance"
+  ]
+}

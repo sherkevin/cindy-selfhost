@@ -38,6 +38,9 @@ def route(store, user, actor, method, parts, query, body, device=None):
                                  # Companions record the computer that runs them; the client
                                  # also needs this as a boolean, not a version number.
                                  "companionHome": True,
+                                 # The desktop sends mentionsAll/planningMode, continues with
+                                 # automatic, and cancels a planning hold on stop or failure.
+                                 "groupDiscussionParity": 1,
                                  **({"groupMemberInvites":1} if store.share_invites else {})}}
     if parts == ["conversation-list-state"] and method == "GET":
         return store.list_states(user,actor,query)
@@ -88,6 +91,8 @@ def route(store, user, actor, method, parts, query, body, device=None):
     if resource == "messages":
         if len(tail) == 2 and tail[1] == "continue" and method == "POST":
             return store.continue_message(room, user, actor, tail[0], body)
+        if len(tail) == 2 and tail[1] == "cancel-planning" and method == "POST":
+            return store.cancel_planning(room, user, actor, tail[0], body)
         if len(tail) == 2 and tail[1] == "reactions":
             return store.reactions(room, tail[0], actor, method, query if method == "GET" else body)
         if method == "GET" and len(tail) == 1:

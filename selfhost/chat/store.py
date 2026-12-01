@@ -670,13 +670,22 @@ class Store:
              mask_attribution=None, quiet=False):
         self.require_active_room(room)
         allowed = {"operationId", "content", "mentions", "threadRootId", "deferExecution",
-                   "namedMentions", "mentionAudience"}
+                   "namedMentions", "mentionAudience", "mentionsAll", "planningMode"}
         check(not (set(body)-allowed), "UNSUPPORTED_CAPABILITY", 400)
         deferred = body.get("deferExecution", False)
         check(isinstance(deferred, bool), "INVALID_PARAMS", 400)
         # A held request belongs to a group arranging its answer; a private chat has one companion
         # and nothing to arrange.
         check(not (deferred and self.direct_room(room)), "UNSUPPORTED_CAPABILITY", 400)
+        # The group discussion parity client names @everyone separately and says whether the
+        # sender asked for an arrangement or the host judged one. This server runs no planner,
+        # so the hint is validated and not stored; dispatch still follows the mentions list.
+        mentions_all = body.get("mentionsAll")
+        check(mentions_all is None or isinstance(mentions_all, bool), "INVALID_PARAMS", 400)
+        planning = body.get("planningMode")
+        check(planning is None or planning in ("explicit", "auto"), "INVALID_PARAMS", 400)
+        check(not (self.direct_room(room) and (mentions_all is not None or planning is not None)),
+              "UNSUPPORTED_CAPABILITY", 400)
         blocks = body.get("content")
         check(isinstance(blocks, list) and 0 < len(blocks) <= 32)
         a = self.actor(actor)
@@ -712,6 +721,10 @@ class Store:
                   "mentions": list(dict.fromkeys(mentions)), "reactions": [], "replyCount": 0}
         if audience:
             result["mentionAudience"] = audience
+        if mentions_all:
+            # Every named companion is also the "@everyone" audience, which survives later
+            # membership changes for readers that render the original intent.
+            result["mentionsAll"] = True
         if mask_attribution:
             result["maskAttribution"] = mask_attribution
         self.db.execute("INSERT INTO messages VALUES(?,?,?,?,?)", (room,mid,seq,root,encode(result)))
@@ -777,6 +790,45 @@ class Store:
             self.work.enqueue(room, message)
             self.mask.offer(room, message)
         return message
+
+    def cancel_planning(self, room, user, actor, message_id, body):
+        """Stop a held request from being arranged or answered later.
+
+        The parity desktop posts here when a newer message or a stop replaces the arrangement
+        it was deciding, when an explicit 安排分工 fails, and when a round stops while the
+        planner still runs. The message stays in the timeline, but it must not open a plan, wake
+        companions, or fall back to an ordinary turn two minutes later. The client retries a
+        failed cancel until it lands and re-sends the same operation afterwards, so an already
+        released or never held request answers success instead of an error.
+        """
+        self.require_active_room(room)
+        check(not self.direct_room(room), "GROUP_REQUIRED", 400)
+        check(set(body) <= {"operationId", "failed"}, "INVALID_PARAMS", 400)
+        check(isinstance(body.get("failed", False), bool), "INVALID_PARAMS", 400)
+        message = self.message(room, message_id)
+        check(not message.get("deleted"), "INVALID_PARAMS", 400)
+        role = self.role(room, actor)
+        check(actor == message["authorId"] or role in ("owner", "admin"), "ROLE_REQUIRED", 403)
+        row = self.db.execute("SELECT * FROM message_deferrals WHERE room=? AND message=?",
+                              (room, message_id)).fetchone()
+        if row is None:
+            # Not a held request: nothing to cancel, and a retry must not fail.
+            return {}
+        if self.db.execute("SELECT 1 FROM group_plans WHERE room=? AND source=?",
+                           (room, message_id)).fetchone():
+            # A plan already owns the request; stopping it is a plan action, not this route.
+            return {}
+        if row["released"] is None:
+            self.db.execute("""UPDATE message_deferrals SET released=?
+                WHERE room=? AND message=? AND released IS NULL""", (now(), room, message_id))
+        # The two-minute fallback may already have queued an ordinary answer (or a stand-in
+        # reply). Withdraw what has not started; a running turn is stopped through executors.
+        rows = self.db.execute("""SELECT id,bot FROM group_work
+            WHERE room=? AND source=? AND plan='' AND status='queued'""",
+            (room, message_id)).fetchall()
+        for work in rows:
+            self.work.finish(room, work["bot"], work["id"], "cancelled")
+        return {}
 
     def release_due_deferrals(self, seconds=120):
         """A held request falls back to an ordinary one when its arrangement never resolves.

@@ -40,7 +40,7 @@ POST /v1/conversations/{id}/messages
 - 建计划：`POST /conversations/{id}/plans` 成功后，这条请求归计划所有。
 - 不建计划：`POST /v1/conversations/{id}/messages/{messageId}/continue` 放开请求，按普通消息规则唤醒被点名伙伴（无人点名则进入代答）。
 
-两分钟是服务端的兜底：固定版本里 `deferExecution` 只是把执行推迟两分钟，所以规划器崩溃、电脑退出或用户中途放弃时，下一条到达服务端的请求会把超时的暂存按普通消息放开，消息不会永久搁置；已经建了计划的请求在超时后也只消费暂存、不额外唤醒。
+两分钟是服务端的兜底：固定版本里 `deferExecution` 只是把执行推迟两分钟，所以规划器崩溃、电脑退出或用户中途放弃时，下一条到达服务端的请求会把超时的暂存按普通消息放开，消息不会永久搁置；已经建了计划的请求在超时后也只消费暂存、不额外唤醒。声明 `groupDiscussionParity` 后（见 [讨论协议补全](DISCUSSION-PARITY.zh-CN.md)），桌面端在停止判断、被新消息顶替或明确分工失败时会调用 `POST /messages/{id}/cancel-planning` 立即取消挂起，消息保留在时间线里；两分钟兜底只留给桌面崩溃或退出、始终没有发取消的情况。
 
 暂存只对群有效，直聊返回 `400 UNSUPPORTED_CAPABILITY`。只有消息作者或群主/管理员能放开（否则 `403 ROLE_REQUIRED`）；普通消息调用返回 `409 NOT_DEFERRED`；重复放开是幂等的，不会产生第二轮执行。已经建了计划的请求再放开，也只消费暂存、不额外唤醒。
 

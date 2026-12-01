@@ -69,3 +69,11 @@ OK
 ## 2026-12-01 独立进程私聊续聊
 
 原版私聊操作链由两个独立客户端进程完成，服务重建一次，40 次实际 HTTPS 请求，四条私聊消息、独立群的一条消息、两次执行、重复镜像无重复记录，其他账号读取和搜索被拒。证据见 [私聊续聊](../chat/DIRECT.zh-CN.md) 与 [机器可读报告](../tests/direct-continuation-20261201.json)。本次仅验收脚本、证据及文档变更，产品源码未变；此前 16 模块/80 项联合回归仍为原发布基线证据，不宣称本轮重跑。C09 保持局部，设备归属迁移、原生界面与真实模型另验。
+
+## 2026-12-01 伙伴主力电脑归属（C09 前置）
+
+按固定 v0.1.150 客户端的三处真实调用实现 `PATCH /v1/actors/{id}`：`homes.ts` 的首次登记、`runtime.ts` 的迁移与带 `disabled` 的收回、移动端 `setHome` 读取的 `homeDeviceId` 与 `error.details`。归属以比较并设置方式保存，期望值与当前值不同即返回 `409 HOME_DEVICE_CONFLICT`，并在 `error.details.homeDeviceId` 里给出赢家；收回走同一条比较，已收回伙伴用自身身份写入返回 `403 ACTOR_DISABLED`。`actors` 就地增加 `home_device` 与 `disabled` 两列，旧库启动时补列。
+
+专项 10/10，完整后端 **17 模块 / 90 项全部通过，0 失败、0 跳过**（Python 3.12.16、aiohttp 3.14.5、PyJWT 2.15.1、cryptography 50.0.2，独立临时库与回环 HTTP）。服务端核对的是账号对伙伴的归属，未把 `homeDeviceId` 与该账号的真实设备身份绑定，也未运行原版 `registerCompanionHomes` 端到端场景；`companionHome` 继续默认关闭，资料快照与能力配置迁移、定时任务在主力电脑执行均未实现，矩阵维持 **10 已验 / 11 局部 / 59 未验**。[功能说明](../chat/COMPANION-HOME.zh-CN.md) · [机器可读结果](../tests/companion-home-20261201.json)
+
+复跑：安装 `requirements.txt` 与 `requirements-invitations.txt`，在 `selfhost/chat` 执行 `python -m unittest -v test_companion_home`。

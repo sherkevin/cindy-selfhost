@@ -1,0 +1,58 @@
+{
+  "observedDate": "2026-12-01",
+  "base": "bcc90cb1993acefcdcf530a9cde9d5300b3687b2",
+  "upstreamTarget": "v0.1.150",
+  "scope": "Actual loopback HTTP and SQLite for PATCH /actors/{id}; the pinned desktop registration, move and retirement call sites; not graphical UI, device discovery or real LLM",
+  "implemented": [
+    "companion home stored per actor with compare-and-set on expectedHomeDeviceId",
+    "first registration from an empty home, deliberate move quoting the current value, release back to empty",
+    "conflict answers 409 HOME_DEVICE_CONFLICT carrying the winner in error.details.homeDeviceId",
+    "retirement carries disabled through the same comparison so a stale copy cannot retire the real companion",
+    "retired companion writes are refused with ACTOR_DISABLED",
+    "homeDeviceId and disabled appear on /me and /actors",
+    "older databases gain home_device and disabled in place",
+    "positional actor inserts use explicit column lists"
+  ],
+  "regression": {
+    "suites": 17,
+    "passed_suites": 17,
+    "tests": 90,
+    "skipped": 0,
+    "results": [
+      {"module": "test_auth", "tests": 7, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 3.8},
+      {"module": "test_companion_home", "tests": 10, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 6.83},
+      {"module": "test_contract", "tests": 8, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 6.46},
+      {"module": "test_delivery", "tests": 3, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 3.67},
+      {"module": "test_delivery_text_contract", "tests": 1, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 0.07},
+      {"module": "test_group_bans", "tests": 4, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 3.87},
+      {"module": "test_group_lifecycle", "tests": 5, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 4.74},
+      {"module": "test_group_management", "tests": 5, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 4.7},
+      {"module": "test_group_members", "tests": 4, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 3.75},
+      {"module": "test_media_records", "tests": 2, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 1.24},
+      {"module": "test_milestones", "tests": 7, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 8.53},
+      {"module": "test_qr_login", "tests": 3, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 1.59},
+      {"module": "test_recruitment", "tests": 8, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 9.28},
+      {"module": "test_runner_api", "tests": 8, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 8.46},
+      {"module": "test_signup", "tests": 5, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 2.64},
+      {"module": "test_supervisor", "tests": 6, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 6.04},
+      {"module": "test_work_queue", "tests": 4, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 3.72}
+    ]
+  },
+  "environment": {
+    "python": "3.12.16",
+    "aiohttp": "3.14.5",
+    "pyjwt": "2.15.1",
+    "cryptography": "50.0.2",
+    "isolation": "temporary database per module, loopback HTTP, synthetic accounts"
+  },
+  "notCovered": [
+    "native desktop and mobile graphical acceptance of home registration",
+    "device link discovery and pairing",
+    "scheduled work continuing on the home computer after the owner signs out",
+    "real model behaviour"
+  ],
+  "parityRows": {
+    "B04": "unverified: home ownership is one prerequisite; scheduled work, desktop execution and reporting are not implemented",
+    "C09": "partial: cross-device continuation was already accepted; home ownership supports it without changing the row"
+  }
+}

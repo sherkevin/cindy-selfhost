@@ -28,4 +28,6 @@
 
 复跑：在仓库根执行 `python selfhost/tests/upstream_direct_continuation.py --upstream <v0.1.150 源码 checkout> --esbuild <esbuild>`。[机器可读证据](../tests/direct-continuation-20261201.json)。
 
-本切片验证了独立进程续聊、服务重建后的持久会话、设备绑定的账号会话和群/账号隔离；测试会话由自有认证服务直接生成，不代表 device-link 配对验收，也不代表真实模型、真机 UI 或主力电脑归属/迁移已通过。C09 保持局部，`companionHome` 不提前开放。后续需实现经过服务端核验的设备归属及旧主机写入/领取拒绝，并复用原版 `registerCompanionHomes` 进行验证。
+本切片验证了独立进程续聊、服务重建后的持久会话、设备绑定的账号会话和群/账号隔离；测试会话由自有认证服务直接生成，不代表 device-link 配对验收，也不代表真实模型、真机 UI 或主力电脑归属/迁移已通过。C09 保持局部，`companionHome` 不提前开放。
+
+主力电脑登记在其后完成：`PATCH /v1/actors/{id}` 以比较并设置的方式保存归属，竞争失败者拿到 `409 HOME_DEVICE_CONFLICT` 和赢家编号，收回后该伙伴写入返回 `ACTOR_DISABLED`。见 [伙伴的主力电脑](COMPANION-HOME.zh-CN.md)。仍未做的是把 `homeDeviceId` 与该账号的真实设备身份绑定，以及运行原版 `registerCompanionHomes` 的端到端验收。

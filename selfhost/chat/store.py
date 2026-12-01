@@ -295,31 +295,88 @@ class Store:
         self.emit("conversation:"+room, "conversation.updated", room)
         return {"id": room}
 
+    def managed_room(self, room):
+        # Store can also be used before the optional project extension is installed.
+        if not self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='control_rooms'").fetchone():
+            return None
+        return self.db.execute("SELECT * FROM control_rooms WHERE room=?", (room,)).fetchone()
+
+    def notify_members_changed(self, room, changed, owners):
+        if not changed:
+            return
+        self.db.execute("UPDATE rooms SET revision=revision+1,updated=? WHERE id=?", (now(),room))
+        for target in changed:
+            self.emit("conversation:"+room,"membership.changed",target)
+        owners = set(owners)
+        owners.update(row[0] for row in self.db.execute("SELECT DISTINCT a.owner FROM members m JOIN actors a ON a.id=m.actor WHERE m.room=?",(room,)))
+        for owner in sorted(owners):
+            self.emit("actor:"+owner,"membership.changed",room)
+
     def change_member(self, room, user, actor, role, body):
         check(not self.direct_room(room),"FIXED_DIRECT_ROOM",403)
-        target = string(body.get("actorId"), 100)
         action = body.get("action")
-        if action == "leave":
-            check(target == actor and role != "owner", "FORBIDDEN", 403)
-        else:
-            check(role == "owner", "FORBIDDEN", 403)
-            check(action in ("invite", "remove"), "UNSUPPORTED_CAPABILITY", 400)
-            if action == "invite" or self.actor(target)["kind"] == "bot":
-                self.owned_bot(user, target)
-            else:
-                check(self.role(room,target) != "owner","FORBIDDEN",403)
+        check(action in ("invite","remove","leave","role"),"UNSUPPORTED_CAPABILITY")
+        allowed = {"operationId","actorId","action"} | ({"role"} if action == "role" else set())
+        check(not set(body)-allowed)
+        check(self.actor(actor)["owner"] == user,"ACTOR_NOT_OWNED",403)
+        # Never trust a previously read or caller-provided role for a mutation.
+        role = self.role(room,actor)
+        target = string(body.get("actorId"),100)
+        subject = self.actor(target)
+        managed = self.managed_room(room)
         if action == "invite":
             self.require_active_room(room)
-            self.db.execute("INSERT OR IGNORE INTO members VALUES(?,?,'member')", (room, target))
+            check(actor == user and self.actor(user)["kind"] == "human","FORBIDDEN",403)
+            self.owned_bot(user,target)
+            self.role(room,user)
+            if managed:
+                check(self.db.execute("SELECT 1 FROM control_bots WHERE project=? AND bot=?",(managed["project"],target)).fetchone(),"BOT_NOT_APPROVED",403)
+            changed = self.db.execute("INSERT OR IGNORE INTO members VALUES(?,?,'member')",(room,target)).rowcount
+            if changed:
+                self.notify_members_changed(room,[target],[user])
+            return {}
+        current = self.role(room,target)
+        check(current != "owner","OWNER_REQUIRED",403)
+        if action == "role":
+            check(role in ("owner","admin") and actor != target,"FORBIDDEN",403)
+            value = body.get("role")
+            check(value in ("admin","member"))
+            if value != current:
+                self.db.execute("UPDATE members SET role=? WHERE room=? AND actor=?",(value,room,target))
+                self.notify_members_changed(room,[target],[subject["owner"],user])
+            return {}
+        if action == "leave":
+            check(actor == target,"FORBIDDEN",403)
         else:
-            self.db.execute("DELETE FROM members WHERE room=? AND actor=?", (room, target))
-            self.work.revoke(room, target)
-        self.db.execute("UPDATE rooms SET revision=revision+1, updated=? WHERE id=?", (now(),room))
-        self.emit("conversation:"+room, "membership.changed", target)
-        self.emit("actor:"+user, "membership.changed", room)
-        target_owner = self.actor(target)["owner"]
-        if target_owner != user:
-            self.emit("actor:"+target_owner, "membership.changed", room)
+            own_bot = actor == user and subject["kind"] == "bot" and subject["owner"] == user
+            check((role in ("owner","admin") and actor != target) or own_bot,"FORBIDDEN",403)
+        removed = [target]
+        if subject["kind"] == "human":
+            removed.extend(r[0] for r in self.db.execute("SELECT a.id FROM members m JOIN actors a ON a.id=m.actor WHERE m.room=? AND a.owner=? AND a.kind='bot' ORDER BY a.id",(room,target)))
+        if managed:
+            # The project extension's control-plane leader must remain valid; there is no native leader migration yet.
+            check(managed["leader"] not in removed,"PROJECT_LEADER_REQUIRED",409)
+        for member in removed:
+            self.db.execute("DELETE FROM members WHERE room=? AND actor=?",(room,member))
+            self.work.revoke(room,member)
+            # Revoked invitations never regain validity if the actor later rejoins.
+            if self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_invites'").fetchone():
+                self.db.execute("UPDATE chat_invites SET revoked=1 WHERE room=? AND inviter=?",(room,member))
+        self.notify_members_changed(room,removed,[user,subject["owner"]])
+        return {}
+
+    def transfer_room(self, room, user, actor, body):
+        check(not self.direct_room(room),"FIXED_DIRECT_ROOM",403)
+        check(not set(body)-{"operationId","actorId"})
+        check(actor == user and self.actor(actor)["kind"] == "human" and self.role(room,actor) == "owner","OWNER_REQUIRED",403)
+        # Changing a project room's human owner independently of its project grants would split authority.
+        check(not self.managed_room(room),"PROJECT_OWNER_TRANSFER_UNSUPPORTED",409)
+        target = string(body.get("actorId"),100)
+        check(target != actor and self.actor(target)["kind"] == "human","HUMAN_OWNER_REQUIRED",403)
+        check(self.role(room,target) in ("admin","member"),"FORBIDDEN",403)
+        self.db.execute("UPDATE members SET role='member' WHERE room=? AND actor=?",(room,actor))
+        self.db.execute("UPDATE members SET role='owner' WHERE room=? AND actor=?",(room,target))
+        self.notify_members_changed(room,[actor,target],[actor,target])
         return {}
 
     def message(self, room, message_id, viewer=None):

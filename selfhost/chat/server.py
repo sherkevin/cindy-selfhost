@@ -77,6 +77,8 @@ def route(store, user, actor, method, parts, query, body):
             return store.search(room,query,actor)
         if resource == "members":
             return store.members(room) if method == "GET" else store.change_member(room,user,actor,role,body)
+        if resource == "transfer" and method == "POST":
+            return store.transfer_room(room,user,actor,body)
         if resource == "read" and method == "POST":
             return store.read(room,actor,body)
         if resource == "snapshot" and method == "GET":

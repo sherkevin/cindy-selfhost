@@ -25,6 +25,7 @@ The base URL is `http://127.0.0.1:3018`. Each route below includes its complete 
 | GET /v1/me | Current human actor and supported capability flags |
 | GET, POST /v1/actors | List owned actors and register a bot by external identifier |
 | GET, POST /v1/conversations | List joined groups or create a group with up to six owned bots |
+| POST /v1/conversations/{id}/transfer | Transfer an ordinary group to a joined human, by its current human owner. |
 | GET, POST /v1/conversations/{id}/members | Inspect membership, invite or remove an owned bot, or leave as that bot |
 | PATCH /v1/conversations/{id} | Owner/admin updates name, topic, description, archives/restores, and configures invitation policy when the invitation service is enabled; revision and operation ID required. |
 | GET /v1/conversations/{id}/snapshot | Group metadata, members, main timeline, read positions and synchronization cursor |
@@ -69,3 +70,9 @@ The contract was derived from the published clients. The group-create request, v
 The native v0.1.150 `PATCH /v1/conversations/{id}` accepts `operationId`, `expectedRevision`, `name`, `topic`, `description`, `archived`, and (when the share service is enabled) `allowMemberInvites`. The existing `mentioned`/`auto` modes are accepted as unchanged; unsupported scheduling modes and settings fail explicitly. Only current owners/admins may mutate group settings, and direct rooms are excluded. Archive retains members, history and the room in the list. It cancels queued/running executions in this room, pauses an active milestone plan, retires this room’s recruited worker slots and denies new messages, reactions, attachment writes and invitations. Restore permits new work and explicit milestone resume; cancelled executions do not restart.
 
 `python -m unittest -v test_group_management` from this directory covers actual HTTP changes, stale revisions, idempotency, denied actors, durable archive, isolated rooms, stale executions, milestone pause/resume, and optional invitation policy with `requirements-invitations.txt`. Desktop/mobile UI behavior and complete group controls remain separate acceptance gates.
+
+### Group member administration
+
+All joined humans can add or remove their own companions, independently of the optional invitation-link permission. Live owners and admins may change other non-owner member roles and remove members; only a human owner can transfer an ordinary group to a joined human. The previous owner becomes a regular member. A human leaving or being removed takes their companions out of that group, cancels affected group work and invalidates their invitation links. Companions and their work in other groups are retained. Project-managed groups preserve their approved bot roster, project owner and required leader until a dedicated project migration is implemented. Ordinary group operations cannot grant control-plane credentials. Ban/unban, dissolution, personal list removal and native UI acceptance remain separate work.
+
+`python -m unittest -v test_group_members` validates the real HTTP member and transfer endpoints with synthetic accounts and isolated databases; install requirements-invitations.txt for the invitation-revocation case.

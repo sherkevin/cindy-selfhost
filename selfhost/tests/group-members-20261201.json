@@ -1,0 +1,174 @@
+{
+  "observedDate": "2026-12-01",
+  "base": "72f773138d7772e749c83163658bd14e02c0e754",
+  "upstreamTarget": "v0.1.150",
+  "scope": "Native member-management HTTP shapes tested with isolated synthetic accounts and SQLite, plus original mobile chat adapter compatibility regression; no graphical client acceptance",
+  "integrated": [
+    "own-companion admission",
+    "live member role changes",
+    "ordinary human group-owner transfer",
+    "room-scoped member departure cascade and invitation revocation",
+    "project roster, leader and project-owner boundaries"
+  ],
+  "result": {
+    "suites": 14,
+    "passed_suites": 14,
+    "tests": 71,
+    "skipped": 0,
+    "results": [
+      {
+        "module": "test_auth",
+        "tests": 7,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 40.58
+      },
+      {
+        "module": "test_contract",
+        "tests": 8,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 76.29
+      },
+      {
+        "module": "test_delivery",
+        "tests": 3,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 45.79
+      },
+      {
+        "module": "test_delivery_text_contract",
+        "tests": 1,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 0.12
+      },
+      {
+        "module": "test_group_management",
+        "tests": 5,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 57.38
+      },
+      {
+        "module": "test_group_members",
+        "tests": 4,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 38.76
+      },
+      {
+        "module": "test_media_records",
+        "tests": 2,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 12.19
+      },
+      {
+        "module": "test_milestones",
+        "tests": 7,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 111.02
+      },
+      {
+        "module": "test_qr_login",
+        "tests": 3,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 14.8
+      },
+      {
+        "module": "test_recruitment",
+        "tests": 8,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 126.34
+      },
+      {
+        "module": "test_runner_api",
+        "tests": 8,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 89.63
+      },
+      {
+        "module": "test_signup",
+        "tests": 5,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 29.8
+      },
+      {
+        "module": "test_supervisor",
+        "tests": 6,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 71.41
+      },
+      {
+        "module": "test_work_queue",
+        "tests": 4,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 43.0
+      }
+    ]
+  },
+  "upstreamMobileRegression": {
+    "upstream": "makecindy/cindy v0.1.150",
+    "commit": "49da5e4cefdedc7b486e1371c8e8bc5e5dcf2815",
+    "result": "PASS",
+    "clientMethods": [
+      "me",
+      "list",
+      "send",
+      "history",
+      "message",
+      "react"
+    ],
+    "checks": [
+      "identity",
+      "room discovery",
+      "targeted mention",
+      "idempotent write",
+      "second-client history",
+      "message detail",
+      "WSS authenticated actor",
+      "WSS live message event",
+      "reaction add/remove",
+      "WSS reaction event"
+    ],
+    "httpStatusCodes": [
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200,
+      200
+    ]
+  }
+}

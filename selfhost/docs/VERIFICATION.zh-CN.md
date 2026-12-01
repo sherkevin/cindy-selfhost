@@ -249,3 +249,16 @@ A05 由「未验」升为「局部」，矩阵 **10 已验 / 13 局部 / 57 未�
 边界：能力位默认关闭；补充话只记入卡片，领取执行的返回里没有补充内容，不能中断正在进行的模型调用；`supportsPendingSkip` 未声明，「跳过」不可用；卡片停止没有「只停自己的那几步、其余继续」；「群里的 Cindy」分支未实现；工作安排卡 §7.4 沿用旧实现；真实桌面/手机界面未端到端驱动，证据是固定客户端源码契约与后端真实 HTTP/SQLite 测试；执行端是合成执行器，不验证模型质量、真实双引擎协作与人工验收。
 
 复跑：安装 `requirements.txt` 与 `requirements-invitations.txt`，在 `selfhost/chat` 执行 `AINDY_SINGLE_SPEAKER=1 python -m unittest -v test_single_speaker`。
+## 2026-12-02 群消息个人通知偏好：按人设置 all / mentions / none（§8.5 局部补全，已合入主线）
+
+固定 v0.1.150 的产品规则（`docs/product-rules/bot-group-chat.md` §8.5）把群通知写成个人设置：`/me` 声明 `groupNotificationSettings: 1`，客户端用既有的 `POST /conversations/{id}/read` 带 `notificationMode` 写入本人偏好；三档 `all`、`mentions`、`none`；未手动设置时十位已加入的真人起默认 `mentions`（不计伙伴），显式选择即使等于默认也保留；设置不推进读位、不改话题关注、不影响其他成员或房间本身的默认值。本服务在此之前没有该能力位。
+
+实现：`reads` 表增加 nullable `notification_mode` 列，旧库打开时自动迁移；`default_notification_scope` 统计已加入真人（≥10 为 `mentions`）；快照投影 `room.default_notification_scope` 与 `reads` 的 `muted`/`notification_scope`；`read` 接受 `notificationMode`，要求主线程、无 `following`、真人、群聊，写入偏好但不移动读位，`read.changed` 在本人 actor scope 发布 `readSeq`/`threadRootId`/`following`/`muted`/`notificationScope` 完整状态；普通读位写入保留偏好；直聊、伙伴、非成员、撤权、话题通知写入与非法值拒绝。
+
+开发中自身错误一处：隔离候选合入时主树在相邻行新增了单发言开关，首次 `git apply` 因上下文不匹配失败；保留原补丁，缩窄上下文重新生成后 `git apply --check` 通过再合入，没有手工改动无关代码。
+
+验证（均在合并后的主树上）：专项 `test_group_notifications` 3/3（旧库迁移与重启、读位/话题关注独立、撤权与直聊拒绝）；受影响四模块 24/24（合同 8、通知 3、个人代答 11、话题关注 2，216.0 秒）；固定原版 v0.1.150 未修改移动客户端在真实回环 HTTPS/SQLite 上 111 次请求 PASS（十真人门槛不计伙伴、三档、显式默认值保留、同账号两实例同步、读位不变、普通读位不覆盖偏好、actor scope 事件、非法与越权拒绝、房间隔离）；随后完整后端 **28 模块 / 202 项全部通过，0 失败、0 跳过（959.578 秒）**。[群通知设置](../chat/GROUP-NOTIFICATIONS.zh-CN.md) · [机器可读结果](../tests/group-notifications-20261202.json)
+
+边界：只验证服务端协议、持久化与原版客户端投影；系统通知投递、APNs、Android 推送、灵动岛与图形界面未验；执行端与既有测试一致为合成 worker。矩阵维持 **10 已验 / 13 局部 / 57 未验**。
+
+复跑：在 `selfhost/chat` 执行 `python -m unittest -v test_group_notifications`；原版场景在仓库根执行 `python selfhost/tests/upstream_notifications.py --upstream <固定 v0.1.150 checkout> --esbuild <esbuild>`。

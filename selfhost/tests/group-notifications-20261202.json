@@ -1,0 +1,73 @@
+{
+  "base": "7e224162d8b59f09d3a1f1c553668c215d392c41",
+  "native": {
+    "result": "PASS",
+    "upstream": "v0.1.150",
+    "httpRequests": 111,
+    "checks": [
+      "10 joined humans threshold excludes bot",
+      "explicit choice survives default change",
+      "three modes via native manageGroup",
+      "same-account client sync",
+      "read cursor unchanged",
+      "ordinary read preserves setting",
+      "account event scope",
+      "invalid or unauthorized writes rejected",
+      "room isolation"
+    ],
+    "scope": "original mobile protocol and projection on the merged main tree; no OS push or graphical UI"
+  },
+  "specializedBackendTests": {
+    "module": "test_group_notifications",
+    "tests": 3,
+    "passed": 3,
+    "failed": 0,
+    "skipped": 0,
+    "scope": "merged main tree"
+  },
+  "scope": "Merged main tree and released; the merged tree passed the specialized module, the affected four-module regression, the original mobile scenario and the full backend suite. No real OS notification or GUI acceptance.",
+  "affectedBackendRegression": {
+    "modules": [
+      {
+        "module": "test_contract",
+        "tests": 8,
+        "passed": 8,
+        "failed": 0,
+        "skipped": 0
+      },
+      {
+        "module": "test_group_notifications",
+        "tests": 3,
+        "passed": 3,
+        "failed": 0,
+        "skipped": 0
+      },
+      {
+        "module": "test_personal_mask",
+        "tests": 11,
+        "passed": 11,
+        "failed": 0,
+        "skipped": 0
+      },
+      {
+        "module": "test_topic_follow",
+        "tests": 2,
+        "passed": 2,
+        "failed": 0,
+        "skipped": 0
+      }
+    ],
+    "tests": 24,
+    "passed": 24,
+    "failed": 0,
+    "skipped": 0
+  },
+  "fullBackendRegression": {
+    "modules": 28,
+    "tests": 202,
+    "passed": 202,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 959.578
+  }
+}

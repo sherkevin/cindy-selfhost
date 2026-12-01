@@ -35,6 +35,7 @@ def route(store, user, actor, method, parts, query, body, device=None):
                                  "personalMask": 1, "personalMentionHistory": 1,
                                  # A member may set their own name and picture for this group only.
                                  "groupMemberAvatar": 1,
+                                 "groupNotificationSettings": 1,
                                  # Companions record the computer that runs them; the client
                                  # also needs this as a boolean, not a version number.
                                  "companionHome": True,

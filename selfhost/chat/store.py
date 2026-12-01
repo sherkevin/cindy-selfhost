@@ -129,6 +129,7 @@ CREATE TABLE IF NOT EXISTS message_reactions (
 );
 CREATE TABLE IF NOT EXISTS reads (
     room TEXT NOT NULL, actor TEXT NOT NULL, thread TEXT NOT NULL, seq INTEGER NOT NULL,
+    notification_mode TEXT CHECK(notification_mode IN ('all','mentions','none')),
     PRIMARY KEY(room,actor,thread)
 );
 CREATE TABLE IF NOT EXISTS thread_follows (
@@ -180,6 +181,8 @@ class Store:
                 self.db.execute("ALTER TABLE room_settings ADD COLUMN response_mode TEXT NOT NULL DEFAULT 'all'")
             if "speaking_mode" not in columns:
                 self.db.execute("ALTER TABLE room_settings ADD COLUMN speaking_mode TEXT NOT NULL DEFAULT 'auto'")
+            if "notification_mode" not in {row[1] for row in self.db.execute("PRAGMA table_info(reads)")}:
+                self.db.execute("ALTER TABLE reads ADD COLUMN notification_mode TEXT CHECK(notification_mode IN ('all','mentions','none'))")
         self.share_invites = None
         # A deployment flag, not a room setting: §4.0 replaces the discussion rounds with a
         # server-driven turn queue and is advertised to clients as `groupSingleSpeaker`.
@@ -271,6 +274,7 @@ class Store:
         dissolved = self.dissolution(row["id"])
         return {"id": row["id"], "name": row["name"], "kind": "direct" if direct else "group", "state": "joined",
                 **({"allow_member_invites":self.share_invites.members_may_invite(row["id"])} if self.share_invites and not direct else {}),
+                **({"default_notification_scope": self.default_notification_scope(row["id"])} if not direct else {}),
                 "topic": settings["topic"] if settings else "", "description": settings["description"] if settings else "",
                 # A direct room has one companion and nothing to address; the reply mode is a
                 # group setting. A group keeps its own value, "all" unless its manager chose
@@ -1033,33 +1037,46 @@ class Store:
             self.add_reactions(messages, viewer)
         return messages
 
+    def default_notification_scope(self, room):
+        count = self.db.execute("""SELECT count(*) FROM members m JOIN actors a ON a.id=m.actor
+            WHERE m.room=? AND a.kind='human'""", (room,)).fetchone()[0]
+        return "mentions" if count >= 10 else "all"
+
     def snapshot(self, room, actor):
         row = self.db.execute("SELECT * FROM rooms WHERE id=?", (room,)).fetchone()
-        reads = self.db.execute("""SELECT r.thread,r.seq,f.following FROM reads r
+        reads = self.db.execute("""SELECT r.thread,r.seq,f.following,r.notification_mode FROM reads r
             LEFT JOIN thread_follows f ON f.room=r.room AND f.actor=r.actor AND f.thread=r.thread
             WHERE r.room=? AND r.actor=?""", (room,actor))
         return {"room": self.room_view(row), "members": self.members(room,include_banned=True),
                 "messages": self.page(room, {"all":"true"}, actor), "cursor": str(self.cursor("conversation:"+room)),
                 "reads": [{"thread_key": r[0], "read_seq": str(r[1]),
-                           **({"following": bool(r[2])} if r[2] is not None else {})} for r in reads]}
+                           **({"following": bool(r[2])} if r[2] is not None else {}),
+                           **({"muted": r[3] == "none", "notification_scope": r[3] if r[3] in ("all", "mentions") else None} if r[0] == "main" and r[3] is not None else {})} for r in reads]}
 
     def read(self, room, actor, body):
-        check(not set(body)-{"operationId","readSeq","threadRootId","following"}, "UNSUPPORTED_CAPABILITY", 400)
+        check(not set(body)-{"operationId","readSeq","threadRootId","following","notificationMode"}, "UNSUPPORTED_CAPABILITY", 400)
         thread = body.get("threadRootId")
         if thread is not None:
             check(self.message(room, string(thread,100))["threadRootId"] is None, "INVALID_THREAD")
         seq = natural(body.get("readSeq"))
         head = self.db.execute("SELECT seq FROM rooms WHERE id=?", (room,)).fetchone()[0]
         check(seq <= head)
-        if "following" in body:
+        if "notificationMode" in body:
+            mode = body["notificationMode"]
+            check(thread is None and "following" not in body and mode in ("all", "mentions", "none"), "INVALID_PARAMS", 400)
+            check(self.actor(actor)["kind"] == "human", "FORBIDDEN", 403)
+            check(not self.direct_room(room), "GROUP_REQUIRED", 400)
+            self.db.execute("""INSERT INTO reads(room,actor,thread,seq,notification_mode) VALUES(?,?,'main',0,?)
+                ON CONFLICT(room,actor,thread) DO UPDATE SET notification_mode=excluded.notification_mode""", (room,actor,mode))
+        elif "following" in body:
             check(thread is not None and type(body["following"]) is bool, "INVALID_PARAMS",400)
             # Following changes only the subscription; a stale client must not move the read cursor.
-            self.db.execute("INSERT OR IGNORE INTO reads VALUES(?,?,?,0)", (room,actor,thread))
+            self.db.execute("INSERT OR IGNORE INTO reads(room,actor,thread,seq) VALUES(?,?,?,0)", (room,actor,thread))
             self.db.execute("""INSERT INTO thread_follows VALUES(?,?,?,?)
                 ON CONFLICT(room,actor,thread) DO UPDATE SET following=excluded.following""",
                 (room,actor,thread,int(body["following"])))
         else:
-            self.db.execute("""INSERT INTO reads VALUES(?,?,?,?) ON CONFLICT(room,actor,thread)
+            self.db.execute("""INSERT INTO reads(room,actor,thread,seq) VALUES(?,?,?,?) ON CONFLICT(room,actor,thread)
                 DO UPDATE SET seq=max(seq,excluded.seq)""", (room,actor,thread or "main",seq))
         read = self.db.execute("SELECT seq FROM reads WHERE room=? AND actor=? AND thread=?",
                                (room,actor,thread or "main")).fetchone()[0]
@@ -1069,5 +1086,10 @@ class Store:
                                      (room,actor,thread)).fetchone()
             if follow is not None:
                 result["following"] = bool(follow[0])
+        # Complete preference event for the original client cache; ordinary reads must not erase it.
+        preference = self.db.execute("SELECT notification_mode FROM reads WHERE room=? AND actor=? AND thread=?",
+                                     (room,actor,thread or "main")).fetchone()[0]
+        result.update(following=result.get("following", False), muted=preference == "none",
+                      notificationScope=preference if preference in ("all", "mentions") else None)
         self.emit("actor:"+actor,"read.changed",room,result)
         return result

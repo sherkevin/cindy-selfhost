@@ -1,0 +1,26 @@
+{
+  "base": "fb52a9fabc0552b31a612b88ceccd7f58335c265",
+  "upstream": "v0.1.150",
+  "commit": "49da5e4cefdedc7b486e1371c8e8bc5e5dcf2815",
+  "client": {
+    "file": "apps/mobile/src/chat/chatServerClient.ts",
+    "blob": "11ed96bd97cb4fd939450dd754ae7922e071bccf",
+    "subscriptionBlob": "d418f57bd0707777d2199ebf2db19a6b930c5fd0"
+  },
+  "result": "PASS",
+  "httpRequests": 80,
+  "accounts": 2,
+  "companions": 6,
+  "checks": [
+    "capability read by the pinned client",
+    "unaddressed all-group message opens one talk queue",
+    "only the head companion runs",
+    "five turns advance by themselves",
+    "sixth turn waits for continue",
+    "NO_REPLY is reported as a skipped step",
+    "creator continues from the client",
+    "plain member sees no management affordance",
+    "a new question ends a waiting queue"
+  ],
+  "scope": "Pinned original mobile client data layer and projection over real loopback HTTPS/SQLite with synthetic workers; no native GUI, OS notification, real model or physical device."
+}

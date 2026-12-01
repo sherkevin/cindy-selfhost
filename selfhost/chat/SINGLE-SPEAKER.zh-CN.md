@@ -110,4 +110,4 @@ TMPDIR=/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp \
 - **卡片停止没有「只停自己的那几步」。** 单条执行停止按伙伴主人判断（`executions/{id}/control` 只允许主人），卡片级停止要求发起人且每个未完成步骤的伙伴都属于本人，否则 `403`；§4.0 的「只停自己的几步、其余继续」尚未实现，群主/管理员不获得额外停止权。
 - **群里的 Cindy 分支未实现。** 不声明 `groupAssistantDevice`，`all` 群无 @ 消息始终排伙伴队列。
 - **工作安排卡的 §7.4 补充/返工**沿用原有 `plans/{id}/messages` 实现，本文只覆盖讨论队列路径。
-- **固定端 UI 未做端到端验证。** 已核对客户端读取的字段（`kind`、`current_step`、`steps[].resultMessageId`、`activeExecution`、`canAdd`）与服务端输出一致；真实桌面/手机界面仍需在部署环境复验。
+- **固定端 UI 未在真实屏幕上驱动。** 已用固定 v0.1.150 未修改移动客户端的数据层与投影在真实回环 HTTPS/SQLite 上验收 80 次请求 PASS：`groupSingleSpeaker` 能力位、无 @ 全群消息建一张 6 人队列卡且只有队首执行、前 5 步自动推进、第 6 步 `waiting` 由发起人 `continue` 释放、`NO_REPLY` 记 `skipped`、普通成员无管理入口、等待中遇到新问题旧队列先停止再另排；真实图形界面与物理设备操作仍需复验。[机器可读结果](../tests/single-speaker-native-20261202.json)

@@ -262,3 +262,11 @@ A05 由「未验」升为「局部」，矩阵 **10 已验 / 13 局部 / 57 未�
 边界：只验证服务端协议、持久化与原版客户端投影；系统通知投递、APNs、Android 推送、灵动岛与图形界面未验；执行端与既有测试一致为合成 worker。矩阵维持 **10 已验 / 13 局部 / 57 未验**。
 
 复跑：在 `selfhost/chat` 执行 `python -m unittest -v test_group_notifications`；原版场景在仓库根执行 `python selfhost/tests/upstream_notifications.py --upstream <固定 v0.1.150 checkout> --esbuild <esbuild>`。
+
+## 2026-12-02 单发言队列：固定移动端的回环验收（C07 局部补强）
+
+在 §4.0 队列实现之上，用固定 v0.1.150 未修改移动客户端（`apps/mobile/src/chat/chatServerClient.ts`，blob `11ed96bd`；订阅 `d418f57b`）在真实回环 HTTPS 与 SQLite 上验收：`/me` 声明 `groupSingleSpeaker: 1`，客户端 `adopt` 读到后 `lifecycleCapabilities().singleSpeaker` 为真；`all` 群无 @ 消息由服务端建一张 6 人 `kind=talk` 队列卡，只有队首入队执行；执行端以合成 worker 领取并完成前 5 步，每步完成后才排下一位，第 3 位以空内容完成（`NO_REPLY`），客户端投影记 `resultMessageId: null`；前 5 步完成后计划进入 `waiting`、`current_step=4`，第 6 步保持 `pending` 且无排队执行；发起人通过客户端 `actPlan(continue)` 释放第 6 步并完成，计划 `done`；普通受邀成员投影 `canManage=false`，看不到管理入口；等待中的队列遇到新问题先 `stopped` 旧队列再开新队列，新队列只有队首入队。
+
+共 80 次真实 HTTPS 请求 PASS（两账号、六伙伴、两轮续跑），在已发布提交 `fb52a9fa` 上复跑通过。该场景只驱动固定客户端的数据层与投影，不驱动图形界面、系统通知或真实模型；执行端是合成 worker。[单发言队列](../chat/SINGLE-SPEAKER.zh-CN.md) · [机器可读结果](../tests/single-speaker-native-20261202.json)
+
+复跑：在仓库根执行 `python selfhost/tests/upstream_single_speaker.py --upstream <固定 v0.1.150 checkout> --esbuild <esbuild>`；脚本自行设置 `AINDY_SINGLE_SPEAKER=1` 并使用隔离临时目录。

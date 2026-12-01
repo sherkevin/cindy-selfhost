@@ -125,6 +125,8 @@ def route(store, user, actor, method, parts, query, body, device=None):
                 return store.plans.list(room, actor, query)
             if method == "POST":
                 return store.plans.create(room, user, actor, body)
+    if resource == "plans" and len(tail) == 2 and tail[1] == "messages" and method == "POST":
+        return store.plans.comment(room, user, actor, tail[0], body)
     if resource == "plans" and len(tail) == 1 and method == "POST":
         return store.plans.act(room, user, actor, tail[0], body)
     raise ApiError(404, "NOT_FOUND")

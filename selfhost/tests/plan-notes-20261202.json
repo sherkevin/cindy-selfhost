@@ -1,0 +1,45 @@
+{
+  "observedDate": "2026-12-02",
+  "base": "69d52b1e83b70d44fe9531aab831365a808c1f2a",
+  "upstreamTarget": "v0.1.150",
+  "scope": "Plan comments: an unaddressed message added while a plan runs or waits stays in the timeline, wakes nobody, becomes context for the current step, and either continues the step after its turn or starts a rework",
+  "implemented": [
+    "POST /v1/conversations/{id}/plans/{planId}/messages stores a note for a running or waiting plan as an ordinary timeline message through a quiet post: it wakes no companion and offers no stand-in answer",
+    "only the plan's creator or a group owner/admin may add a note; another member gets 403 ROLE_REQUIRED, a proposed or closed plan 409 PLAN_CLOSED, and deferExecution: true 400 INVALID_PARAMS",
+    "the plan view lists every note in note_message_ids in insertion order",
+    "a note that arrives while the step's execution is running (status running or stopping) keeps the completed answer and requeues the same execution row for the same step with epoch + 1; the plan stays running and moves to waiting/done after the next completion",
+    "a note that arrives before the queued execution is claimed does not restart the step: that turn reads it and the plan moves to waiting normally",
+    "a note added while the plan waits requeues the finished step immediately with the same execution row, increments the revision and emits plan.changed",
+    "each note records the step position current when it arrives; the mid-turn and waiting rework decisions apply only to that position"
+  ],
+  "desktopContract": {
+    "client": "apps/desktop/src/main/maker-ipc/chatServer.ts v0.1.150",
+    "commentRoute": "lines 5204 and 5230: commentPlan is chosen for an open running/waiting plan with no addressed companion and mayAdd, and the message goes to /conversations/{id}/plans/{planId}/messages",
+    "noteIds": "line 145: ServerPlan.note_message_ids",
+    "context": "line 4223: a work-plan brief passes the notes as userNotes; line 435 does the same for a talk plan; lines 3632-3634: notes up to context_seq can identify the reply target; lines 3946-3949: missing note messages are fetched by id",
+    "productRule": "docs/product-rules/bot-group-chat.md lines 634-635: words added while a step runs are handed to the same companion after the turn; words while waiting make the companion that just finished rework",
+    "precondition": "commentPlan requires canTrigger; in the only reply mode this service offers (mentioned) the pinned desktop routes an unaddressed message as an ordinary post instead"
+  },
+  "regression": {
+    "suites": 22,
+    "passed_suites": 22,
+    "tests": 144,
+    "skipped": 0
+  },
+  "environment": {
+    "python": "3.12.16",
+    "aiohttp": "3.14.5",
+    "pyjwt": "2.15.1",
+    "cryptography": "50.0.2"
+  },
+  "notCovered": [
+    "the pinned desktop client itself was not driven through this route; the evidence is its source contract plus backend tests",
+    "this service advertises response_mode mentioned only, so the pinned desktop does not choose the plan-comment route in its groups; supporting another reply mode and its discussion scheduling is a separate feature",
+    "cancel-planning (POST /messages/{id}/cancel-planning) and the groupDiscussionParity capability are not implemented",
+    "a model planner and the desktop plan window were not run",
+    "talk plans, skip, two real engines executing in parallel, review and human acceptance"
+  ],
+  "parityRows": {
+    "C07": "partial: plans, holds and releases, ordered division of work, retry, reassignment, stop and note-driven rework exist; real dual-engine collaboration and acceptance remain"
+  }
+}

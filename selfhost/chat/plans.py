@@ -27,6 +27,14 @@ CREATE TABLE IF NOT EXISTS group_plan_steps (
     result TEXT REFERENCES messages(id),
     PRIMARY KEY(plan,position)
 );
+CREATE TABLE IF NOT EXISTS group_plan_notes (
+    plan TEXT NOT NULL REFERENCES group_plans(id) ON DELETE CASCADE,
+    message TEXT NOT NULL REFERENCES messages(id),
+    position INTEGER NOT NULL, created TEXT NOT NULL,
+    during_turn INTEGER NOT NULL DEFAULT 0, handled INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(plan,message)
+);
+CREATE INDEX IF NOT EXISTS plan_notes_order ON group_plan_notes(plan,created);
 """
 
 OPEN = ("proposed", "running", "waiting")
@@ -80,6 +88,9 @@ class Plans:
                   "created_at": row["created"], "updated_at": row["updated"]}
         if active is not None:
             result["activeExecution"] = {"id": active["id"], "status": active["status"]}
+        result["note_message_ids"] = [note[0] for note in self.db.execute(
+            "SELECT message FROM group_plan_notes WHERE plan=? ORDER BY created,rowid",
+            (row["id"],))]
         return result
 
     def list(self, room, actor, query):
@@ -165,6 +176,44 @@ class Plans:
         self._attach_card(row)
         self._emit(row, "proposed")
         return self.view(row)
+
+    def comment(self, room, user, actor, plan_id, body):
+        """Add the requester's words to the step the plan is working on.
+
+        The desktop sends an unaddressed message to this route while a plan is running or
+        waiting for the next action. The message stays in the timeline but wakes nobody by
+        itself: it becomes context for the current step. While that step is running the note
+        is picked up after the turn and the same companion continues; while the plan waits,
+        the note starts a rework of the step that just finished.
+        """
+        self.store.require_active_room(room)
+        check(not self.store.direct_room(room), "GROUP_REQUIRED", 400)
+        plan = self._row(room, plan_id)
+        check(plan["status"] in ("running", "waiting"), "PLAN_CLOSED", 409)
+        check(self._may_manage(plan, room, actor), "ROLE_REQUIRED", 403)
+        check(plan["current"] is not None, "PLAN_CLOSED", 409)
+        check(not body.get("deferExecution"), "INVALID_PARAMS", 400)
+        steps = self._steps(plan["id"])
+        position = plan["current"]
+        check(position < len(steps), "PLAN_CLOSED", 409)
+        if plan["status"] == "waiting":
+            # A rework is the only reason to accept a note now; refuse before storing it if
+            # the step's companion can no longer take the work.
+            self._joined_bot(room, steps[position]["bot"], usable=True)
+        active = self._active(plan["id"], position)
+        during_turn = 1 if plan["status"] == "running" and active is not None \
+            and active["status"] in ("running", "stopping") else 0
+        message = self.store.post(room, actor, body, quiet=True)
+        stamp = now()
+        self.db.execute("""INSERT INTO group_plan_notes
+            (plan,message,position,created,during_turn) VALUES(?,?,?,?,?)""",
+            (plan["id"], message["id"], position, stamp, during_turn))
+        if plan["status"] == "waiting":
+            self._begin(plan, position, steps[position], reuse=True)
+            self._changed(plan, status="running")
+        else:
+            self._emit(plan, plan["status"])
+        return message
 
     def act(self, room, user, actor, plan_id, body):
         self.store.require_active_room(room)
@@ -279,6 +328,10 @@ class Plans:
                               plan["creator"])
         self.db.execute("UPDATE group_plan_steps SET status='running' WHERE plan=? AND position=?",
                         (plan["id"], position))
+        # Notes this turn was started with have reached it; only notes that arrive during the
+        # run are left to decide whether the same step continues afterwards.
+        self.db.execute("""UPDATE group_plan_notes SET handled=1
+            WHERE plan=? AND position=? AND handled=0""", (plan["id"], position))
 
     def _cancel_active(self, plan):
         if plan["current"] is None:
@@ -331,6 +384,20 @@ class Plans:
         if action == "complete":
             self.db.execute("""UPDATE group_plan_steps SET status='done',result=?
                 WHERE plan=? AND position=?""", (posted_id, plan["id"], work["plan_step"]))
+            # Words the requester added mid-turn belong to this step. Keep the answer and let
+            # the same companion continue once, instead of stopping at 继续.
+            waiting_note = self.db.execute("""SELECT 1 FROM group_plan_notes
+                WHERE plan=? AND position=? AND during_turn=1 AND handled=0""",
+                (plan["id"], work["plan_step"])).fetchone()
+            if waiting_note is not None:
+                try:
+                    self._joined_bot(plan["room"], step["bot"], usable=True)
+                    self._begin(plan, work["plan_step"], step, reuse=True)
+                except ApiError:
+                    pass
+                else:
+                    self._changed(plan, status="running")
+                    return
             final = work["plan_step"] == len(self._steps(plan["id"])) - 1
             self._changed(plan, status="done" if final else "waiting")
         elif action in ("fail", "cancel"):

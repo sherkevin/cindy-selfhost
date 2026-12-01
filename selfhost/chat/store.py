@@ -662,7 +662,8 @@ class Store:
             self.emit("conversation:"+room, "reaction.changed", message_id, {"emoji": emoji, "present": present})
         return {}
 
-    def post(self, room, actor, body, *, depth=0, origin=None, historical_at=None, mask_attribution=None):
+    def post(self, room, actor, body, *, depth=0, origin=None, historical_at=None,
+             mask_attribution=None, quiet=False):
         self.require_active_room(room)
         allowed = {"operationId", "content", "mentions", "threadRootId", "deferExecution",
                    "namedMentions", "mentionAudience"}
@@ -716,6 +717,12 @@ class Store:
             self.emit("conversation:"+room, "message.updated", root, {"message": original})
         self.emit("conversation:"+room, "message.created", mid, {"message": result})
         if historical_at is not None:
+            return result
+        if quiet:
+            # A note on a running plan stays in the timeline but is delivered to that step,
+            # not to every companion the way a fresh group message would be.
+            if a["kind"] == "human":
+                self.mask.took_over(room, actor)
             return result
         direct = self.direct_room(room)
         if deferred:

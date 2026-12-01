@@ -167,3 +167,17 @@ A05 由「未验」升为「局部」，矩阵 **10 已验 / 13 局部 / 57 未�
 边界：桌面端本身未驱动，`cancel-planning`/`groupDiscussionParity` 未实现，规划器与原生计划窗口未跑；talk 计划、`skip`、计划评论消息仍没有；执行端是合成执行器，不验证模型质量。
 
 复跑：安装 `requirements.txt` 与 `requirements-invitations.txt`，在 `selfhost/chat` 执行 `python -m unittest -v test_plans`。
+
+## 2026-12-02 计划补充话：运行中续做同一步，等待时返工（C07 局部补全）
+
+固定 v0.1.150 桌面端在计划 `running`/`waiting` 时，把不带点名的补充话发到 `POST /conversations/{id}/plans/{planId}/messages`（`chatServer.ts:5204` 的 `commentPlan` 与 `5230` 的路由），并读取计划视图的 `note_message_ids` 把补充内容放进当前步骤的上下文（`145` 字段、`4223` 的 `userNotes`、`3946` 的按 ID 补齐）。本服务此前对该路由返回 404。本轮按产品规则 §7.4（`bot-group-chat.md:634-635`）实现这条闭环：运行中补充在本步当前回合结束后交给同一位伙伴继续，等待中补充让刚做完的伙伴返工。
+
+补充消息照常入库、显示、计未读并接管本人代答，但静默处理——不唤醒其他伙伴、不产生普通执行或代答；计划视图按时间顺序返回 `note_message_ids`。补充只能加在 `running`/`waiting` 的计划上，创建者或群主/管理员可加；`proposed` 与已关闭计划返回 `409 PLAN_CLOSED`，他人 `403 ROLE_REQUIRED`，`deferExecution: true` 返回 `400 INVALID_PARAMS`。运行中：若该步执行已领取（`running`/`stopping`），回合完成后保留本轮答案，复用同一条执行行（`epoch` 加一）让同一步再跑一轮，这一轮读得到补充后才转 `waiting`/`done`；若执行仍在排队，补充会自然进入这一轮的上下文，不额外重跑。等待中：补充立即让当前步返工——同一条执行行重新入队、修订递增并发出 `plan.changed`，完成后仍转 `waiting`，用户再决定继续或停止。
+
+开发中自身错误一处：给备注表建索引时写成 `(plan,rowid)`，SQLite 不接受在索引里直接引用 `rowid`，改为 `(plan,created)`，读取按 `created,rowid` 排序。另有一处设计修正：最初打算只要计划在运行就把补充记为「回合中」，随后按真实领取状态区分——补充到达时执行仍在 `queued`，说明这一轮还没读取上下文，回合完成后不应白跑第二遍；补了专项测试锁定这个边界。本轮没有测试失败，专项 18/18 一次通过。
+
+专项 18/18；完整后端 **22 模块 / 144 项全部通过，0 失败、0 跳过**（567.070 秒）。本轮没有重跑原生客户端场景：固定移动端不发这条路由，桌面端这条路径依赖其主进程与计划窗口。而且本服务只提供「只有被 @ 的回答」（`response_mode: "mentioned"`），固定桌面端在这个模式下不会把无点名的补充话发到计划路由（§4.0、§7.4），所以这条闭环目前只有后端契约测试直接调用；要让它出现在真实桌面操作里，还需先支持其他回复模式与相应的讨论调度。矩阵维持 **10 已验 / 13 局部 / 57 未验**。
+
+边界：桌面端本身未驱动，原生计划窗口与补话入口未点过；`cancel-planning`/`groupDiscussionParity` 仍未实现，桌面端安排被新消息顶掉后留下的挂起仍靠两分钟兜底；带模型的规划器、talk 计划与 `skip` 没有；执行端是合成执行器，不验证模型质量、真实双引擎并行、返工审核与人工验收。
+
+复跑：安装 `requirements.txt` 与 `requirements-invitations.txt`，在 `selfhost/chat` 执行 `python -m unittest -v test_plans`。

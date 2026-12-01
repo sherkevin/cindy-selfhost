@@ -76,6 +76,12 @@ class Plans(unittest.IsolatedAsyncioTestCase):
                                 plan["revision"] if revision is None else revision,
                                 "action": action, **fields}, user=user, status=status)
 
+    async def note(self, plan, text="More", **options):
+        return await self.post(f"conversations/{self.room}/plans/{plan['id']}/messages",
+                               {"operationId": uid(),
+                                "content": [{"type": "text", "text": text}],
+                                "mentions": [], "deferExecution": False}, **options)
+
     async def plans(self, *, ids=None, user=None):
         path = f"conversations/{self.room}/plans"
         if ids:
@@ -212,6 +218,79 @@ class Plans(unittest.IsolatedAsyncioTestCase):
                          "organizerId": self.peer, "request": "Mine",
                          "steps": [{"botId": self.peer, "task": "Review"}]}, status=409)
         await self.act(started, "stop")
+
+    async def test_a_mid_turn_note_keeps_the_same_step_going(self):
+        _, plan = await self.make()
+        await self.act(plan, "start")
+        work = await self.claim()
+        note = await self.note(plan, "Also check the edge case")
+        current = (await self.plans(ids=[plan["id"]]))[0]
+        self.assertEqual(current["status"], "running")
+        self.assertIn(note["id"], current["note_message_ids"])
+        self.assertEqual(len(await self.executions()), 1)
+        # The note is a real timeline message, but it did not queue a second companion turn.
+        messages = await self.request("GET", f"conversations/{self.room}/messages")
+        self.assertIn(note["id"], [message["id"] for message in messages])
+        await self.settle(work, "complete", content=[{"type": "text", "text": "First pass"}])
+        after = (await self.plans(ids=[plan["id"]]))[0]
+        self.assertEqual((after["status"], after["steps"][0]["status"]), ("running", "running"))
+        jobs = await self.executions()
+        self.assertEqual([(row["id"], row["status"]) for row in jobs], [(work["id"], "queued")])
+        # The first answer stays in the timeline while the same step continues.
+        self.assertEqual(self.db.message(self.room, after["steps"][0]["resultMessageId"])["content"][0]["text"],
+                         "First pass")
+        again = await self.claim()
+        self.assertEqual((again["id"], again["epoch"]), (work["id"], work["epoch"] + 1))
+        await self.settle(again, "complete", content=[{"type": "text", "text": "Second pass"}])
+        waiting = (await self.plans(ids=[plan["id"]]))[0]
+        self.assertEqual((waiting["status"], waiting["steps"][0]["status"]), ("waiting", "done"))
+        self.assertEqual(self.db.message(self.room, waiting["steps"][0]["resultMessageId"])["content"][0]["text"],
+                         "Second pass")
+
+    async def test_a_note_posted_before_the_claim_does_not_restart_the_step(self):
+        _, plan = await self.make()
+        await self.act(plan, "start")
+        note = await self.note(plan, "Context for the turn")
+        work = await self.claim()
+        await self.settle(work, "complete", content=[{"type": "text", "text": "Answered"}])
+        waiting = (await self.plans(ids=[plan["id"]]))[0]
+        self.assertEqual((waiting["status"], waiting["steps"][0]["status"]), ("waiting", "done"))
+        self.assertIn(note["id"], waiting["note_message_ids"])
+
+    async def test_a_waiting_plan_turns_a_note_into_a_rework(self):
+        _, plan = await self.make()
+        started = await self.act(plan, "start")
+        first = await self.claim()
+        await self.settle(first, "complete", content=[{"type": "text", "text": "First answer"}])
+        waiting = (await self.plans(ids=[plan["id"]]))[0]
+        self.assertEqual(waiting["status"], "waiting")
+        note = await self.note(plan, "Please tighten the conclusion")
+        running = (await self.plans(ids=[plan["id"]]))[0]
+        self.assertEqual((running["status"], running["steps"][0]["status"]), ("running", "running"))
+        self.assertIn(note["id"], running["note_message_ids"])
+        self.assertGreater(running["revision"], waiting["revision"])
+        jobs = await self.executions()
+        self.assertEqual([(row["id"], row["status"]) for row in jobs], [(first["id"], "queued")])
+        again = await self.claim()
+        self.assertEqual(again["id"], first["id"])
+        await self.settle(again, "complete", content=[{"type": "text", "text": "Tightened answer"}])
+        settled = (await self.plans(ids=[plan["id"]]))[0]
+        self.assertEqual((settled["status"], settled["steps"][0]["status"]), ("waiting", "done"))
+        awaited = await self.act(settled, "continue")
+        self.assertEqual((awaited["status"], awaited["current_step"]), ("running", 1))
+        await self.act(awaited, "stop")
+
+    async def test_plan_notes_require_an_open_managed_plan(self):
+        _, proposed = await self.make()
+        # Notes belong to a step that exists; a proposed card takes ordinary messages instead.
+        await self.note(proposed, "Too early", status=409)
+        started = await self.act(proposed, "start")
+        await self.note(proposed, "Not mine", user=self.other, status=403)
+        await self.post(f"conversations/{self.room}/plans/{proposed['id']}/messages",
+                        {"operationId": uid(), "content": [{"type": "text", "text": "Held"}],
+                         "mentions": [], "deferExecution": True}, status=400)
+        await self.act(started, "stop")
+        await self.note(proposed, "Too late", status=409)
 
     async def test_start_runs_steps_in_order_and_closes_after_the_last(self):
         _, plan = await self.make()

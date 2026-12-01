@@ -529,7 +529,9 @@ class Store:
         name = string(body.get("name"), 40, True)
         participants = body.get("participants", [])
         check(isinstance(participants, list) and len(participants) <= 6)
-        ids = {self.owned_bot(user, actor)["id"] for actor in participants}
+        # Keep the order the members were given in: it is the order companions answer in, and
+        # each circle of a round turns its start over (§4.1). A set would scramble it.
+        ids = list(dict.fromkeys(self.owned_bot(user, actor)["id"] for actor in participants))
         room, created = uid(), now()
         self.db.execute("INSERT INTO rooms(id,name,created,updated) VALUES(?,?,?,?)",
                         (room, name, created, created))
@@ -720,7 +722,7 @@ class Store:
         return {}
 
     def post(self, room, actor, body, *, depth=0, origin=None, historical_at=None,
-             mask_attribution=None, quiet=False):
+             mask_attribution=None, quiet=False, source_round=""):
         self.require_active_room(room)
         allowed = {"operationId", "content", "mentions", "threadRootId", "deferExecution",
                    "namedMentions", "mentionAudience", "mentionsAll", "planningMode"}
@@ -795,6 +797,15 @@ class Store:
                 self.mask.took_over(room, actor)
             return result
         direct = self.direct_room(room)
+        if not direct and depth == 0 and a["kind"] == "human":
+            # A new person's message supersedes the discussion the group was in the middle of
+            # (§4.2): its queued turns are withdrawn instead of answering an older question.
+            self.work.end_rounds(room)
+            # It also ends an arrangement still being decided for an older request; that
+            # request's two-minute fallback must not answer a question the group moved past.
+            # This message's own hold, if any, is recorded below and is not touched.
+            self.db.execute("""UPDATE message_deferrals SET released=?
+                WHERE room=? AND released IS NULL""", (now(), room))
         if deferred:
             # The sender is arranging the answer: nobody is woken until the arrangement opens a
             # plan or releases the request through messages/{id}/continue.
@@ -809,7 +820,13 @@ class Store:
             # A person writing here speaks for themselves: their own stand-in steps back first.
             if a["kind"] == "human":
                 self.mask.took_over(room, actor)
-            self.work.enqueue(room,result,depth,origin)
+            if depth == 0 and a["kind"] == "human":
+                # This message opens a round: the companions answer it, then talk it over in
+                # up to three circles (bot-group-chat.md §4.2). A companion's own answer hands
+                # work on immediately instead, and never starts a second round.
+                self.work.start_discussion(room, result, self.response_targets(room, result))
+            else:
+                self.work.enqueue(room,result,depth,origin,source_round=source_round)
             if mask_attribution is None:
                 self.mask.offer(room, result)
         return result
@@ -830,7 +847,22 @@ class Store:
         check(not message.get("deleted"), "INVALID_PARAMS", 400)
         row = self.db.execute("SELECT * FROM message_deferrals WHERE room=? AND message=?",
                               (room, message_id)).fetchone()
-        check(row is not None, "NOT_DEFERRED", 409)
+        if row is None or (row["released"] is not None and self.work.has_round(room, message_id)):
+            # §4.2: only a person starts another round. A delayed automatic release is never a
+            # new user request, a companion cannot continue by itself, and a companion's own
+            # message is not a discussion source.
+            check(self.actor(actor)["kind"] == "human", "ROLE_REQUIRED", 403)
+            check(self.actor(message["authorId"])["kind"] == "human", "INVALID_PARAMS", 400)
+            self.role(room, actor)
+            if body.get("automatic", False):
+                return message
+            # Not a held request — or one that already ran the round its release opened: this is
+            # 「继续讨论」 on a finished one (§4.2). Any member may continue it; the same
+            # companions answer again in the same order, taking turns with a fresh quota. A
+            # click while such a round still runs changes nothing. A request a plan consumed
+            # (released, no round) stays with its plan instead.
+            self.work.continue_discussion(room, message)
+            return message
         role = self.role(room, actor)
         check(actor == message["authorId"] or role in ("owner", "admin"), "ROLE_REQUIRED", 403)
         if row["released"] is not None:
@@ -840,7 +872,7 @@ class Store:
         # A plan owns this request now; only a released request wakes companions.
         if not self.db.execute("SELECT 1 FROM group_plans WHERE room=? AND source=?",
                                (room, message_id)).fetchone():
-            self.work.enqueue(room, message)
+            self.work.start_discussion(room, message, self.response_targets(room, message))
             self.mask.offer(room, message)
         return message
 
@@ -880,7 +912,10 @@ class Store:
             WHERE room=? AND source=? AND plan='' AND status='queued'""",
             (room, message_id)).fetchall()
         for work in rows:
-            self.work.finish(room, work["bot"], work["id"], "cancelled")
+            self.work.finish(room, work["bot"], work["id"], "cancelled", ends_round=True)
+        # A fallback release may already have opened this request's round, and its first turn
+        # can be running; stopping the arrangement must stop that turn too, not just the queue.
+        self.work.cancel_source_round(room, message_id)
         return {}
 
     def release_due_deferrals(self, seconds=120):
@@ -895,7 +930,8 @@ class Store:
             timespec="milliseconds").replace("+00:00", "Z")
         rows = self.db.execute("""SELECT d.room,d.message FROM message_deferrals d
             JOIN messages m ON m.id=d.message
-            WHERE d.released IS NULL AND d.created<=?""", (cutoff,)).fetchall()
+            WHERE d.released IS NULL AND d.created<=?
+            ORDER BY CAST(m.seq AS INTEGER) DESC""", (cutoff,)).fetchall()
         if not rows:
             return 0
         released = 0
@@ -916,7 +952,12 @@ class Store:
                     self.require_active_room(row["room"])
                 except ApiError:
                     continue
-                self.work.enqueue(row["room"], message)
+                if self.work.has_active_round(row["room"]):
+                    # A newer message already opened a round; an older held request must not
+                    # run a second one beside it (§4.2: one question at a time).
+                    continue
+                self.work.start_discussion(row["room"], message,
+                                           self.response_targets(row["room"], message))
                 self.mask.offer(row["room"], message)
                 released += 1
         return released

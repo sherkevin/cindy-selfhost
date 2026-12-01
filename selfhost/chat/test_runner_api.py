@@ -50,6 +50,11 @@ class RunnerHTTP(unittest.IsolatedAsyncioTestCase):
             return self.store.post(room,self.owner["actorId"],
                 {"content":[{"type":"text","text":text}],"mentions":list(mentions),"threadRootId":thread})
 
+    def post_as(self, actor, room, text, mentions=(), thread=None):
+        with self.store.transaction(True):
+            return self.store.post(room,actor,
+                {"content":[{"type":"text","text":text}],"mentions":list(mentions),"threadRootId":thread})
+
     async def call(self, method, path, token, expected=200, body=None, *, query=None, headers=None, client=None):
         client = client or self.client
         auth = {"Authorization":"Bearer "+token, **(headers or {})}
@@ -98,7 +103,9 @@ class RunnerHTTP(unittest.IsolatedAsyncioTestCase):
         for index in range(HISTORY_LIMIT+3):
             self.post(room,str(index),thread=root["id"])
         trigger = self.post(room,"Work",[self.bot],root["id"])
-        self.post(room,"Future",thread=root["id"])
+        # A later message in the topic must stay out of the trigger's history. It comes from a
+        # companion: a person's next message would supersede the round this trigger opened (§4.2).
+        self.post_as(self.peer,room,"Future",thread=root["id"])
         task = await self.claim()
         data = await self.context(task)
         self.assertEqual(set(data),{"room","message","execution","members","history"})

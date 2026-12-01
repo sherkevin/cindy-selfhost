@@ -1,4 +1,5 @@
 """Durable, text-only execution delivery. The caller owns the SQLite transaction."""
+import json
 import time
 
 from store import check, now, string, uid
@@ -12,7 +13,8 @@ WORK_TABLE = """CREATE TABLE IF NOT EXISTS group_work (
     executor TEXT, expires REAL, created TEXT NOT NULL, updated TEXT NOT NULL,
     mask_owner TEXT REFERENCES actors(id), mask_kind TEXT,
     plan TEXT NOT NULL DEFAULT '', plan_step INTEGER NOT NULL DEFAULT -1,
-    UNIQUE (bot,source,plan,plan_step)
+    round TEXT NOT NULL DEFAULT '', circle INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (bot,source,plan,plan_step,round,circle)
 );
 """
 WORK_INDEXES = """
@@ -20,7 +22,20 @@ CREATE INDEX IF NOT EXISTS work_lane ON group_work(bot,room,lane,status,seq);
 CREATE INDEX IF NOT EXISTS work_claim ON group_work(bot,status,expires);
 CREATE INDEX IF NOT EXISTS work_stopping ON group_work(status,expires);
 """
-SCHEMA = WORK_TABLE + WORK_INDEXES + """
+DISCUSSION_TABLE = """CREATE TABLE IF NOT EXISTS discussion_rounds (
+    id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms(id),
+    source TEXT NOT NULL REFERENCES messages(id), requester TEXT NOT NULL REFERENCES actors(id),
+    lane TEXT NOT NULL, responders TEXT NOT NULL,
+    cursor INTEGER NOT NULL DEFAULT 0, circle INTEGER NOT NULL DEFAULT 0,
+    posted INTEGER NOT NULL DEFAULT 0, spoke INTEGER NOT NULL DEFAULT 0,
+    dropped TEXT NOT NULL DEFAULT '[]',
+    sequential INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL,
+    created TEXT NOT NULL, updated TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS discussion_room ON discussion_rounds(room,state);
+"""
+
+SCHEMA = WORK_TABLE + WORK_INDEXES + DISCUSSION_TABLE + """
 CREATE TABLE IF NOT EXISTS work_claims (
     bot TEXT NOT NULL, op TEXT NOT NULL, executor TEXT NOT NULL, target TEXT,
     work TEXT NOT NULL REFERENCES group_work(id), epoch INTEGER NOT NULL, PRIMARY KEY (bot,op)
@@ -34,6 +49,11 @@ CREATE INDEX IF NOT EXISTS work_by_origin ON work_chain(origin);
 LEASE_SECONDS = 90
 MAX_HANDOFFS = 12
 MAX_JOBS_PER_ORIGIN = 64
+# A round is one person's message and the circles of answers it earns (§4.2). Everyone who
+# answers speaks once per circle; a round runs at most three circles and ten companion
+# messages, and a circle in which nobody spoke ends it early.
+MAX_CIRCLES = 3
+MAX_ROUND_POSTS = 10
 
 
 def view(row, access=("chat", 1)):
@@ -72,20 +92,26 @@ class GroupWork:
             if name not in columns:
                 self.db.execute(f"ALTER TABLE group_work ADD COLUMN {name} {kind}")
                 columns.add(name)
+        # A round remembers the companions whose turn failed, so a broken member is not asked
+        # again in the next circle (§4.2 drops it for the round).
+        round_columns = {row[1] for row in self.db.execute("PRAGMA table_info(discussion_rounds)")}
+        if "dropped" not in round_columns:
+            self.db.execute("ALTER TABLE discussion_rounds ADD COLUMN dropped TEXT NOT NULL DEFAULT '[]'")
         # A plan gives one companion several turns on the same request message, so the
-        # earlier (bot,source) key cannot express every step. Rebuild the table once for
-        # databases whose rows predate plans; children reference it by name and keep their rows.
+        # earlier (bot,source) key cannot express every step; a continuing discussion gives it
+        # another turn on the same request in a later round. Rebuild the table once for
+        # databases whose rows predate either; children reference it by name and keep their rows.
         if not self._plan_key():
             self._rebuild_work_table()
 
     def _plan_key(self):
-        """Whether the work table already distinguishes a plan's steps in its unique key."""
+        """Whether the work table already distinguishes a plan's steps and rounds in its key."""
         for index in self.db.execute("PRAGMA index_list(group_work)").fetchall():
             if not index["unique"]:
                 continue
             names = [column["name"] for column in
                      self.db.execute(f"PRAGMA index_info('{index['name']}')").fetchall()]
-            if names == ["bot", "source", "plan", "plan_step"]:
+            if names == ["bot", "source", "plan", "plan_step", "round", "circle"]:
                 return True
         return False
 
@@ -102,12 +128,13 @@ class GroupWork:
                     executor TEXT, expires REAL, created TEXT NOT NULL, updated TEXT NOT NULL,
                     mask_owner TEXT REFERENCES actors(id), mask_kind TEXT,
                     plan TEXT NOT NULL DEFAULT '', plan_step INTEGER NOT NULL DEFAULT -1,
-                    UNIQUE (bot,source,plan,plan_step))""")
+                    round TEXT NOT NULL DEFAULT '', circle INTEGER NOT NULL DEFAULT 0,
+                    UNIQUE (bot,source,plan,plan_step,round,circle))""")
                 self.db.execute("""INSERT INTO group_work_new
                     (id,room,bot,source,requested_by,lane,seq,depth,status,epoch,executor,expires,
-                     created,updated,mask_owner,mask_kind,plan,plan_step)
+                     created,updated,mask_owner,mask_kind,plan,plan_step,round,circle)
                     SELECT id,room,bot,source,requested_by,lane,seq,depth,status,epoch,executor,expires,
-                     created,updated,mask_owner,mask_kind,plan,plan_step FROM group_work""")
+                     created,updated,mask_owner,mask_kind,plan,plan_step,'',0 FROM group_work""")
                 self.db.execute("DROP TABLE group_work")
                 self.db.execute("ALTER TABLE group_work_new RENAME TO group_work")
                 for statement in WORK_INDEXES.strip().splitlines():
@@ -129,10 +156,20 @@ class GroupWork:
         self.store.emit("conversation:"+room, "execution.changed", work,
                         {"status": status, "botId": bot, "conversationId": room})
 
-    def enqueue(self, room, message, depth=0, origin=None, *, targets=None):
+    def enqueue(self, room, message, depth=0, origin=None, *, targets=None, source_round=""):
         # The room's reply mode decides whether a message that names nobody wakes anyone;
         # explicit mentions are passed through unchanged.
         targets = self.store.response_targets(room, message) if targets is None else targets
+        if source_round:
+            # The companion is answering inside a round, and everyone in that round already
+            # has a turn coming (§4.2: one message each per circle). Naming one of them hands
+            # nothing extra on; only a companion outside the round is woken by the mention.
+            round_row = self.db.execute(
+                "SELECT responders FROM discussion_rounds WHERE id=? AND state='active'",
+                (source_round,)).fetchone()
+            if round_row is not None:
+                covered = set(json.loads(round_row["responders"]))
+                targets = [target for target in targets if target not in covered]
         if depth > MAX_HANDOFFS or not targets:
             return
         origin = origin or message["id"]
@@ -156,6 +193,239 @@ class GroupWork:
             self.db.execute("INSERT INTO work_chain VALUES(?,?)", (work,origin))
             queued += 1
             self.notify(room, target, work, "queued")
+
+    # ---- discussion rounds (bot-group-chat.md §4) ---------------------------
+
+    def start_discussion(self, room, message, targets):
+        """A person's message opens a round; the companions answer it and then talk it over.
+
+        The first circle is answered together when the message named nobody (§4.1: a broadcast
+        is each companion's own answer) and in the named order when it named companions. Later
+        circles take turns, and each starts one place further along (§4.2).
+        """
+        targets = [bot for bot in dict.fromkeys(targets)
+                   if self._eligible(room, bot, message["authorId"])]
+        if not targets:
+            return None
+        if self.milestones and not self.milestones.may_enqueue(message["id"]):
+            return None
+        # An @everyone broadcast expands into a mentions list in the pinned desktop, but the
+        # person named no one in particular: its first circle still thinks in parallel (§4.1).
+        named = bool(message["mentions"]) and not message.get("mentionsAll")
+        sequential = int(named or len(targets) == 1)
+        stamp = now()
+        round_id = uid()
+        self.db.execute("""INSERT INTO discussion_rounds
+            (id,room,source,requester,lane,responders,cursor,circle,posted,spoke,sequential,
+             state,created,updated) VALUES(?,?,?,?,?,?,0,0,0,0,?,'active',?,?)""",
+            (round_id, room, message["id"], message["authorId"],
+             message["threadRootId"] or "", json.dumps(targets), sequential, stamp, stamp))
+        round_row = self.db.execute("SELECT * FROM discussion_rounds WHERE id=?",
+                                    (round_id,)).fetchone()
+        if sequential:
+            self._turn(round_row, targets[0], int(message["seq"]), 0)
+        else:
+            for bot in targets:
+                self._turn(round_row, bot, int(message["seq"]), 0)
+        return round_id
+
+    def end_rounds(self, room):
+        """A new person's message supersedes whatever the group was saying (§4.2).
+
+        Queued turns of the old round are withdrawn and a running one is told to stop, so the
+        new message is answered instead of waiting behind the old discussion.
+        """
+        rounds = self.db.execute("SELECT id FROM discussion_rounds WHERE room=? AND state='active'",
+                                 (room,)).fetchall()
+        if not rounds:
+            return
+        for row in rounds:
+            self._end_round(row["id"])
+            self._abort_round(room, row["id"])
+
+    def has_active_round(self, room):
+        return self.db.execute("SELECT 1 FROM discussion_rounds WHERE room=? AND state='active'",
+                               (room,)).fetchone() is not None
+
+    def cancel_source_round(self, room, source):
+        """Stop the round one request opened, if it is still going."""
+        round_row = self.db.execute("""SELECT id FROM discussion_rounds
+            WHERE room=? AND source=? AND state='active'""", (room, source)).fetchone()
+        if round_row is None:
+            return
+        self._end_round(round_row["id"])
+        self._abort_round(room, round_row["id"])
+
+    def continue_discussion(self, room, message):
+        """「继续讨论」: another round on a finished request, same companions, taking turns.
+
+        The pinned desktop asks for this on any finished discussion. The previous round names
+        who answered and in what order; the new round keeps that order and always takes turns
+        (§4.2). A request with no earlier round falls back to the room's reply rules.
+        """
+        prior = self.db.execute("""SELECT * FROM discussion_rounds WHERE room=? AND source=?
+            ORDER BY rowid DESC LIMIT 1""", (room, message["id"])).fetchone()
+        if prior is not None and prior["state"] == "active":
+            # A second click, or a retried request, must not stack a second round on a request
+            # that is still being answered.
+            return None
+        if self.db.execute("""SELECT 1 FROM discussion_rounds
+            WHERE room=? AND state='active' AND source<>?""",
+            (room, message["id"])).fetchone():
+            # One room discusses one question at a time: continuing an older request must not
+            # run a second round beside the discussion a newer message already opened.
+            return None
+        responders = (json.loads(prior["responders"]) if prior is not None
+                      else self.store.response_targets(room, message))
+        responders = [bot for bot in dict.fromkeys(responders)
+                      if self._eligible(room, bot, message["authorId"])]
+        check(responders, "MEMBER_UNAVAILABLE", 409)
+        if self.milestones and not self.milestones.may_enqueue(message["id"]):
+            return None
+        stamp = now()
+        round_id = uid()
+        self.db.execute("""INSERT INTO discussion_rounds
+            (id,room,source,requester,lane,responders,cursor,circle,posted,spoke,sequential,
+             state,created,updated) VALUES(?,?,?,?,?,?,0,0,0,0,1,'active',?,?)""",
+            (round_id, room, message["id"], message["authorId"],
+             message["threadRootId"] or "", json.dumps(responders), stamp, stamp))
+        round_row = self.db.execute("SELECT * FROM discussion_rounds WHERE id=?",
+                                    (round_id,)).fetchone()
+        self._turn(round_row, responders[0], self._room_seq(room), 0)
+        return round_id
+
+    def has_round(self, room, source):
+        """Whether this message ever opened a discussion round."""
+        return self.db.execute("SELECT 1 FROM discussion_rounds WHERE room=? AND source=?",
+                               (room, source)).fetchone() is not None
+
+    def _round_has_room(self, row):
+        """Whether this turn's answer may still be posted into its round.
+
+        The first circle is queued at once, so more than ten companions can be waiting when a
+        room has grown that large. A reply that arrives after the quota is used up is dropped,
+        exactly as §4.2 says a late reply in the same circle is. A round that has been stopped
+        or superseded publishes nothing either: its remaining turns may still settle, but their
+        content is discarded.
+        """
+        if not row["round"]:
+            return True
+        round_row = self.db.execute("SELECT posted,state FROM discussion_rounds WHERE id=?",
+                                    (row["round"],)).fetchone()
+        return round_row is None or (round_row["state"] == "active"
+                                     and round_row["posted"] < MAX_ROUND_POSTS)
+
+    def _room_seq(self, room):
+        return int(self.db.execute("SELECT seq FROM rooms WHERE id=?", (room,)).fetchone()[0])
+
+    def _eligible(self, room, bot, requester):
+        """Whether this companion can take its turn in the room right now."""
+        if bot == requester or self.store.actor(bot)["kind"] != "bot":
+            return False
+        if self.store.access(room, bot)[0] == "none":
+            return False
+        if self.store.dissolution(room) or self.store.is_archived(room):
+            return False
+        return self.db.execute("SELECT 1 FROM members WHERE room=? AND actor=?",
+                               (room, bot)).fetchone() is not None
+
+    def _turn(self, round_row, bot, seq, circle):
+        """Queue one scheduled turn; one companion speaks once per circle of a round."""
+        work, stamp = uid(), now()
+        inserted = self.db.execute("""INSERT OR IGNORE INTO group_work
+            (id,room,bot,source,requested_by,lane,seq,depth,status,created,updated,round,circle)
+            VALUES(?,?,?,?,?,?,?,0,'queued',?,?,?,?)""",
+            (work, round_row["room"], bot, round_row["source"], round_row["requester"],
+             round_row["lane"], seq, stamp, stamp, round_row["id"], circle)).rowcount
+        if not inserted:
+            return None
+        self.db.execute("INSERT OR IGNORE INTO work_chain VALUES(?,?)",
+                        (work, round_row["source"]))
+        self.notify(round_row["room"], bot, work, "queued")
+        return work
+
+    @staticmethod
+    def _order(responders, circle):
+        offset = circle % len(responders)
+        return responders[offset:] + responders[:offset]
+
+    def _settle_round(self, row, posted):
+        """Advance the round after one of its turns settles.
+
+        Circle one answers together (or in the named order); later circles take turns, each
+        companion reading the answers before it, and each circle starts one place further along.
+        """
+        if not row["round"]:
+            return
+        round_row = self.db.execute("SELECT * FROM discussion_rounds WHERE id=?",
+                                    (row["round"],)).fetchone()
+        if round_row is None or round_row["state"] != "active":
+            return
+        if self.store.dissolution(round_row["room"]) or self.store.is_archived(round_row["room"]):
+            self._end_round(round_row["id"])
+            return
+        responders = json.loads(round_row["responders"])
+        dropped = set(json.loads(round_row["dropped"]))
+        posted_total = round_row["posted"] + (1 if posted else 0)
+        spoke = 1 if round_row["spoke"] or posted else 0
+        circle = round_row["circle"]
+        cursor = round_row["cursor"] + 1
+        while True:
+            if posted_total >= MAX_ROUND_POSTS:
+                self._save_round(round_row["id"], posted_total, spoke, circle, cursor)
+                self._end_round(round_row["id"])
+                return
+            if cursor < len(responders):
+                if circle == 0 and not round_row["sequential"]:
+                    # The first circle was queued at once; its other answers are still coming.
+                    self._save_round(round_row["id"], posted_total, spoke, circle, cursor)
+                    return
+                bot = self._order(responders, circle)[cursor]
+                if bot in dropped or not self._eligible(round_row["room"], bot, round_row["requester"]):
+                    cursor += 1
+                    continue
+                self._save_round(round_row["id"], posted_total, spoke, circle, cursor)
+                self._turn(round_row, bot, self._room_seq(round_row["room"]), circle)
+                return
+            # This circle is complete. Nobody speaking ends the round; so does the last circle
+            # and the message quota.
+            if not spoke or len(responders) == 1 or circle + 1 >= MAX_CIRCLES:
+                self._save_round(round_row["id"], posted_total, spoke, circle, cursor)
+                self._end_round(round_row["id"])
+                return
+            circle += 1
+            cursor = 0
+            spoke = 0
+            self._save_round(round_row["id"], posted_total, spoke, circle, cursor)
+
+    def _save_round(self, round_id, posted, spoke, circle, cursor):
+        self.db.execute("""UPDATE discussion_rounds SET posted=?,spoke=?,circle=?,cursor=?,updated=?
+            WHERE id=?""", (posted, spoke, circle, cursor, now(), round_id))
+
+    def _abort_round(self, room, round_id, skip=None):
+        """Withdraw every remaining turn of a round that will no longer speak.
+
+        A parallel first circle can have several turns queued when one of them is stopped;
+        ending the round must cancel the siblings too, or they would publish after the group
+        already said it was done. A running sibling is told to stop, and its late answer is
+        refused by `update()`.
+        """
+        rows = self.db.execute("""SELECT id,bot,status FROM group_work
+            WHERE round=? AND status IN ('queued','running','stopping')""",
+            (round_id,)).fetchall()
+        for row in rows:
+            if row["id"] == skip:
+                continue
+            if row["status"] == "queued":
+                self.finish(room, row["bot"], row["id"], "cancelled")
+            elif row["status"] == "running":
+                self.db.execute("UPDATE group_work SET status='stopping',updated=? WHERE id=?",
+                                (now(), row["id"]))
+                self.notify(room, row["bot"], row["id"], "stopping")
+
+    def _end_round(self, round_id):
+        self.db.execute("UPDATE discussion_rounds SET state='ended',updated=? WHERE id=?",
+                        (now(), round_id))
 
     def revoke(self, room, target):
         rows = self.db.execute("""SELECT id,bot FROM group_work
@@ -228,6 +498,10 @@ class GroupWork:
                 self.milestones.stop(plan, "cancelled" if permanent else "paused", "conversation dissolved" if permanent else "conversation archived")
             if permanent:
                 self.db.execute("UPDATE control_tasks SET manual_state='cancelled',resolved=? WHERE room=? AND manual_state='awaiting_member'",(now(),room))
+        # No circle of a closing room survives it, and cancelling the queued turns must not
+        # schedule the next circle a moment before the room disappears.
+        self.db.execute("""UPDATE discussion_rounds SET state='ended',updated=?
+            WHERE room=? AND state='active'""", (now(), room))
         rows = self.db.execute("SELECT id,bot FROM group_work WHERE room=? AND status IN ('queued','running','stopping')", (room,)).fetchall()
         for row in rows:
             self.finish(room,row["bot"],row["id"],"cancelled")
@@ -236,10 +510,35 @@ class GroupWork:
         if self.recruitment:
             self.recruitment.retire_room(room)
 
-    def finish(self, room, bot, work, status):
+    def finish(self, room, bot, work, status, *, posted=False, ends_round=False):
+        row = self.db.execute("SELECT round FROM group_work WHERE id=?", (work,)).fetchone()
         self.db.execute("UPDATE group_work SET status=?,expires=NULL,updated=? WHERE id=?",
                         (status, now(), work))
         self.notify(room, bot, work, status)
+        if row is None or not row["round"]:
+            return
+        round_row = self.db.execute("SELECT * FROM discussion_rounds WHERE id=?",
+                                    (row["round"],)).fetchone()
+        if round_row is None or round_row["state"] != "active":
+            return
+        if ends_round:
+            # Someone ended the discussion: the round stops instead of handing the next
+            # companion its turn in the stopped one's place (§4.2), and every other queued
+            # turn of that round is withdrawn rather than answering a closed question.
+            self._end_round(round_row["id"])
+            self._abort_round(room, round_row["id"], skip=work)
+            return
+        if status == "failed":
+            # A companion whose turn could not run is left out of the rest of the round.
+            dropped = json.loads(round_row["dropped"])
+            if bot not in dropped:
+                dropped.append(bot)
+                self.db.execute("UPDATE discussion_rounds SET dropped=?,updated=? WHERE id=?",
+                                (json.dumps(dropped), now(), round_row["id"]))
+        # A scheduled turn has settled: the round decides what happens next (§4.2) — the next
+        # companion in this circle, the next circle, or the end. An answer that was posted
+        # counts against the round's quota; silence and failure do not.
+        self._settle_round(row, posted)
 
     def settle_stopping(self, work=None):
         """A turn asked to stop settles as cancelled once its lease runs out.
@@ -253,7 +552,7 @@ class GroupWork:
             query += " AND id=?"
             args += (work,)
         for row in self.db.execute(query, args).fetchall():
-            self.finish(row["room"], row["bot"], row["id"], "cancelled")
+            self.finish(row["room"], row["bot"], row["id"], "cancelled", ends_round=True)
             self._plan_ended(row["id"])
 
     def next_job(self, bot, target=None, *, project=None, room=None, include_direct=False):
@@ -363,7 +662,7 @@ class GroupWork:
         if run_epoch is not None:
             check(run_epoch == expected, "RUN_EPOCH_CONFLICT", 409, {"runEpoch": expected})
         if row["status"] == "queued":
-            self.finish(room, row["bot"], work, "cancelled")
+            self.finish(room, row["bot"], work, "cancelled", ends_round=True)
             self._plan_ended(work)
         else:
             self.db.execute("UPDATE group_work SET status='stopping',updated=? WHERE id=?", (now(), work))
@@ -385,7 +684,7 @@ class GroupWork:
             if action == "heartbeat":
                 return {"stopping": True}
             if action in ("cancel", "fail"):
-                self.finish(room, bot, work, "cancelled")
+                self.finish(room, bot, work, "cancelled", ends_round=(action == "cancel"))
                 return {}
             check(action != "complete", "EXECUTION_STOPPING", 409)
         check(type(body.get("epoch")) is int and body["epoch"] == row["epoch"]
@@ -398,7 +697,7 @@ class GroupWork:
         endings = {"complete":"completed", "fail":"failed", "cancel":"cancelled"}
         check(isinstance(action,str) and action in endings, "UNSUPPORTED_ACTION")
         posted_id = None
-        if action == "complete" and body.get("content"):
+        if action == "complete" and body.get("content") and self._round_has_room(row):
             message = {"content":body["content"], "mentions":body.get("mentions",[])}
             if row["lane"]:
                 message["threadRootId"] = row["lane"]
@@ -407,11 +706,12 @@ class GroupWork:
             # stands for; the pairing is what the person's mention inbox shows beside the question.
             attribution = self.mask.attribution(row["mask_owner"], bot) if row["mask_owner"] else None
             posted = self.store.post(room, bot, message, depth=row["depth"]+1, origin=origin,
-                                     mask_attribution=attribution)
+                                     mask_attribution=attribution, source_round=row["round"])
             posted_id = posted["id"]
             if attribution:
                 self.mask.answer(room, row["source"], row["mask_owner"], posted["id"])
-        self.finish(room, bot, work, endings[action])
+        self.finish(room, bot, work, endings[action], posted=posted_id is not None,
+                    ends_round=(action == "cancel"))
         if self.milestones:
             self.milestones.after_turn(row, body)
         if row["plan"] and self.plans is not None:

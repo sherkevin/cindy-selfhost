@@ -1,0 +1,99 @@
+{
+  "observedDate": "2026-12-02",
+  "base": "34f22b3b",
+  "upstreamTarget": "v0.1.150",
+  "scope": "Discussion rounds: circles, quota, stop/failure handling and continuing a finished discussion",
+  "rules": {
+    "file": "docs/product-rules/bot-group-chat.md §4.2",
+    "client": {
+      "file": "apps/desktop/src/main/maker-ipc/botGroupChatService.ts",
+      "lines": {
+        "74-75": "MAX_CIRCLES_PER_ROUND = 3, MAX_BOT_MESSAGES_PER_ROUND = 10",
+        "540-544": "rotateResponders starts each circle one place further along",
+        "1260-1276": "three circles, ten messages, parallel first circle, a silent circle ends the round",
+        "1279-1285": "a round-end message is appended for local groups"
+      }
+    },
+    "serverGroup": {
+      "file": "apps/desktop/src/main/maker-ipc/chatServer.ts",
+      "lines": {
+        "2774": "round.canContinue is computed when nothing is queued or running",
+        "3455": "continueDiscussion is sent in a receipt and not consumed by the client",
+        "5553-5559": "continueRound posts /conversations/:id/messages/:sourceId/continue",
+        "1905-1911": "messageView maps origin system to a notice, so no round-end divider in server groups"
+      }
+    }
+  },
+  "backend": {
+    "tests": 21,
+    "passed": 21,
+    "failed": 0,
+    "skipped": 0,
+    "checks": [
+      "a broadcast round runs three circles with a rotating start and six replies",
+      "a circle with no answer ends the round",
+      "one companion answers in a single circle",
+      "a named order is followed and never answered together; the next circle rotates",
+      "four companions stop at exactly ten messages",
+      "more than ten waiting companions: the late reply is dropped and ten messages post",
+      "a named companion inside a round gets no second turn",
+      "stopping a queued turn ends the round instead of handing it on",
+      "stopping a running turn settles its round",
+      "a failing companion is left out of later circles",
+      "continue after a released request starts another round",
+      "continue reuses the previous responders and takes turns; a repeat does not stack",
+      "only a person starts another round: automatic is a no-op, a companion gets 403, a companion message gets 400",
+      "continue is refused when nobody answers or to an outsider",
+      "a new person's message supersedes the running round: its queued turns are cancelled",
+      "a superseded running turn is stopped and its late completion is refused",
+      "stopping one queued turn withdraws the other speakers of its round",
+      "an @everyone broadcast expanded into a mention list still answers in parallel",
+      "cancel-planning stops the running turn of a request its fallback had released",
+      "a late fallback release does not answer a request a newer message superseded",
+      "continue does not stack beside a newer discussion in the same room"
+    ]
+  },
+  "native": {
+    "mobile": {
+      "result": "PASS",
+      "httpRequests": 66,
+      "accounts": 2,
+      "companions": 2,
+      "checks": [
+        "native mobile send and cross-account running/idle projections",
+        "independent first-circle context fences",
+        "rotating sequential circles",
+        "three-circle limit",
+        "desktop continueRound HTTP shape, same responders and a fresh quota",
+        "duplicate resume suppression",
+        "automatic release cannot reopen a finished round",
+        "companion cannot initiate a new round",
+        "quiet circle terminates"
+      ]
+    },
+    "negative": {
+      "result": "PASS",
+      "check": "a companion cannot continue a finished discussion",
+      "httpRequests": 38
+    },
+    "desktopRun": false
+  },
+  "regression": {
+    "suites": 26,
+    "tests": 183,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 510.07
+  },
+  "parityRows": {
+    "C07": "partial; rounds are implemented, a real desktop run, the talk queue card and single-speaker queue are not"
+  },
+  "notCovered": [
+    "the desktop or mobile GUI",
+    "the round-end divider and continue button in server groups",
+    "the server-side talk queue card and group Cindy",
+    "the single-speaker queue (groupSingleSpeaker)",
+    "real model quality and multi-engine collaboration",
+    "quota accounting for handoff replies outside the round"
+  ]
+}

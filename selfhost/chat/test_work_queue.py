@@ -50,7 +50,6 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_parallel_rooms_same_identity_and_serial_turns(self):
         first, second = self.rooms
         early = await self.mention(first)
-        late = await self.mention(first)
         other = await self.mention(second)
         claims = await asyncio.gather(*(self.claim(self.bot) for _ in range(5)))
         actual = {c["source_message_id"]:c for c in claims if c}
@@ -64,6 +63,9 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
         review = await self.claim(self.peer)
         self.assertEqual((review["conversation_id"],review["access_mode"]),(first,"chat"))
         self.assertIsNone(await self.claim(self.peer))
+        # A person's next message opens a new round rather than stacking behind the finished one
+        # (§4.2). The same companion's earlier turn is already settled, so this is its next turn.
+        late = await self.mention(first)
         self.assertEqual((await self.claim(self.bot))["source_message_id"],late["id"])
 
     async def test_crash_expiry_reclaim_and_late_result(self):

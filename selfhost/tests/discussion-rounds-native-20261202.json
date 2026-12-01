@@ -1,0 +1,47 @@
+{
+  "observedDate": "2026-12-02",
+  "base": "34f22b3b",
+  "upstreamTarget": "v0.1.150",
+  "scope": "Discussion rounds over the pinned mobile client and the desktop continue HTTP contract; loopback HTTPS, SQLite, synthetic workers, no GUI or model",
+  "positive": {
+    "result": "PASS",
+    "httpRequests": 66,
+    "accounts": 2,
+    "companions": 2,
+    "checks": [
+      "native mobile send and cross-account running/idle projections",
+      "independent first-circle context fences",
+      "rotating sequential circles",
+      "three-circle limit",
+      "desktop continueRound HTTP shape, same responders and a fresh quota",
+      "duplicate resume suppression",
+      "automatic release cannot reopen a finished round",
+      "companion cannot initiate a new round",
+      "quiet circle terminates"
+    ]
+  },
+  "negative": {
+    "result": "PASS",
+    "check": "a companion cannot continue a finished discussion",
+    "httpRequests": 38
+  },
+  "rules": {
+    "maxCircles": 3,
+    "maxCompanionMessages": 10,
+    "firstCircle": "parallel when nobody was named, in the named order otherwise",
+    "laterCircles": "one at a time, each starting one place further along",
+    "oneResponder": "a single companion runs one circle",
+    "continue": "same responders in the same order, always taking turns, fresh quota; only a person starts it"
+  },
+  "clientBoundary": {
+    "roundEnd": "the pinned client does not render a round-end divider for server groups; messageView maps origin system to a notice",
+    "continueButton": "the server group view computes round.canContinue and continueRound posts /messages/:id/continue; the client shows no inline button for this chat-server shape",
+    "desktopRun": false
+  },
+  "notCovered": [
+    "the desktop or mobile GUI",
+    "real model quality and multi-engine collaboration",
+    "the server-side talk queue card and group Cindy",
+    "the single-speaker queue (groupSingleSpeaker)"
+  ]
+}

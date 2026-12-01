@@ -117,3 +117,13 @@ OK
 边界：设备身份来自登录会话，服务端仍无法证明这个字符串对应某台物理机器，可信配对（device-link）不在本服务内；原生图形界面未驱动；真实模型未验。
 
 复跑：安装 `requirements.txt` 与 `requirements-invitations.txt`，在 `selfhost/chat` 执行 `python -m unittest -v test_companion_home`；原版场景在仓库根执行 `python selfhost/tests/upstream_companion_home.py --upstream <v0.1.150 源码> --node <node> --esbuild <esbuild>`。
+
+## 2026-12-02 凭据保存与账号恢复（A05 局部）
+
+登录会话存在数据库里而非进程里：访问令牌摘要、过期时间、刷新凭据和所属设备在服务重启后仍然有效；待用的邮箱验证码按进程内密钥生成，重启即作废。原版 `@cindy/auth-client` v0.1.150 连着两个真实服务进程、同一个 SQLite 库跑完 17 次请求，验证码只经回环 SMTP 接收端传递：登录后 `/api/me` 与聊天 `/v1/me` 是同一个 actor；**停止并重新启动服务进程**后，原访问令牌在两个接口上继续可用，不需要新验证码；`refresh` 为同一成员轮换出新令牌对并让旧刷新凭据失效；`logout` 让该次登录的 `/api/me`、`/v1/me` 与 `refresh` 全部返回 `401`；按服务真实限制等待一分钟后重新验证同一邮箱，成员与聊天 actor 仍是原账号，没有新建账号。
+
+A05 由「未验」升为「局部」，矩阵 **10 已验 / 13 局部 / 57 未验**。本轮没有产品代码变更，完整后端 **20 模块 / 119 项**在同一棵树上重跑通过，0 失败、0 跳过。[功能说明](../chat/AUTH.md) · [机器可读结果](../tests/credential-recovery-20261202.json)
+
+边界：客户端把凭据放进操作系统钥匙串，本服务不运行钥匙串，也不点原生登录界面；丢失邮箱后的账号恢复（备用地址、恢复密钥、人工申诉）未实现；组织 SSO 与账号切换未实现。
+
+复跑：安装 `requirements.txt` 与 `aiosmtpd==1.4.6`，在仓库根执行 `python selfhost/tests/upstream_credential_recovery.py --upstream <v0.1.150 源码> --node <node> --esbuild <esbuild> --zod <zod@4.3.6>`。

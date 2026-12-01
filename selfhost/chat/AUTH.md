@@ -66,3 +66,19 @@ The desktop-approved QR flow uses the same personal identity and an independent 
 ### Signup verification
 
 `python -m unittest discover -s selfhost/chat -p test_signup.py -v` from the repository root exercises consent, expiry, existing-database migration, legacy-client compatibility and HTTP-level device binding, single use, refresh/logout and account isolation with isolated test identities and an injected mailbox. This is backend contract evidence, not a fresh native desktop or Android acceptance.
+
+### Credentials across a restart and a fresh verification
+
+A sign-in is stored in the database, not in the process: the access token's digest, its expiry, the refresh credential and the device it belongs to all survive a service restart. Starting a new process over the same database therefore keeps a signed-in client signed in, while pending email codes are discarded (they are keyed to an in-memory secret).
+
+The pinned `@cindy/auth-client` v0.1.150 was run against two successive server processes over one database, 17 real requests, with codes delivered only through a loopback SMTP receiver:
+
+1. The desktop client requested a code and verified it; `/api/me` and the chat `/v1/me` both named the same actor.
+2. The service process was stopped and started again on the same database and port. The stored access token still worked on `/api/me` and `/v1/me`, with no new code and no new sign-in.
+3. `refresh` rotated the pair for the same membership; the retired refresh credential was refused afterwards, and the new access token worked.
+4. `logout` ended that sign-in: `/api/me`, `/v1/me` and `refresh` all answered `401`.
+5. After the one-code-per-address-per-minute cooldown, the same address requested a new code and verified it; the membership and chat actor were the same account, not a new one.
+
+This is the server side of "stored credentials reload and a lapsed sign-in re-verifies without losing the account". The client's own credential store is an operating-system keychain, which this loopback service does not run; account recovery for a lost mailbox (a second address, a recovery key) is not implemented, and no graphical client was driven.
+
+Rerun from the repository root with `python selfhost/tests/upstream_credential_recovery.py --upstream <v0.1.150 source> --node <node> --esbuild <esbuild> --zod <zod@4.3.6>`. The fixture installs `aiosmtpd==1.4.6` and uses a real service restart; the scenario waits out the real one-minute code limit before re-verifying.

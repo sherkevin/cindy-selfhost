@@ -1,0 +1,50 @@
+{
+  "base": "2876f66f999a9253e91fb4454faa04f4a5f7e9c3",
+  "upstream": "v0.1.150",
+  "commit": "49da5e4cefdedc7b486e1371c8e8bc5e5dcf2815",
+  "client": {
+    "file": "apps/mobile/src/chat/chatServerClient.ts",
+    "blob": "11ed96bd97cb4fd939450dd754ae7922e071bccf"
+  },
+  "native": {
+    "result": "PASS",
+    "httpRequests": 42,
+    "accounts": 2,
+    "companions": 2,
+    "checks": [
+      "native owned stop",
+      "no concurrent second turn before cancellation",
+      "late reply refused",
+      "next owner continues",
+      "other owner protected"
+    ],
+    "scope": "unmodified mobile client over real loopback HTTPS/SQLite, synthetic workers, no GUI or model"
+  },
+  "specializedBackendTests": {
+    "module": "test_owned_running_stop",
+    "tests": 19,
+    "passed": 19,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 81.437
+  },
+  "affectedBackendRegression": {
+    "modules": ["test_contract", "test_plans", "test_single_speaker", "test_owned_queue_skip",
+                "test_owned_running_stop", "test_work_queue", "test_work_control",
+                "test_group_assistant"],
+    "tests": 98,
+    "passed": 98,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 414.697
+  },
+  "fullBackendRegression": {
+    "modules": 31,
+    "tests": 247,
+    "passed": 247,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 1021.876
+  },
+  "scope": "Owned stop of a running talk turn, merged onto the published group assistant; no GUI, physical device or model execution."
+}

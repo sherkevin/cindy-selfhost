@@ -548,7 +548,7 @@ class Plans:
                             (plan["id"], work["plan_step"]))
             self._changed(plan, status="waiting")
 
-    def execution_ended(self, work):
+    def execution_ended(self, work, *, owned_stop=False):
         """An execution was cancelled or settled by its lease, outside the plan's own actions."""
         row = self.db.execute("SELECT * FROM group_work WHERE id=?", (work,)).fetchone()
         if row is None or not row["plan"]:
@@ -562,6 +562,13 @@ class Plans:
         step = self.db.execute("SELECT * FROM group_plan_steps WHERE plan=? AND position=?",
                                (plan["id"], row["plan_step"])).fetchone()
         if step is None or step["status"] != "running":
+            return
+        if owned_stop and plan["kind"] == "talk":
+            # A human may stop only their own turn. Continue the queue after that turn
+            # has actually settled, never while its previous runner still holds a lease.
+            self.db.execute("UPDATE group_plan_steps SET status='skipped' WHERE plan=? AND position=?",
+                            (plan["id"], row["plan_step"]))
+            self._advance_talk(plan, row["plan_step"])
             return
         self.db.execute("UPDATE group_plan_steps SET status='failed' WHERE plan=? AND position=?",
                         (plan["id"], row["plan_step"]))

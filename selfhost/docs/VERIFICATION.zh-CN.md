@@ -296,3 +296,11 @@ A05 由「未验」升为「局部」，矩阵 **10 已验 / 13 局部 / 57 未�
 边界：本片不声明 `groupAssistantDevice`，没有 `assistantComputers`、`/assistant-device`、设备选择与等待提示；固定桌面在该能力缺失时不会领取公共 Cindy 的回合，故部署开关默认关闭，开启时需由受控执行器领取。未实现任务卡、`actingFor` 与以 Cindy 身份发任务卡/附件消息；回复 Cindy 消息的隐式点名依赖客户端显式提交 mentions，未单独扩展。真实桌面/手机图形界面、真实模型与人工验收未做；矩阵维持 **10 已验 / 13 局部 / 57 未验**，C07 仍为局部。
 
 复跑：在仓库根执行 `python selfhost/tests/upstream_group_assistant.py --upstream <固定 v0.1.150 checkout> --node <node> --esbuild <esbuild>`；在 `selfhost/chat` 执行 `AINDY_GROUP_ASSISTANT=1 python -m unittest -v test_group_assistant`。
+
+## 2026-12-02 单发言队列：本人停止运行中发言并继续
+
+固定 v0.1.150 的 §4.0 / §4.4 规定个人伙伴只由主人停止、其他成员的执行继续。原实现在单条执行 `control` 的 `stop` 上把当前 talk 步标为失败并停在等待，执行端确认取消后也没有推进计划。现改为：未领取的执行立即撤销；已领取的执行进入 `stopping`，拒绝迟到完成，等执行端确认 `cancel` / `fail` 或租约过期结算后把该步记为 `skipped`，再按既有规则推进（前五位自动，第六位起等待）。整卡停止、普通失败、非显式撤权仍走原路径，归属检查与执行代次不放宽。
+
+验证：专项 `test_owned_running_stop` 19/19（继承单发言 16 项 + 新增 3 项，81.437 秒）；受影响 8 模块 98/98（合同、计划、单发言、跳过、新停止、工作队列、运行控制、群助手，414.697 秒）；固定 v0.1.150 未修改移动客户端在真实回环 HTTPS/SQLite 上 42 次请求 PASS（本人停止、取消前不并发下一位、迟到回复 409、下一位继续、他人伙伴受保护）；随后完整后端 **31 模块 / 247 项全部通过，0 失败、0 跳过（1021.876 秒）**。执行器为合成 worker，无真机图形界面、真实模型或人工验收。[本人停止运行中发言](../chat/OWNED-RUNNING-STOP.zh-CN.md) · [机器可读结果](../tests/owned-running-stop-20261202.json)
+
+复跑：在仓库根执行 `python selfhost/tests/upstream_owned_running_stop.py --upstream <固定 v0.1.150 checkout> --esbuild <esbuild>`；在 `selfhost/chat` 执行 `python -m unittest -v test_owned_running_stop`。

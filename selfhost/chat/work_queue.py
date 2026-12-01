@@ -493,9 +493,9 @@ class GroupWork:
             self.finish(room, bot, row["id"], "cancelled")
             self._plan_ended(row["id"])
 
-    def _plan_ended(self, work):
+    def _plan_ended(self, work, *, owned_stop=False):
         if self.plans is not None:
-            self.plans.execution_ended(work)
+            self.plans.execution_ended(work, owned_stop=owned_stop)
 
     def enqueue_plan(self, room, plan, position, bot, source, requester):
         """Queue one plan step as an ordinary execution, tagged with its plan and position."""
@@ -603,7 +603,7 @@ class GroupWork:
             args += (work,)
         for row in self.db.execute(query, args).fetchall():
             self.finish(row["room"], row["bot"], row["id"], "cancelled", ends_round=True)
-            self._plan_ended(row["id"])
+            self._plan_ended(row["id"], owned_stop=True)
 
     def next_job(self, bot, target=None, *, project=None, room=None, include_direct=False,
                  requested_by=None):
@@ -726,7 +726,7 @@ class GroupWork:
             check(run_epoch == expected, "RUN_EPOCH_CONFLICT", 409, {"runEpoch": expected})
         if row["status"] == "queued":
             self.finish(room, row["bot"], work, "cancelled", ends_round=True)
-            self._plan_ended(work)
+            self._plan_ended(work, owned_stop=True)
         else:
             self.db.execute("UPDATE group_work SET status='stopping',updated=? WHERE id=?", (now(), work))
             self.notify(room, row["bot"], work, "stopping")
@@ -752,6 +752,7 @@ class GroupWork:
                 return {"stopping": True}
             if action in ("cancel", "fail"):
                 self.finish(room, bot, work, "cancelled", ends_round=(action == "cancel"))
+                self._plan_ended(work, owned_stop=True)
                 return {}
             check(action != "complete", "EXECUTION_STOPPING", 409)
         check(type(body.get("epoch")) is int and body["epoch"] == row["epoch"]

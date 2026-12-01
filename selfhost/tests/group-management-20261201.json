@@ -1,0 +1,130 @@
+{
+  "observedDate": "2026-12-01",
+  "base": "0556955ff290fbf1e9377a8090dc17cead580712",
+  "upstreamTarget": "v0.1.150",
+  "scope": "Real local HTTP, SQLite, queue, scoped runner and optional invite policy regression using synthetic identities; no native UI or public deployment acceptance",
+  "dependencies": {
+    "python": "3.12.16",
+    "aiohttp": "3.14.5",
+    "PyJWT": "2.15.1",
+    "cryptography": "50.0.2"
+  },
+  "integrated": [
+    "native group metadata update with revision and replay checks",
+    "reversible archive with history retention and cancelled work",
+    "scoped worker retirement and milestone pause",
+    "invitation and attachment write admission"
+  ],
+  "result": {
+    "suites": 13,
+    "passed_suites": 13,
+    "tests": 67,
+    "skipped": 0,
+    "results": [
+      {
+        "module": "test_auth",
+        "tests": 7,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 37.17
+      },
+      {
+        "module": "test_contract",
+        "tests": 8,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 81.25
+      },
+      {
+        "module": "test_delivery",
+        "tests": 3,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 42.54
+      },
+      {
+        "module": "test_delivery_text_contract",
+        "tests": 1,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 0.12
+      },
+      {
+        "module": "test_group_management",
+        "tests": 5,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 56.41
+      },
+      {
+        "module": "test_media_records",
+        "tests": 2,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 13.6
+      },
+      {
+        "module": "test_milestones",
+        "tests": 7,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 108.02
+      },
+      {
+        "module": "test_qr_login",
+        "tests": 3,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 20.57
+      },
+      {
+        "module": "test_recruitment",
+        "tests": 8,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 111.73
+      },
+      {
+        "module": "test_runner_api",
+        "tests": 8,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 79.34
+      },
+      {
+        "module": "test_signup",
+        "tests": 5,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 30.99
+      },
+      {
+        "module": "test_supervisor",
+        "tests": 6,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 53.25
+      },
+      {
+        "module": "test_work_queue",
+        "tests": 4,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 25.74
+      }
+    ]
+  }
+}

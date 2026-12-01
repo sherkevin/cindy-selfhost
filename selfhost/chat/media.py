@@ -38,6 +38,7 @@ class MediaRecords:
         return row
 
     def reserve(self, room, actor, body, quota, now):
+        self.store.require_active_room(room)
         check(set(body) == {"operationId","name","type","size"})
         op = string(body["operationId"],200)
         name, mime, size = string(body["name"],255), string(body["type"],255), body["size"]
@@ -181,6 +182,7 @@ def install_media(app, store, objects=None):
             check(isinstance(body,dict))
             with store.transaction(True):
                 actor = auth(request,room)
+                store.require_active_room(room)
                 if not media_id:
                     row = store.media.reserve(room,actor,body,objects.quota,now)
                     return web.json_response({"id":row["id"],"uploadUrl":objects.upload(row,now)},
@@ -194,6 +196,7 @@ def install_media(app, store, objects=None):
                 version = await storage(objects.seal,row)
                 with store.transaction(True):
                     auth(request,room)
+                    store.require_active_room(room)
                     store.db.execute("UPDATE chat_media SET version=coalesce(version,?) WHERE id=?", (version,media_id))
             result = {"id":media_id}
         return web.json_response(result,headers={"Cache-Control":"no-store"})

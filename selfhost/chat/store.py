@@ -65,6 +65,10 @@ CREATE TABLE IF NOT EXISTS rooms (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL,
     revision INTEGER NOT NULL DEFAULT 1, seq INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS room_settings (
+    room TEXT PRIMARY KEY REFERENCES rooms(id), topic TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '', archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1))
+);
 CREATE TABLE IF NOT EXISTS members (
     room TEXT NOT NULL REFERENCES rooms(id), actor TEXT NOT NULL REFERENCES actors(id),
     role TEXT NOT NULL, PRIMARY KEY(room,actor)
@@ -162,11 +166,56 @@ class Store:
 
     def room_view(self, row):
         direct = self.direct_room(row["id"])
+        settings = self.db.execute("SELECT * FROM room_settings WHERE room=?", (row["id"],)).fetchone()
         return {"id": row["id"], "name": row["name"], "kind": "direct" if direct else "group", "state": "joined",
                 **({"allow_member_invites":self.share_invites.members_may_invite(row["id"])} if self.share_invites and not direct else {}),
-                "topic": "", "description": "", "response_mode": "mentioned", "speaking_mode": "auto",
+                "topic": settings["topic"] if settings else "", "description": settings["description"] if settings else "",
+                "response_mode": "mentioned", "speaking_mode": "auto",
                 "created_at": row["created"], "updated_at": row["updated"], "revision": row["revision"],
-                "head": str(row["seq"]), "archived": False, "assistant": False}
+                "head": str(row["seq"]), "archived": bool(settings and settings["archived"]), "assistant": False}
+
+    def is_archived(self, room):
+        row = self.db.execute("SELECT archived FROM room_settings WHERE room=?", (room,)).fetchone()
+        return bool(row and row[0])
+
+    def require_active_room(self, room):
+        check(not self.is_archived(room), "CONVERSATION_ARCHIVED", 409)
+
+    def emit_room_updated(self, room):
+        self.emit("conversation:"+room, "conversation.updated", room)
+        owners = self.db.execute("SELECT DISTINCT a.owner FROM members m JOIN actors a ON a.id=m.actor WHERE m.room=?", (room,)).fetchall()
+        for owner in owners:
+            self.emit("actor:"+owner[0], "conversation.updated", room)
+
+    def update_room(self, room, actor, role, body):
+        check(not self.direct_room(room), "FIXED_DIRECT_ROOM", 403)
+        check(role in ("owner", "admin"), "FORBIDDEN", 403)
+        allowed = {"operationId", "expectedRevision", "name", "topic", "description", "archived", "allowMemberInvites", "responseMode", "speakingMode"}
+        check(not set(body)-allowed, "UNSUPPORTED_CAPABILITY")
+        check(bool(set(body)-{"operationId", "expectedRevision"}))
+        rev = body.get("expectedRevision")
+        check(type(rev) is int and rev > 0)
+        row = self.db.execute("SELECT * FROM rooms WHERE id=?", (room,)).fetchone()
+        check(row and row["revision"] == rev, "REVISION_CONFLICT", 409)
+        # Do not advertise a setting whose scheduling semantics are not implemented.
+        check(body.get("responseMode", "mentioned") == "mentioned" and body.get("speakingMode", "auto") == "auto", "UNSUPPORTED_CAPABILITY")
+        before = self.room_view(row)
+        name = string(body["name"], 40, True) if "name" in body else row["name"]
+        topic, desc = body.get("topic", before["topic"]), body.get("description", before["description"])
+        check(isinstance(topic,str) and len(topic)<=250 and isinstance(desc,str) and len(desc)<=2000)
+        check(not any(0xD800 <= ord(c) <= 0xDFFF for c in name+topic+desc))
+        archived = body.get("archived", before["archived"])
+        check(type(archived) is bool)
+        if "allowMemberInvites" in body:
+            check(self.share_invites is not None, "UNSUPPORTED_CAPABILITY")
+            check(type(body["allowMemberInvites"]) is bool)
+            self.share_invites.set_member_invites(room, body["allowMemberInvites"])
+        self.db.execute("INSERT INTO room_settings VALUES(?,?,?,?) ON CONFLICT(room) DO UPDATE SET topic=excluded.topic,description=excluded.description,archived=excluded.archived", (room,topic,desc,int(archived)))
+        self.db.execute("UPDATE rooms SET name=?,revision=revision+1,updated=? WHERE id=?", (name,now(),room))
+        if archived and not before["archived"]:
+            self.work.archive_room(room)
+        self.emit_room_updated(room)
+        return {"revision":rev+1}
 
     def members(self, room):
         rows = self.db.execute("""SELECT a.*,m.role,o.name AS owner_name FROM members m
@@ -260,6 +309,7 @@ class Store:
             else:
                 check(self.role(room,target) != "owner","FORBIDDEN",403)
         if action == "invite":
+            self.require_active_room(room)
             self.db.execute("INSERT OR IGNORE INTO members VALUES(?,?,'member')", (room, target))
         else:
             self.db.execute("DELETE FROM members WHERE room=? AND actor=?", (room, target))
@@ -309,6 +359,7 @@ class Store:
                 WHERE message=? AND emoji=? AND actor>? ORDER BY actor LIMIT ?""",
                 (message_id, emoji, params.get("after", ""), limit))
             return [{"actor_id": row["actor"]} for row in rows]
+        self.require_active_room(room)
         present = params.get("present")
         check(isinstance(present, bool))
         if present:
@@ -322,6 +373,7 @@ class Store:
         return {}
 
     def post(self, room, actor, body, *, depth=0, origin=None, historical_at=None):
+        self.require_active_room(room)
         allowed = {"operationId", "content", "mentions", "threadRootId", "deferExecution"}
         check(not (set(body)-allowed) and not body.get("deferExecution"), "UNSUPPORTED_CAPABILITY", 400)
         blocks = body.get("content")

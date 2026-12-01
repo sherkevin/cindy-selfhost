@@ -53,6 +53,9 @@ def route(store, user, actor, method, parts, query, body):
         rows = store.db.execute("""SELECT r.* FROM rooms r JOIN members m ON m.room=r.id
             WHERE m.actor=? AND r.id>? ORDER BY r.id LIMIT ?""", (actor,query.get("after",""),size))
         return [store.room_view(row) for row in rows]
+    if method == "PATCH" and len(parts) == 2 and parts[0] == "conversations":
+        room = parts[1]
+        return store.update_room(room, actor, store.role(room, actor), body)
     if len(parts) < 3 or parts[0] != "conversations":
         raise ApiError(404, "NOT_FOUND")
     _, room, resource, *tail = parts
@@ -108,14 +111,17 @@ def build_app(path, *, delivery=None, region=None, objects=None, share_config=No
     sockets = set()
 
     async def handle(request):
-        check(request.method in ("GET","POST"), "METHOD_NOT_ALLOWED", 405)
+        check(request.method in ("GET","POST","PATCH"), "METHOD_NOT_ALLOWED", 405)
         scheme, _, token = request.headers.get("Authorization","").partition(" ")
         check(scheme.lower() == "bearer", "INVALID_TOKEN", 401)
         user = store.authenticate(token)
         actor = request.headers.get("X-Chat-Actor", user)
         check(store.actor(actor)["owner"] == user, "ACTOR_NOT_OWNED", 403)
         parts = request.match_info["resource"].split("/")
-        write = request.method == "POST"
+        if request.method == "PATCH":
+            check(len(parts)==2 and parts[0]=="conversations", "METHOD_NOT_ALLOWED", 405)
+        write = request.method in ("POST", "PATCH")
+        response_headers = {"Cache-Control":"no-store"} if request.method == "PATCH" else None
         body = None
         refresh = parts == ["profile","refresh"]
         profile_write = len(parts) == 3 and parts[0] == "actors" and parts[2] == "profile"
@@ -138,17 +144,20 @@ def build_app(path, *, delivery=None, region=None, objects=None, share_config=No
             store.authenticate(token)
             # Check current room membership even for an old idempotency receipt.
             if len(parts) >= 2 and parts[0] == "conversations":
-                store.role(parts[1], actor)
+                role = store.role(parts[1], actor)
+                if request.method == "PATCH":
+                    check(not store.direct_room(parts[1]), "FIXED_DIRECT_ROOM", 403)
+                    check(role in ("owner", "admin"), "FORBIDDEN", 403)
             if receipt:
                 key = (actor,request.path,operation)
                 previous = store.db.execute("SELECT hash,result FROM receipts WHERE actor=? AND path=? AND op=?",key).fetchone()
                 if previous:
                     check(previous[0] == fingerprint, "OPERATION_CONFLICT", 409)
-                    return web.json_response(json.loads(previous[1]))
+                    return web.json_response(json.loads(previous[1]),headers=response_headers)
             result = route(store,user,actor,request.method,parts,request.query,body)
             if receipt:
                 store.db.execute("INSERT INTO receipts VALUES(?,?,?,?,?)",(*key,fingerprint,encode(result)))
-        return web.json_response(result)
+        return web.json_response(result,headers=response_headers)
 
     async def live(request):
         ws = web.WebSocketResponse(heartbeat=30, max_msg_size=8192)

@@ -26,6 +26,7 @@ The base URL is `http://127.0.0.1:3018`. Each route below includes its complete 
 | GET, POST /v1/actors | List owned actors and register a bot by external identifier |
 | GET, POST /v1/conversations | List joined groups or create a group with up to six owned bots |
 | GET, POST /v1/conversations/{id}/members | Inspect membership, invite or remove an owned bot, or leave as that bot |
+| PATCH /v1/conversations/{id} | Owner/admin updates name, topic, description, archives/restores, and configures invitation policy when the invitation service is enabled; revision and operation ID required. |
 | GET /v1/conversations/{id}/snapshot | Group metadata, members, main timeline, read positions and synchronization cursor |
 | POST /v1/conversations/{id}/messages | Post text with explicit member mentions and optional thread root |
 | GET /v1/conversations/{id}/messages | Newest-first pages, with `limit`, exclusive `before`, `threadRootId`, or `all=true` |
@@ -62,3 +63,9 @@ The contract was derived from the published clients. The group-create request, v
 - [Mobile text send shape](https://github.com/makecindy/cindy/blob/v0.1.150/apps/mobile/src/chat/chatServerClient.ts#L1815-L1862)
 - [Shared history cursor and changes contract](https://github.com/makecindy/cindy/blob/v0.1.150/packages/maker-shared/src/chatHistory.ts#L342-L363)
 - [v0.1.148 desktop implementation](https://github.com/makecindy/cindy/blob/v0.1.148/apps/desktop/src/main/maker-ipc/chatServer.ts)
+
+### Group settings and archive lifecycle
+
+The native v0.1.150 `PATCH /v1/conversations/{id}` accepts `operationId`, `expectedRevision`, `name`, `topic`, `description`, `archived`, and (when the share service is enabled) `allowMemberInvites`. The existing `mentioned`/`auto` modes are accepted as unchanged; unsupported scheduling modes and settings fail explicitly. Only current owners/admins may mutate group settings, and direct rooms are excluded. Archive retains members, history and the room in the list. It cancels queued/running executions in this room, pauses an active milestone plan, retires this room’s recruited worker slots and denies new messages, reactions, attachment writes and invitations. Restore permits new work and explicit milestone resume; cancelled executions do not restart.
+
+`python -m unittest -v test_group_management` from this directory covers actual HTTP changes, stale revisions, idempotency, denied actors, durable archive, isolated rooms, stale executions, milestone pause/resume, and optional invitation policy with `requirements-invitations.txt`. Desktop/mobile UI behavior and complete group controls remain separate acceptance gates.

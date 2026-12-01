@@ -254,6 +254,10 @@ class Recruitment:
         self.db.execute("UPDATE recruit_slots SET released=1 WHERE id=?", (slot["id"],))
         self.db.execute("UPDATE runner_grants SET token_hash=NULL WHERE id=?", (slot["grant_id"],))
 
+    def retire_room(self, room):
+        for slot in self.db.execute("SELECT * FROM recruit_slots WHERE room=? AND released=0", (room,)).fetchall():
+            self._retire(slot)
+
     def assign_host(self, project, key, new_host):
         template = self.db.execute(
             "SELECT * FROM recruit_templates WHERE project=? AND key=?", (project, key)

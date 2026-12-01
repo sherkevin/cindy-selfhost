@@ -55,7 +55,11 @@ class Invitations:
         row = self.db.execute("SELECT member_invites FROM room_invite_policy WHERE room=?",(room,)).fetchone()
         return bool(row and row[0])
 
+    def set_member_invites(self, room, value):
+        self.db.execute("INSERT INTO room_invite_policy VALUES(?,?) ON CONFLICT(room) DO UPDATE SET member_invites=excluded.member_invites", (room,value))
+
     def permit(self, room, actor):
+        self.store.require_active_room(room)
         check(not self.store.direct_room(room),"FIXED_DIRECT_ROOM",403)
         role = self.store.role(room,actor)
         check(role in ("owner","admin") or self.members_may_invite(room),"FORBIDDEN",403)
@@ -65,6 +69,7 @@ class Invitations:
         row = self.db.execute("SELECT * FROM chat_invites WHERE token_hash=?",(digest(token),)).fetchone()
         check(row and (not active or not row["revoked"]),"INVITATION_NOT_FOUND",404)
         if active:
+            check(not self.store.is_archived(row["room"]),"INVITATION_NOT_FOUND",404)
             role = self.db.execute("SELECT role FROM members WHERE room=? AND actor=?",(row["room"],row["inviter"])).fetchone()
             check(role and (role[0] in ("owner","admin") or self.members_may_invite(row["room"])),"INVITATION_NOT_FOUND",404)
         return row
@@ -213,34 +218,8 @@ def install_invitations(app, store, *, config=None, realm=None):
     async def resolve_share(request):
         share_origin(request)
         row = service.by_share(request.match_info["share"])
-        check(not row["revoked"],"INVITATION_NOT_FOUND",404)
+        check(not row["revoked"] and not store.is_archived(row["room"]),"INVITATION_NOT_FOUND",404)
         return web.json_response({"token":service.unseal(row)},headers=NO_STORE)
-
-    async def policy(request):
-        body = await payload(request)
-        check(set(body) == {"operationId","expectedRevision","allowMemberInvites"},"UNSUPPORTED_CAPABILITY")
-        check(type(body["expectedRevision"]) is int and type(body["allowMemberInvites"]) is bool)
-        room = request.match_info["room"]
-        operation = string(body["operationId"],200)
-        with store.transaction(True):
-            _,actor = identity(request)
-            check(not store.direct_room(room),"FIXED_DIRECT_ROOM",403)
-            check(store.role(room,actor) in ("owner","admin"),"FORBIDDEN",403)
-            key = (actor,request.path,operation)
-            fingerprint = digest(encode(body))
-            old = store.db.execute("SELECT hash,result FROM receipts WHERE actor=? AND path=? AND op=?",key).fetchone()
-            if old:
-                check(old["hash"] == fingerprint,"OPERATION_CONFLICT",409)
-                return web.json_response(json.loads(old["result"]),headers=NO_STORE)
-            rev = store.db.execute("SELECT revision FROM rooms WHERE id=?",(room,)).fetchone()[0]
-            check(rev == body["expectedRevision"],"REVISION_CONFLICT",409)
-            store.db.execute("INSERT INTO room_invite_policy VALUES(?,?) ON CONFLICT(room) DO UPDATE SET member_invites=excluded.member_invites",
-                             (room,body["allowMemberInvites"]))
-            store.db.execute("UPDATE rooms SET revision=revision+1,updated=? WHERE id=?",(now(),room))
-            store.emit("conversation:"+room,"conversation.updated",room)
-            result = {"revision":rev+1}
-            store.db.execute("INSERT INTO receipts VALUES(?,?,?,?,?)",(*key,fingerprint,encode(result)))
-        return web.json_response(result,headers=NO_STORE)
 
     async def notify(request):
         share_origin(request)
@@ -257,7 +236,6 @@ def install_invitations(app, store, *, config=None, realm=None):
     app.router.add_post(path+"/revoke",command,name="invite-revoke")
     app.router.add_post("/v1/invite-links/preview",command,name="invite-preview")
     app.router.add_post("/v1/invite-links/accept",command,name="invite-accept")
-    app.router.add_patch("/v1/conversations/{room}",policy)
     app.router.add_post("/api/shares",publish)
     app.router.add_post("/api/chat-invites/{share}/token",resolve_share)
     app.router.add_post("/api/chat-invites/{share}/revoked",notify)

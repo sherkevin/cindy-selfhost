@@ -45,6 +45,7 @@ class GroupWork:
         self.clock = clock
         self.host_managed = None
         self.milestones = None
+        self.recruitment = None
         self.db.executescript(SCHEMA)
 
     def notify(self, room, bot, work, status):
@@ -81,6 +82,18 @@ class GroupWork:
         for row in rows:
             self.finish(room, row["bot"], row["id"], "cancelled")
 
+    def archive_room(self, room):
+        # Same transaction as the room revision, so new claims and late results cannot race the stop.
+        if self.milestones:
+            plan = self.db.execute("SELECT * FROM milestone_plans WHERE room=? AND state='active'", (room,)).fetchone()
+            if plan:
+                self.milestones.stop(plan, "paused", "conversation archived")
+        rows = self.db.execute("SELECT id,bot FROM group_work WHERE room=? AND status IN ('queued','running')", (room,)).fetchall()
+        for row in rows:
+            self.finish(room,row["bot"],row["id"],"cancelled")
+        if self.recruitment:
+            self.recruitment.retire_room(room)
+
     def finish(self, room, bot, work, status):
         self.db.execute("UPDATE group_work SET status=?,expires=NULL,updated=? WHERE id=?",
                         (status, now(), work))
@@ -92,6 +105,7 @@ class GroupWork:
         scope = "" if project is None else """
             AND EXISTS (SELECT 1 FROM control_rooms r WHERE r.room=w.room AND r.project=?)"""
         args = (bot, self.clock(), target, target) + (() if project is None else (project,))
+        scope += " AND NOT EXISTS (SELECT 1 FROM room_settings rs WHERE rs.room=w.room AND rs.archived=1)"
         if not include_direct:
             scope += " AND NOT EXISTS (SELECT 1 FROM companion_rooms d WHERE d.room=w.room)"
         if room is not None:

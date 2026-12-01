@@ -29,3 +29,9 @@ OK
 使用 Linux Python 3.12.16、aiohttp 3.14.5、PyJWT 2.15.1，在独立临时数据库和回环端口执行 12 个后端测试模块：**62 项全部通过，0 失败、0 跳过**。以各模块真实退出码及终态统计为准。测试涵盖已有鉴权、群聊、附件记录、独立群外控制、动态招募、文件交付、扫码及工作队列回归。
 
 [机器可读验收结果](../tests/backend-integration-20261201.json)。复跑：安装固定 `selfhost/chat/requirements.txt`，在 `selfhost/chat` 下执行 `python -m unittest discover -s . -v`；本轮实际逐模块 `python -m unittest -v MODULE`，各使用独立临时目录，最多四个测试模块并发。此验收仅证明后端切片，未验原生图形客户端、公网部署、真实模型行为或完整 80 项产品对标；不升级已有综合功能矩阵状态。
+
+## 2026-12-01 群资料与可恢复归档
+
+新增原生群设置 PATCH 形态、修改群名/主题/描述、邀请策略（可选服务启用时）、归档与恢复。验证所有者/管理员授权与外部账号拒绝、版本冲突、重复提交、数据库重开、保留历史、取消本群待执行与在途任务、拒绝迟到回写、其他群不受影响、阶段暂停/显式恢复和招募槽撤销。归档期间禁止新消息、表情、附件写入和邀请，未宣称支持 all/sequential 调度、解散或完整成员管理。
+
+专项 5/5，联合回归 **13 模块 / 67 项全部通过，0 失败、0 跳过**。测试使用隔离身份及本机 HTTP/SQLite，包含 cryptography 50.0.2 的可选邀请服务。原生界面尚未实测，不升级 80 项综合验收表。[机器可读验收结果](../tests/group-management-20261201.json)。复跑：安装 requirements.txt 与 requirements-invitations.txt，在 selfhost/chat 运行 `python -m unittest discover -s . -v`；实际逐模块并发 4 路，独立临时目录。

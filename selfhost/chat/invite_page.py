@@ -39,7 +39,7 @@ def install_page(app,service,share_origin):
     async def page(request):
         _,region = share_origin(request)
         row = service.by_share(request.match_info["share"])
-        check(not row["revoked"],"INVITATION_NOT_FOUND",404)
+        check(not row["revoked"] and not service.store.is_archived(row["room"]),"INVITATION_NOT_FOUND",404)
         summary = json.loads(row["summary"])
         cn = region == "cn"
         lang = "zh-CN" if cn else "en"

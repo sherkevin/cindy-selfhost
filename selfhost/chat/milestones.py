@@ -390,6 +390,8 @@ class Milestones:
         p = self.get(room)
         recipe = json.loads(p["recipe"])
         now = self.store.work.clock()
+        if action in ("start", "resume"):
+            self.store.require_active_room(room)
         if action == "start":
             check(p["state"] == "configured", "INVALID_STAGE_STATE", 409)
             self.db.execute(

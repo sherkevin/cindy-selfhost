@@ -168,6 +168,7 @@ def install_runner(app, store):
     install_milestones(app, milestones)
     from recruitment import Recruitment, install_hosts
     recruiting = Recruitment(store, api, initialize=False)
+    store.work.recruitment = recruiting
     install_hosts(app, recruiting)
 
     async def handle(request):

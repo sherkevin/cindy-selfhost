@@ -84,6 +84,12 @@ Starting the server with `AINDY_SINGLE_SPEAKER=1` makes `GET /v1/me` declare `ca
 
 Run `AINDY_SINGLE_SPEAKER=1 python -m unittest -v test_single_speaker test_owned_queue_skip`.
 
+### The group's own Cindy
+
+Starting the server with `AINDY_GROUP_ASSISTANT=1` makes `GET /v1/me` declare `capabilities.groupAssistant: 1` and a `groupAssistantActorId`; new groups then carry one public bot named Cindy that belongs to no account, while groups created before the upgrade stay off until a manager enables the switch. An unaddressed `all` message is answered by that Cindy alone, `mentioned` groups stay quiet until Cindy is named, and @-mentioning a companion still reaches the companion. Managers can switch it off per group with the same `assistant` PATCH; off removes the member and cancels its unfinished turns, on restores the same identity. Only the member whose request opened a turn may stop it or claim it: the server returns an assistant execution only to its `requested_by` account and rejects the assistant actor on every other write. This first slice declares no `groupAssistantDevice`, so the deployment flag is off by default and a deployment that enables it must run Cindy's turns with a controlled executor. [Group Cindy](GROUP-ASSISTANT.zh-CN.md)
+
+Run `AINDY_GROUP_ASSISTANT=1 python -m unittest -v test_group_assistant`.
+
 The worker is responsible for polling, renewing its 90-second lease and acting within the service's chat-only scope. A completion can post text and name another member in the same room. The server commits the result, the completed job and any new handoff together. Distinct rooms and topic roots can progress in parallel. Build and test a real harness integration before relying on unattended model runs.
 
 Group creation accepts `{"operationId":"create-1","kind":"group","name":"Engineering","participants":[]}`. Send a message using `{"operationId":"msg-1","content":[{"type":"text","text":"Hello"}],"mentions":[]}`. Reusing an operation ID with the same actor, route and body returns the original response. Changing the body under that key returns HTTP 409. Operations and their receipts commit in the same transaction.

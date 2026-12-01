@@ -20,7 +20,7 @@ from store import ApiError, Store, check, digest, encode, natural, string
 
 def route(store, user, actor, method, parts, query, body, device=None):
     if parts == ["executions","claim"] and method == "POST":
-        return store.work.claim(actor, body)
+        return store.work.claim(actor, body, user)
     if parts == ["executions","availability"] and method == "POST":
         check(user == actor, "FORBIDDEN", 403)
         return store.work.availability(user, body)
@@ -29,6 +29,10 @@ def route(store, user, actor, method, parts, query, body, device=None):
                 # The device this person signed in with, so a desktop can name itself when it
                 # claims a companion. An account key created by `init-user` has no device.
                 "deviceId": device,
+                # Both clients only offer 「群里的 Cindy」 when this names a valid actor;
+                # it is the same Cindy in every group.
+                **({"groupAssistantActorId": store.assistant_actor_id}
+                   if store.group_assistant else {}),
                 "capabilities": {"groupTeammateMentions": 1, "workAvailabilityVersion": 1,
                                  "groupLifecycleVersion":1,"conversationListStateVersion":1,
                                  # The personal proxy settings and the mention inbox a person reads.
@@ -45,6 +49,9 @@ def route(store, user, actor, method, parts, query, body, device=None):
                                  # §4.0: the server advances a turn-taking queue itself,
                                  # the first five turns without asking.
                                  **({"groupSingleSpeaker":1} if store.single_speaker else {}),
+                                 # §9: every group carries one public Cindy. Without the
+                                 # device capability the client offers no computer choice.
+                                 **({"groupAssistant":1} if store.group_assistant else {}),
                                  **({"groupMemberInvites":1} if store.share_invites else {})}}
     if parts == ["conversation-list-state"] and method == "GET":
         return store.list_states(user,actor,query)
@@ -85,7 +92,7 @@ def route(store, user, actor, method, parts, query, body, device=None):
         return store.set_list_state(room,user,actor,body)
     role = store.participant(room, actor, parts)
     if resource == "executions" and len(tail) == 1 and method == "POST":
-        return store.work.update(room, actor, tail[0], body)
+        return store.work.update(room, actor, tail[0], body, user)
     if resource == "executions" and len(tail) == 2 and tail[1] == "control" and method == "POST":
         epoch = query.get("runEpoch")
         return store.work.stop(room, user, actor, tail[0], body,
@@ -174,11 +181,19 @@ def build_app(path, *, delivery=None, region=None, objects=None, share_config=No
         device = store.auth.device(token)
         actor = request.headers.get("X-Chat-Actor", user)
         actor_row = store.actor(actor)
-        check(actor_row["owner"] == user, "ACTOR_NOT_OWNED", 403)
+        parts = request.match_info["resource"].split("/")
+        # §9: a group's public Cindy belongs to no account. The member who asked runs its
+        # turn on their own computer, so they may move executions as it - and nothing else.
+        # Ordinary companions keep the strict owner check.
+        assistant_act = actor_row["owner"] != user and store.is_assistant_actor(actor)
+        check(actor_row["owner"] == user or assistant_act, "ACTOR_NOT_OWNED", 403)
+        if assistant_act:
+            check(parts == ["executions","claim"]
+                  or (len(parts) == 4 and parts[0] == "conversations" and parts[2] == "executions"),
+                  "ACTOR_NOT_OWNED", 403)
         # A retired companion stops writing, even from a client that still holds its actor id.
         if request.method in ("POST", "PATCH"):
             check(not actor_row["disabled"], "ACTOR_DISABLED", 403)
-        parts = request.match_info["resource"].split("/")
         if request.method == "PATCH":
             check(len(parts)==2 and parts[0] in ("conversations","actors"), "METHOD_NOT_ALLOWED", 405)
         write = request.method in ("POST", "PATCH")

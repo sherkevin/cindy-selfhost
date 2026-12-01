@@ -605,7 +605,8 @@ class GroupWork:
             self.finish(row["room"], row["bot"], row["id"], "cancelled", ends_round=True)
             self._plan_ended(row["id"])
 
-    def next_job(self, bot, target=None, *, project=None, room=None, include_direct=False):
+    def next_job(self, bot, target=None, *, project=None, room=None, include_direct=False,
+                 requested_by=None):
         self.settle_stopping()
         # One active turn per bot and conversation/topic; other rooms can run concurrently.
         # Ordinary chat databases need no project tables. Scoped runners select before LIMIT.
@@ -619,6 +620,11 @@ class GroupWork:
         if room is not None:
             scope += " AND w.room=?"
             args += (room,)
+        # A public assistant has no owner to claim on its behalf: only the member whose
+        # request opened the turn runs it, on the account that asked.
+        if requested_by is not None:
+            scope += " AND w.requested_by=?"
+            args += (requested_by,)
         if self.milestones:
             scope += self.milestones.claim_filter()
             args += (self.clock(),)
@@ -640,8 +646,9 @@ class GroupWork:
         return view(self.db.execute("SELECT * FROM group_work WHERE id=?", (row["id"],)).fetchone(),
                     self.store.access(row["room"], row["bot"]))
 
-    def claim(self, bot, body):
+    def claim(self, bot, body, user=None):
         check(self.host_managed is None or not self.host_managed(bot), "TEMPLATE_HOST_REQUIRED", 403)
+        assistant = self.store.is_assistant_actor(bot)
         executor = string(body.get("executorId"), 256)
         operation = string(body.get("operationId"), 200)
         check(self.store.actor(bot)["kind"] == "bot", "BOT_REQUIRED", 403)
@@ -654,6 +661,7 @@ class GroupWork:
         if receipt is not None:
             check(receipt["executor"] == executor and target == receipt["target"], "OPERATION_CONFLICT", 409)
             old = self.db.execute("SELECT * FROM group_work WHERE id=?", (receipt["work"],)).fetchone()
+            check(not assistant or old["requested_by"] == user, "ROLE_REQUIRED", 403)
             # A stand-in was never a member of the group it answers in.
             if old["mask_owner"] is None:
                 self.store.role(old["room"], bot)
@@ -661,7 +669,8 @@ class GroupWork:
             check(old["epoch"] == receipt["epoch"] and old["status"] == "running"
                   and old["expires"] > self.clock(), "STALE_EXECUTOR", 409)
             return {"execution": view(old, self.store.access(old["room"], old["bot"]))}
-        row = self.next_job(bot,target,include_direct=include_direct)
+        row = self.next_job(bot,target,include_direct=include_direct,
+                            requested_by=user if assistant else None)
         if row is None:
             return {"execution": None}
         execution = self.start(row, executor)
@@ -702,7 +711,11 @@ class GroupWork:
         row = self.db.execute("SELECT * FROM group_work WHERE id=? AND room=?", (work, room)).fetchone()
         check(row, "EXECUTION_NOT_FOUND", 404)
         bot = self.store.actor(row["bot"])
-        check(bot["owner"] == user, "ROLE_REQUIRED", 403)
+        # §9: the public Cindy has no private owner. Only the person whose request started
+        # this turn may stop it, never a group manager or another member.
+        allowed = bot["owner"] == user or (
+            self.store.is_assistant(room, row["bot"]) and row["requested_by"] == user)
+        check(allowed, "ROLE_REQUIRED", 403)
         self.settle_stopping(work)
         row = self.db.execute("SELECT * FROM group_work WHERE id=?", (work,)).fetchone()
         if row["status"] in ("stopping", "succeeded", "failed", "cancelled"):
@@ -720,10 +733,14 @@ class GroupWork:
         row = self.db.execute("SELECT * FROM group_work WHERE id=?", (work,)).fetchone()
         return {"execution": view(row, self.store.access(room, row["bot"]))}
 
-    def update(self, room, bot, work, body):
+    def update(self, room, bot, work, body, user=None):
         row = self.db.execute("SELECT * FROM group_work WHERE id=? AND room=? AND bot=?",
                               (work,room,bot)).fetchone()
         check(row, "EXECUTION_NOT_FOUND", 404)
+        # Only the account that asked may drive a public assistant's execution; an executor
+        # id and lease still have to match below.
+        if user is not None and self.store.is_assistant(room, bot):
+            check(row["requested_by"] == user, "ROLE_REQUIRED", 403)
         self.settle_stopping(work)
         row = self.db.execute("SELECT * FROM group_work WHERE id=?", (work,)).fetchone()
         action = body.get("action")

@@ -410,8 +410,9 @@ class Plans:
         steps = self._steps(plan["id"])
         check(type(position) is int and 0 <= position < len(steps), "INVALID_PARAMS", 400)
         step = steps[position]
-        # Group manager rights do not imply authority over another person's companion.
-        check(self.store.actor(step["bot"])["owner"] == user, "ROLE_REQUIRED", 403)
+        # Group manager rights do not imply authority over another person's companion. The
+        # public Cindy has no owner; the person who asked for the card is its requester.
+        check(self._may_stop_step(plan, step, user), "ROLE_REQUIRED", 403)
         current = plan["current"]
         if position > current:
             check(step["status"] == "pending" and "executionId" not in body, "PLAN_CLOSED", 409)
@@ -432,9 +433,14 @@ class Plans:
                         (plan["id"], position))
         self._advance_talk(plan, position)
 
+    def _may_stop_step(self, plan, step, actor):
+        if self.store.is_assistant(plan["room"], step["bot"]):
+            return plan["creator"] == actor
+        return self.store.actor(step["bot"])["owner"] == actor
+
     def _stops_all_itself(self, plan, actor):
         for step in self._steps(plan["id"]):
-            if step["status"] not in ("done", "skipped") and self.store.actor(step["bot"])["owner"] != actor:
+            if step["status"] not in ("done", "skipped") and not self._may_stop_step(plan, step, actor):
                 return False
         return True
 

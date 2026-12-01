@@ -1,0 +1,51 @@
+{
+  "base": "02b13c479b47a56ca2ac0669ba5cfb4415752cfe",
+  "upstream": "v0.1.150",
+  "commit": "49da5e4cefdedc7b486e1371c8e8bc5e5dcf2815",
+  "client": {
+    "file": "apps/mobile/src/chat/chatServerClient.ts",
+    "blob": "11ed96bd97cb4fd939450dd754ae7922e071bccf"
+  },
+  "native": {
+    "result": "PASS",
+    "httpRequests": 56,
+    "accounts": 2,
+    "companions": 1,
+    "checks": [
+      "same public Cindy actor advertised and shown in the group",
+      "pinned client adopts groupAssistant only with that actor id",
+      "unaddressed all message creates one Cindy execution",
+      "requesting member claims and completes it; answer projects as Cindy",
+      "mentioned mode stays quiet until named",
+      "only the requester may stop the turn",
+      "native settings switch off restores companion dispatch and keeps the identity"
+    ],
+    "scope": "unmodified mobile client and view projection over real loopback HTTPS/SQLite, synthetic worker; the fixture claims Cindy itself because groupAssistantDevice is deliberately not declared, no GUI or model"
+  },
+  "specializedBackendTests": {
+    "module": "test_group_assistant",
+    "tests": 6,
+    "passed": 6,
+    "failed": 0,
+    "skipped": 0
+  },
+  "affectedBackendRegression": {
+    "modules": ["test_contract", "test_plans", "test_single_speaker", "test_owned_queue_skip",
+                "test_response_modes", "test_group_notifications", "test_group_lifecycle",
+                "test_work_queue", "test_work_control", "test_runner_api"],
+    "tests": 99,
+    "passed": 99,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 425.963
+  },
+  "fullBackendRegression": {
+    "modules": 30,
+    "tests": 228,
+    "passed": 228,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 1065.262
+  },
+  "scope": "Group assistant backend slice; no GUI, physical device or model execution. The deployment flag stays off by default until device binding ships."
+}

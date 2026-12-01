@@ -284,3 +284,15 @@ A05 由「未验」升为「局部」，矩阵 **10 已验 / 13 局部 / 57 未�
 边界：已领取的执行不能用 skip 停止；不实现「正在执行的伙伴部分停止后续跑」；固定客户端在计划层仍要求发起人或群管理，非发起人/非管理的伙伴主人没有跳过入口；真实桌面/手机图形界面、真实模型与人工验收未做，C07 仍为局部。
 
 复跑：在仓库根执行 `python selfhost/tests/upstream_owned_queue_skip.py --upstream <固定 v0.1.150 checkout> --esbuild <esbuild>`；在 `selfhost/chat` 执行 `AINDY_SINGLE_SPEAKER=1 python -m unittest -v test_owned_queue_skip`。
+
+## 2026-12-02 群里的 Cindy：每群一个公共助手（§9 首片）
+
+固定 v0.1.150 的产品规则（`docs/product-rules/bot-group-chat.md` §9）把群里的 Cindy 定义为一个不属于任何账号的公共 bot：`/me` 同时声明 `capabilities.groupAssistant: 1` 与顶层 `groupAssistantActorId`；成员视图 `assistant: true`；房间 `assistant` 开关缺省为开；管理的 `PATCH /conversations/:id` 可写 `assistant`。只有 requester 自己的账号能领取、续租和结算它的执行（`bot_id = groupAssistantActorId`，`requester_id` 是真人）；停止入口只对请求人；群主/管理员没有额外停止权。规则同时规定：新建的群默认开，服务端升级前已有的群默认关、接话方式不变；`mentioned`、明确 @、@所有伙伴、话题定向回复与分工都不变。
+
+实现（部署开关 `AINDY_GROUP_ASSISTANT=1`）：Cindy 使用固定 `uuid5` 的单一公共演员，所有群共用；新建群自动加入；首次启用时用一次性迁移把当时已存在的群写为关闭，之后新建的群默认开。未点名 `all` 消息只派 Cindy，不排伙伴队列；`mentioned` 未点名保持安静；明确 @ 伙伴仍按原点名派发；`mentionedAll` 分支未改。开关关闭时移除成员并撤销它尚未完成的执行，重新打开还原同一身份。成员视图的 `ownerActorId` / `ownerName` 为空，客户端显示朴素「Cindy」；`/actors` 不返回它，成员管理不能移除、封禁或改角色。公共 Cindy 没有账号：发起人用自己的账号加 `X-Chat-Actor` 领取，服务端只返回 `requested_by` 为该账号的执行，完成/心跳同样校验；用 Cindy 身份做领取/执行以外的写请求一律拒绝，普通伙伴仍走严格的账号归属检查。讨论队列中 Cindy 的步骤按计划发起人判定跳过与整卡停止归属。
+
+验证（最终代码）：专项 `test_group_assistant` 6/6（公共身份与能力位、未点名只派 Cindy、@Cindy 单回合且仅请求人可停、开关关闭恢复伙伴派发并可再开、助手不能按普通成员移除、升级前已有的群保持关闭而升级后新建的群默认开启）；受影响后端 10 模块 99/99（合同、计划、单发言、跳过、回复模式、通知、生命周期、工作队列、运行控制、runner API，425.9 秒）；固定 v0.1.150 未修改移动客户端在真实回环 HTTPS/SQLite 上 56 次请求 PASS（能力与同一身份、未点名只派 Cindy、请求人领取完成并投影为 Cindy、`mentioned` 未点名安静、非请求人停止 403、原生设置关闭恢复伙伴、重开还原身份）；随后完整后端 **30 模块 / 228 项全部通过，0 失败、0 跳过（1065.262 秒）**。执行器为合成 worker。[群里的 Cindy](../chat/GROUP-ASSISTANT.zh-CN.md) · [机器可读结果](../tests/group-assistant-backend-20261202.json)
+
+边界：本片不声明 `groupAssistantDevice`，没有 `assistantComputers`、`/assistant-device`、设备选择与等待提示；固定桌面在该能力缺失时不会领取公共 Cindy 的回合，故部署开关默认关闭，开启时需由受控执行器领取。未实现任务卡、`actingFor` 与以 Cindy 身份发任务卡/附件消息；回复 Cindy 消息的隐式点名依赖客户端显式提交 mentions，未单独扩展。真实桌面/手机图形界面、真实模型与人工验收未做；矩阵维持 **10 已验 / 13 局部 / 57 未验**，C07 仍为局部。
+
+复跑：在仓库根执行 `python selfhost/tests/upstream_group_assistant.py --upstream <固定 v0.1.150 checkout> --node <node> --esbuild <esbuild>`；在 `selfhost/chat` 执行 `AINDY_GROUP_ASSISTANT=1 python -m unittest -v test_group_assistant`。

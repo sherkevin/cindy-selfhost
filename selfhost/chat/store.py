@@ -39,6 +39,11 @@ def uid():
     return str(uuid.uuid4())
 
 
+# §9: the public Cindy is one actor, not one per group. Desktop names it once through
+# `/me.groupAssistantActorId` and runs its turns only for the member who asked.
+GROUP_ASSISTANT_ID = str(uuid.uuid5(uuid.NAMESPACE_URL, "aindy:group-assistant"))
+
+
 def now():
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
@@ -71,7 +76,11 @@ CREATE TABLE IF NOT EXISTS room_settings (
     room TEXT PRIMARY KEY REFERENCES rooms(id), topic TEXT NOT NULL DEFAULT '',
     description TEXT NOT NULL DEFAULT '', archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1)),
     response_mode TEXT NOT NULL DEFAULT 'all' CHECK(response_mode IN ('all','mentioned')),
-    speaking_mode TEXT NOT NULL DEFAULT 'auto' CHECK(speaking_mode IN ('auto','sequential'))
+    speaking_mode TEXT NOT NULL DEFAULT 'auto' CHECK(speaking_mode IN ('auto','sequential')),
+    assistant INTEGER NOT NULL DEFAULT 1 CHECK(assistant IN (0,1))
+);
+CREATE TABLE IF NOT EXISTS room_assistants (
+    room TEXT PRIMARY KEY REFERENCES rooms(id), actor TEXT NOT NULL REFERENCES actors(id)
 );
 CREATE TABLE IF NOT EXISTS members (
     room TEXT NOT NULL REFERENCES rooms(id), actor TEXT NOT NULL REFERENCES actors(id),
@@ -181,12 +190,18 @@ class Store:
                 self.db.execute("ALTER TABLE room_settings ADD COLUMN response_mode TEXT NOT NULL DEFAULT 'all'")
             if "speaking_mode" not in columns:
                 self.db.execute("ALTER TABLE room_settings ADD COLUMN speaking_mode TEXT NOT NULL DEFAULT 'auto'")
+            if "assistant" not in columns:
+                self.db.execute("ALTER TABLE room_settings ADD COLUMN assistant INTEGER NOT NULL DEFAULT 1 CHECK(assistant IN (0,1))")
             if "notification_mode" not in {row[1] for row in self.db.execute("PRAGMA table_info(reads)")}:
                 self.db.execute("ALTER TABLE reads ADD COLUMN notification_mode TEXT CHECK(notification_mode IN ('all','mentions','none'))")
         self.share_invites = None
         # A deployment flag, not a room setting: §4.0 replaces the discussion rounds with a
         # server-driven turn queue and is advertised to clients as `groupSingleSpeaker`.
         self.single_speaker = os.environ.get("AINDY_SINGLE_SPEAKER") == "1"
+        # §9 group Cindy: every group gets one public assistant member. The flag keeps the
+        # existing small-group behaviour unchanged until the assistant slice ships.
+        self.group_assistant = os.environ.get("AINDY_GROUP_ASSISTANT") == "1"
+        self.assistant_actor_id = GROUP_ASSISTANT_ID
         from auth import EmailAuth
         self.auth = EmailAuth(self)
         from work_queue import GroupWork
@@ -200,6 +215,61 @@ class Store:
         self.mask = PersonalMask(self)
         from member_cards import MemberCards
         self.member_cards = MemberCards(self)
+        if self.group_assistant:
+            self.enable_assistants()
+
+    def enable_assistants(self):
+        """Introduce §9 once: pre-upgrade groups stay off, new groups start on (§9)."""
+        with self.transaction(True):
+            if not self.db.execute(
+                    "SELECT 1 FROM selfhost_chat_migrations WHERE name='group-assistant'").fetchone():
+                # Only groups that already existed when this server learned §9 keep the old
+                # dispatch until their manager turns the switch on.
+                rows = self.db.execute("""SELECT r.id FROM rooms r
+                    LEFT JOIN companion_rooms c ON c.room=r.id WHERE c.room IS NULL""").fetchall()
+                for row in rows:
+                    self.db.execute("""INSERT INTO room_settings(room,assistant) VALUES(?,0)
+                        ON CONFLICT(room) DO UPDATE SET assistant=0""", (row[0],))
+                self.db.execute("INSERT INTO selfhost_chat_migrations VALUES('group-assistant')")
+            rows = self.db.execute("""SELECT r.id FROM rooms r
+                LEFT JOIN companion_rooms c ON c.room=r.id
+                LEFT JOIN room_settings s ON s.room=r.id
+                WHERE c.room IS NULL AND COALESCE(s.assistant,1)=1
+                  AND COALESCE(s.archived,0)=0
+                  AND r.id NOT IN (SELECT room FROM room_dissolutions)""").fetchall()
+            for row in rows:
+                self._ensure_assistant(row["id"])
+
+    def _ensure_assistant(self, room):
+        # One public Cindy serves every group. Its account row is a stable system identity,
+        # never returned by /actors or usable to claim it like a companion.
+        found = self.db.execute("SELECT actor FROM room_assistants WHERE room=?", (room,)).fetchone()
+        actor = found["actor"] if found else GROUP_ASSISTANT_ID
+        self.db.execute("INSERT OR IGNORE INTO actors(id,owner,kind,name) VALUES('system-cindy','system-cindy','human','Cindy')")
+        self.db.execute("INSERT OR IGNORE INTO actors(id,owner,kind,name,external) VALUES(?,?,'bot','Cindy','assistant')",
+                        (actor, "system-cindy"))
+        self.db.execute("INSERT OR IGNORE INTO room_assistants VALUES(?,?)", (room, actor))
+        self.db.execute("INSERT OR IGNORE INTO members VALUES(?,?,'member')", (room, actor))
+        return actor
+
+    def assistant_for(self, room):
+        """The group's public Cindy, only while the group switch is on."""
+        if not self.group_assistant:
+            return None
+        row = self.db.execute("""SELECT a.* FROM room_assistants x JOIN actors a ON a.id=x.actor
+            LEFT JOIN room_settings s ON s.room=x.room
+            WHERE x.room=? AND COALESCE(s.assistant,1)=1
+              AND EXISTS(SELECT 1 FROM members m WHERE m.room=x.room AND m.actor=x.actor)""",
+            (room,)).fetchone()
+        return row
+
+    def is_assistant(self, room, actor):
+        return bool(self.db.execute("SELECT 1 FROM room_assistants WHERE room=? AND actor=?",
+                                    (room, actor)).fetchone())
+
+    def is_assistant_actor(self, actor):
+        """Whether this actor is some group's public assistant, which no account owns."""
+        return bool(self.db.execute("SELECT 1 FROM room_assistants WHERE actor=?", (actor,)).fetchone())
 
     @contextmanager
     def transaction(self, write=False):
@@ -283,13 +353,18 @@ class Store:
                 "speaking_mode": (settings["speaking_mode"] if settings else "auto") if not direct else "auto",
                 "created_at": row["created"], "updated_at": row["updated"], "revision": row["revision"],
                 "head": str(row["seq"]), "archived": bool(dissolved or (settings and settings["archived"])),
-                "dissolved_at": dissolved["dissolved_at"] if dissolved else None, "assistant": False}
+                "dissolved_at": dissolved["dissolved_at"] if dissolved else None,
+                # A group with no settings row yet keeps the assistant the deployment opened;
+                # otherwise turning the switch off could never take effect.
+                "assistant": bool(not direct and self.group_assistant
+                                  and (settings["assistant"] if settings else 1))}
 
     def answering_bots(self, room):
         """Companions that can answer here, in member order."""
         return [row[0] for row in self.db.execute("""SELECT a.id FROM members m
             JOIN actors a ON a.id=m.actor WHERE m.room=? AND a.kind='bot'
-            ORDER BY m.rowid""", (room,))]
+              AND a.id NOT IN (SELECT actor FROM room_assistants WHERE room=?)
+            ORDER BY m.rowid""", (room, room))]
 
     def start_replies(self, room, message):
         """Answer a released or ordinary request by the dispatch the deployment declares."""
@@ -318,6 +393,11 @@ class Store:
                                    (room,)).fetchone()
         if (settings["response_mode"] if settings else "all") != "all":
             return []
+        # §9: an unaddressed message in an "all" group is answered by the group's Cindy alone,
+        # not by the companion queue. Turning the assistant off restores the old dispatch.
+        assistant = self.assistant_for(room)
+        if assistant is not None:
+            return [assistant["id"]]
         # Who actually answers is settled by the dispatch: §4.1 gives every companion a turn
         # in a discussion round, while a §4.0 server queues the main timeline and lets only
         # the first companion answer a topic that names nobody (work_queue.start_talk).
@@ -394,7 +474,7 @@ class Store:
         check(not self.direct_room(room), "FIXED_DIRECT_ROOM", 403)
         check(role in ("owner", "admin"), "FORBIDDEN", 403)
         check(not self.dissolution(room),"CONVERSATION_DISSOLVED",409)
-        allowed = {"operationId", "expectedRevision", "name", "topic", "description", "archived", "allowMemberInvites", "responseMode", "speakingMode"}
+        allowed = {"operationId", "expectedRevision", "name", "topic", "description", "archived", "allowMemberInvites", "responseMode", "speakingMode", "assistant"}
         check(not set(body)-allowed, "UNSUPPORTED_CAPABILITY")
         check(bool(set(body)-{"operationId", "expectedRevision"}))
         rev = body.get("expectedRevision")
@@ -408,6 +488,10 @@ class Store:
         response_mode = body.get("responseMode", before["response_mode"])
         check(response_mode in ("all", "mentioned"), "INVALID_PARAMS")
         check(body.get("speakingMode", "auto") == "auto", "UNSUPPORTED_CAPABILITY")
+        assistant_on = body.get("assistant", before["assistant"])
+        check(type(assistant_on) is bool, "INVALID_PARAMS")
+        if "assistant" in body:
+            check(self.group_assistant, "UNSUPPORTED_CAPABILITY")
         name = string(body["name"], 40, True) if "name" in body else row["name"]
         topic, desc = body.get("topic", before["topic"]), body.get("description", before["description"])
         check(isinstance(topic,str) and len(topic)<=250 and isinstance(desc,str) and len(desc)<=2000)
@@ -418,10 +502,20 @@ class Store:
             check(self.share_invites is not None, "UNSUPPORTED_CAPABILITY")
             check(type(body["allowMemberInvites"]) is bool)
             self.share_invites.set_member_invites(room, body["allowMemberInvites"])
-        self.db.execute("""INSERT INTO room_settings(room,topic,description,archived,response_mode)
-            VALUES(?,?,?,?,?) ON CONFLICT(room) DO UPDATE SET topic=excluded.topic,
+        self.db.execute("""INSERT INTO room_settings(room,topic,description,archived,response_mode,assistant)
+            VALUES(?,?,?,?,?,?) ON CONFLICT(room) DO UPDATE SET topic=excluded.topic,
             description=excluded.description,archived=excluded.archived,
-            response_mode=excluded.response_mode""", (room,topic,desc,int(archived),response_mode))
+            response_mode=excluded.response_mode,assistant=excluded.assistant""",
+            (room,topic,desc,int(archived),response_mode,int(assistant_on)))
+        if assistant_on != before["assistant"]:
+            actor = self._ensure_assistant(room) if assistant_on else None
+            if actor is None:
+                row = self.db.execute("SELECT actor FROM room_assistants WHERE room=?", (room,)).fetchone()
+                if row is not None:
+                    self.work.revoke_bot(room, row["actor"])
+                    self.db.execute("DELETE FROM members WHERE room=? AND actor=?", (room, row["actor"]))
+            else:
+                self.db.execute("INSERT OR IGNORE INTO members VALUES(?,?,'member')", (room, actor))
         self.db.execute("UPDATE rooms SET name=?,revision=revision+1,updated=? WHERE id=?", (name,now(),room))
         if archived and not before["archived"]:
             self.work.archive_room(room)
@@ -436,13 +530,19 @@ class Store:
             JOIN actors a ON a.id=m.actor JOIN actors o ON o.id=a.owner WHERE m.room=?
             ORDER BY m.rowid""", (room,))
         cards = self.member_cards.cards(room)
+        assistants = {row[0] for row in self.db.execute("SELECT actor FROM room_assistants WHERE room=?", (room,))}
         def view(a, state):
             access, revision = self.access(room, a["id"])
             card = cards.get(a["id"], {})
             # This group's own name wins over the account name; displayName keeps the account one.
+            # The public Cindy belongs to no account: clients show it plainly instead of
+            # appending an owner name, so both owner fields stay empty.
+            assistant = a["id"] in assistants
             return dict(self.actor_view(a), name=card.get("nickname") or a["name"], state=state, role=a["role"],
                         displayName=a["name"], nickname=card.get("nickname"), groupAvatar=card.get("avatar"),
-                        defaultAvatarUrl=None, ownerActorId=a["owner"], ownerName=a["owner_name"],
+                        defaultAvatarUrl=None, ownerActorId="" if assistant else a["owner"],
+                        ownerName="" if assistant else a["owner_name"],
+                        **({"assistant": True} if assistant else {}),
                         guestAccess=access, accessRevision=revision)
         result = [view(a,"joined") for a in rows]
         if include_banned:
@@ -551,6 +651,8 @@ class Store:
                         (room, name, created, created))
         self.db.execute("INSERT INTO members VALUES(?,?,'owner')", (room, user))
         self.db.executemany("INSERT INTO members VALUES(?,?,'member')", [(room, a) for a in ids])
+        if self.group_assistant:
+            self._ensure_assistant(room)
         self.emit("actor:"+user, "membership.changed", room)
         self.emit("conversation:"+room, "conversation.updated", room)
         return {"id": room}
@@ -615,6 +717,10 @@ class Store:
         role = self.role(room,actor)
         target = string(body.get("actorId"),100)
         subject = self.actor(target)
+        # The public Cindy is a group fixture, not a member anyone can remove, ban, or re-role;
+        # the group's assistant switch is the only way to turn it off.
+        if self.is_assistant(room, target):
+            check(action == "unban", "ROLE_REQUIRED", 403)
         managed = self.managed_room(room)
         if action == "invite":
             self.require_active_room(room)
@@ -874,7 +980,9 @@ class Store:
             if self.single_speaker:
                 # §4.0 has no circles. An old client's 继续讨论 only asks the named companions,
                 # or the first answering one, for one more ordinary turn; it never opens a queue.
-                targets = message["mentions"] or self.answering_bots(room)[:1]
+                assistant = self.assistant_for(room)
+                targets = message["mentions"] or ([assistant["id"]] if assistant is not None
+                                                  else self.answering_bots(room)[:1])
                 self.work.enqueue(room, message, 0, None, targets=targets, slot=uid())
                 return message
             # Not a held request — or one that already ran the round its release opened: this is

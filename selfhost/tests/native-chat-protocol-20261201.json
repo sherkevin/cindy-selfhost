@@ -1,0 +1,65 @@
+{
+  "observedDate": "2026-12-01",
+  "testedBackend": "f052d862265c85efe1f1a20f74ae252faafc47e4",
+  "upstreamRelease": "v0.1.150",
+  "upstreamCommit": "49da5e4cefdedc7b486e1371c8e8bc5e5dcf2815",
+  "tools": {
+    "node": "24.13.0",
+    "esbuild": "0.25.12",
+    "cryptography": "50.0.2"
+  },
+  "sync": {
+    "result": "PASS",
+    "upstream": "v0.1.150",
+    "accounts": 2,
+    "partners": 2,
+    "groups": 2,
+    "httpRequests": 47,
+    "onlineMessages": 1,
+    "offlineMessagesRecovered": 3,
+    "socketConnections": 2,
+    "readCursorPersisted": true,
+    "readCursorAccountIsolation": true,
+    "noDuplicateMessageEvents": true,
+    "roomIsolation": true,
+    "revokedSocket": true,
+    "targetedJobCount": 1,
+    "acceptedCompletionCount": 1,
+    "otherPartnerExecutions": 0,
+    "fixtureWorker": true,
+    "scope": "unmodified mobile client and subscription protocol; synthetic worker, no Android UI or LLM"
+  },
+  "members": {
+    "result": "PASS",
+    "upstream": "v0.1.150",
+    "accounts": 2,
+    "partners": 2,
+    "groups": 2,
+    "httpRequests": 89,
+    "ownPartnerInviteIndependentOfFriendToggle": true,
+    "ownPartnerWithdrawal": true,
+    "roles": true,
+    "humanOwnerTransfer": true,
+    "crossAccountInviteDenied": true,
+    "ownerLeaveDenied": true,
+    "departureCascadesPartners": true,
+    "removalCascadesPartners": true,
+    "scopedWorkCancellation": true,
+    "oldInviteRevokedAfterRejoin": true,
+    "formerOwnerDeparture": true,
+    "historyAfterLeavingDenied": true,
+    "otherGroupUnaffected": true,
+    "scope": "unmodified upstream mobile protocol; real HTTP/SQLite; no Android UI or LLM"
+  },
+  "backendRegression": {
+    "modules": 14,
+    "passedTests": 71,
+    "failedTests": 0,
+    "skippedTests": 0
+  },
+  "limitations": [
+    "Unmodified upstream mobile client and WSS subscription protocol; loopback HTTPS, isolated SQLite, synthetic accounts.",
+    "Task execution claim and completion verified using a fixture worker, not LLM execution.",
+    "Native Android/desktop UI, model tools, deployment and full lifecycle are separate acceptance gates."
+  ]
+}

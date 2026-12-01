@@ -1,0 +1,59 @@
+{
+  "observedDate": "2026-12-02",
+  "base": "6ab01780ee3547313e22ba266162dcb3e9844ebc",
+  "upstreamTarget": "v0.1.150",
+  "scope": "Group work plans: one request split into ordered steps served by companions, through a synthetic executor over real HTTP and SQLite; not a model planner, not talk plans, not dual real engines, not human acceptance",
+  "implemented": [
+    "POST /v1/conversations/{id}/plans creates a work plan on an existing request message with organizerId, request and 1-6 ordered {botId, task} steps",
+    "GET /v1/conversations/{id}/plans returns up to 50 plans with open ones first, or exactly the ids named by ?ids=",
+    "POST /v1/conversations/{id}/plans/{planId} applies start, continue, retry, remove, reassign, dismiss or stop against expectedRevision",
+    "a step starts as an ordinary execution tagged with plan_id and plan_step, so the existing claim, 90-second lease, heartbeat and stop rules apply unchanged",
+    "a completed step records its answer message and the plan waits; the last step closes the plan as done",
+    "a failed or cancelled step waits for retry; retry reuses the step's execution row and increments its epoch, and a reassigned step runs under the new companion",
+    "only the plan creator may stop it; other actions allow the creator or an owner/admin member",
+    "every action checks expectedRevision and returns 409 REVISION_CONFLICT with the current revision in error.details",
+    "the request message gains a cindy.plan card with a numbered fallback, refreshed when steps are removed or reassigned",
+    "removing a step companion or losing its grant fails the running step and returns the plan to waiting",
+    "archive and dissolution stop every open plan in the room, and later runner writes cannot reopen it",
+    "plan.changed events are emitted on the conversation scope for other clients"
+  ],
+  "nativeScenario": {
+    "client": "apps/mobile/src/chat/chatServerClient.ts v0.1.150, unmodified, its own load, actPlan and stop",
+    "transport": "loopback HTTPS between the client and the real service with SQLite",
+    "httpRequests": 75,
+    "planReads": 12,
+    "planPosts": 10,
+    "cardLinked": true,
+    "started": true,
+    "continued": true,
+    "completed": true,
+    "removed": true,
+    "reassigned": true,
+    "dismissed": true,
+    "stoppedByStopAll": true,
+    "result": "PASS"
+  },
+  "regression": {
+    "suites": 22,
+    "passed_suites": 22,
+    "tests": 136,
+    "skipped": 0
+  },
+  "environment": {
+    "python": "3.12.16",
+    "aiohttp": "3.14.5",
+    "pyjwt": "2.15.1",
+    "cryptography": "50.0.2",
+    "node": "20.20.2"
+  },
+  "notCovered": [
+    "talk plans and the skip action: this service has no turn-taking group queue",
+    "plan comment messages (POST /plans/{id}/messages) and a model-backed planner",
+    "desktop deferExecution plan retention and the native plan windows",
+    "two real engines executing in parallel, rework loops, review and human acceptance",
+    "a real model: steps are settled by a synthetic executor"
+  ],
+  "parityRows": {
+    "C07": "partial: plans, ordered division of work, retry, reassignment and stop now exist; real dual-engine collaboration and acceptance remain"
+  }
+}

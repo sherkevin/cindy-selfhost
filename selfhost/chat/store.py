@@ -165,6 +165,9 @@ class Store:
         self.auth = EmailAuth(self)
         from work_queue import GroupWork
         self.work = GroupWork(self)
+        from plans import Plans
+        self.plans = Plans(self)
+        self.work.plans = self.plans
         from media import MediaRecords
         self.media = MediaRecords(self)
         from mask import PersonalMask

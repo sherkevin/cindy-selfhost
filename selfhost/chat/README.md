@@ -46,6 +46,8 @@ The base URL is `http://127.0.0.1:3018`. Each route below includes its complete 
 | POST /v1/conversations/{id}/executions/{work} | Renew, complete, fail or cancel the current lease using its executor and epoch |
 | POST /v1/conversations/{id}/executions/{work}/control | The companion's owner stops one named run (`?runEpoch=`): a queued turn is cancelled at once, a running one becomes `stopping` and a late answer is refused |
 | GET /v1/conversations/{id}/executions | List up to 100 executions. Running, stopping and queued entries have priority |
+| GET, POST /v1/conversations/{id}/plans | Read the group's open plans (or named `ids`) and open a work plan from a request message with up to six ordered `{botId, task}` steps |
+| POST /v1/conversations/{id}/plans/{planId} | Start, continue, retry, reassign, remove, dismiss or stop a plan against `expectedRevision` |
 
 ### Stopping one running turn
 
@@ -54,6 +56,12 @@ The pinned desktop and mobile clients stop a companion with `POST /v1/conversati
 Only the companion's owner may stop it; group roles confer no control over another account's companion, and the request must come from the person, not the companion's `X-Chat-Actor`. A queued turn becomes `cancelled` and is never claimed. A running turn becomes `stopping`: its next heartbeat answers `{"stopping": true}` and does not extend the lease, a finished answer is refused with `409 EXECUTION_STOPPING` so nothing half-done reaches the group, and the runner's `cancel` or `fail` settles it. If the runner has gone away, the lease ends within 90 seconds and the next read or claim settles the row as `cancelled`, freeing the lane for the companion's next turn. Archive, dissolution and grant withdrawal also cancel `stopping` rows. [Stopping one run](STOP-CONTROL.zh-CN.md)
 
 Run `python -m unittest -v test_work_control`, and the pinned client scenario with `python selfhost/tests/upstream_stop_control.py --upstream <v0.1.150 source> --node <node> --esbuild <esbuild>`. The tests use actual HTTP and SQLite with synthetic accounts and a synthetic executor; native screens and a real model were not run.
+
+### Group plans
+
+A group plan divides one request into an ordered set of steps, each served by one companion. The plan is opened on an existing request message: `POST /v1/conversations/{id}/plans` takes the request text and 1–6 `{botId, task}` steps. The message gains a `cindy.plan` card that the pinned desktop and mobile clients render and link to the plan; the card's fallback lists the steps. Starting a step queues an ordinary execution tagged with `plan_id` and `plan_step`, so the same runner, 90-second lease and stop rules apply. When the runner completes the step, its answer is posted and the plan waits; a failure or cancellation waits for a retry. Only the creator may stop a plan; the creator or an owner/admin member may perform the other actions. Every action carries `expectedRevision`, and a stale value answers `409 REVISION_CONFLICT` with the current number. [Group plans](PLANS.zh-CN.md)
+
+Run `python -m unittest -v test_plans`, and the pinned client scenario with `python selfhost/tests/upstream_plans.py --upstream <v0.1.150 source> --workspace <data3 path> --esbuild <esbuild>`.
 
 The worker is responsible for polling, renewing its 90-second lease and acting within the service's chat-only scope. A completion can post text and name another member in the same room. The server commits the result, the completed job and any new handoff together. Distinct rooms and topic roots can progress in parallel. Build and test a real harness integration before relying on unattended model runs.
 

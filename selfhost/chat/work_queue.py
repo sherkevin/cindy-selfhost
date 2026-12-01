@@ -4,19 +4,23 @@ import time
 from store import check, now, string, uid
 
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS group_work (
+WORK_TABLE = """CREATE TABLE IF NOT EXISTS group_work (
     id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms(id),
     bot TEXT NOT NULL REFERENCES actors(id), source TEXT NOT NULL REFERENCES messages(id),
     requested_by TEXT NOT NULL REFERENCES actors(id), lane TEXT NOT NULL, seq INTEGER NOT NULL,
     depth INTEGER NOT NULL, status TEXT NOT NULL, epoch INTEGER NOT NULL DEFAULT 0,
     executor TEXT, expires REAL, created TEXT NOT NULL, updated TEXT NOT NULL,
     mask_owner TEXT REFERENCES actors(id), mask_kind TEXT,
-    UNIQUE (bot,source)
+    plan TEXT NOT NULL DEFAULT '', plan_step INTEGER NOT NULL DEFAULT -1,
+    UNIQUE (bot,source,plan,plan_step)
 );
+"""
+WORK_INDEXES = """
 CREATE INDEX IF NOT EXISTS work_lane ON group_work(bot,room,lane,status,seq);
 CREATE INDEX IF NOT EXISTS work_claim ON group_work(bot,status,expires);
 CREATE INDEX IF NOT EXISTS work_stopping ON group_work(status,expires);
+"""
+SCHEMA = WORK_TABLE + WORK_INDEXES + """
 CREATE TABLE IF NOT EXISTS work_claims (
     bot TEXT NOT NULL, op TEXT NOT NULL, executor TEXT NOT NULL, target TEXT,
     work TEXT NOT NULL REFERENCES group_work(id), epoch INTEGER NOT NULL, PRIMARY KEY (bot,op)
@@ -42,6 +46,9 @@ def view(row, access=("chat", 1)):
         # A stand-in speaks for its own person, so the group grant of a member never applies to it.
         result.update({"mask_owner_id": row["mask_owner"], "mask_kind": row["mask_kind"],
                        "access_mode": "owner", "access_revision": 1})
+    if row["plan"]:
+        # A plan step: the runner reads the plan and serves that one step.
+        result.update({"plan_id": row["plan"], "plan_step": row["plan_step"]})
     return result
 
 
@@ -54,12 +61,65 @@ class GroupWork:
         self.milestones = None
         self.recruitment = None
         self.mask = None
+        self.plans = None
         self.db.executescript(SCHEMA)
         # A database created before personal proxy replies gains the two columns in place.
         columns = {row[1] for row in self.db.execute("PRAGMA table_info(group_work)")}
         for name, kind in (("mask_owner", "TEXT REFERENCES actors(id)"), ("mask_kind", "TEXT")):
             if name not in columns:
                 self.db.execute(f"ALTER TABLE group_work ADD COLUMN {name} {kind}")
+        for name, kind in (("plan", "TEXT NOT NULL DEFAULT ''"), ("plan_step", "INTEGER NOT NULL DEFAULT -1")):
+            if name not in columns:
+                self.db.execute(f"ALTER TABLE group_work ADD COLUMN {name} {kind}")
+                columns.add(name)
+        # A plan gives one companion several turns on the same request message, so the
+        # earlier (bot,source) key cannot express every step. Rebuild the table once for
+        # databases whose rows predate plans; children reference it by name and keep their rows.
+        if not self._plan_key():
+            self._rebuild_work_table()
+
+    def _plan_key(self):
+        """Whether the work table already distinguishes a plan's steps in its unique key."""
+        for index in self.db.execute("PRAGMA index_list(group_work)").fetchall():
+            if not index["unique"]:
+                continue
+            names = [column["name"] for column in
+                     self.db.execute(f"PRAGMA index_info('{index['name']}')").fetchall()]
+            if names == ["bot", "source", "plan", "plan_step"]:
+                return True
+        return False
+
+    def _rebuild_work_table(self):
+        self.db.execute("PRAGMA foreign_keys=OFF")
+        try:
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                self.db.execute("""CREATE TABLE group_work_new (
+                    id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms(id),
+                    bot TEXT NOT NULL REFERENCES actors(id), source TEXT NOT NULL REFERENCES messages(id),
+                    requested_by TEXT NOT NULL REFERENCES actors(id), lane TEXT NOT NULL, seq INTEGER NOT NULL,
+                    depth INTEGER NOT NULL, status TEXT NOT NULL, epoch INTEGER NOT NULL DEFAULT 0,
+                    executor TEXT, expires REAL, created TEXT NOT NULL, updated TEXT NOT NULL,
+                    mask_owner TEXT REFERENCES actors(id), mask_kind TEXT,
+                    plan TEXT NOT NULL DEFAULT '', plan_step INTEGER NOT NULL DEFAULT -1,
+                    UNIQUE (bot,source,plan,plan_step))""")
+                self.db.execute("""INSERT INTO group_work_new
+                    (id,room,bot,source,requested_by,lane,seq,depth,status,epoch,executor,expires,
+                     created,updated,mask_owner,mask_kind,plan,plan_step)
+                    SELECT id,room,bot,source,requested_by,lane,seq,depth,status,epoch,executor,expires,
+                     created,updated,mask_owner,mask_kind,plan,plan_step FROM group_work""")
+                self.db.execute("DROP TABLE group_work")
+                self.db.execute("ALTER TABLE group_work_new RENAME TO group_work")
+                for statement in WORK_INDEXES.strip().splitlines():
+                    if statement.strip():
+                        self.db.execute(statement)
+                self.db.execute("COMMIT")
+            except BaseException:
+                self.db.execute("ROLLBACK")
+                raise
+        finally:
+            self.db.execute("PRAGMA foreign_keys=ON")
+        self.db.execute("PRAGMA foreign_key_check").fetchall()
 
     def view(self, row):
         """One execution as a worker reads it, with the group grant it currently runs under."""
@@ -101,6 +161,7 @@ class GroupWork:
             (room, target, target)).fetchall()
         for row in rows:
             self.finish(room, row["bot"], row["id"], "cancelled")
+            self._plan_ended(row["id"])
 
     def revoke_bot(self, room, bot):
         """Stop what this companion still has queued or running in one group."""
@@ -108,6 +169,30 @@ class GroupWork:
             WHERE room=? AND bot=? AND status IN ('queued','running','stopping')""", (room, bot)).fetchall()
         for row in rows:
             self.finish(room, bot, row["id"], "cancelled")
+            self._plan_ended(row["id"])
+
+    def _plan_ended(self, work):
+        if self.plans is not None:
+            self.plans.execution_ended(work)
+
+    def enqueue_plan(self, room, plan, position, bot, source, requester):
+        """Queue one plan step as an ordinary execution, tagged with its plan and position."""
+        stamp, work = now(), uid()
+        seq = self.db.execute("SELECT seq FROM rooms WHERE id=?", (room,)).fetchone()[0]
+        self.db.execute("""INSERT INTO group_work
+            (id,room,bot,source,requested_by,lane,seq,depth,status,created,updated,plan,plan_step)
+            VALUES(?,?,?,?,?,'',?,0,'queued',?,?,?,?)""",
+            (work, room, bot, source, requester, int(seq), stamp, stamp, plan, position))
+        # The step's answer may hand further work on; keep the plan's request as the origin.
+        self.db.execute("INSERT OR IGNORE INTO work_chain VALUES(?,?)", (work, source))
+        self.notify(room, bot, work, "queued")
+        return work
+
+    def requeue(self, work, room, bot):
+        """Put a failed plan step's execution back in the queue for a retry."""
+        self.db.execute("""UPDATE group_work SET status='queued',executor=NULL,expires=NULL,updated=?
+            WHERE id=?""", (now(), work))
+        self.notify(room, bot, work, "queued")
 
     def enqueue_mask(self, room, message, human, bot):
         """One stand-in turn for a person a message mentions. The companion need not be a member."""
@@ -144,6 +229,8 @@ class GroupWork:
         rows = self.db.execute("SELECT id,bot FROM group_work WHERE room=? AND status IN ('queued','running','stopping')", (room,)).fetchall()
         for row in rows:
             self.finish(room,row["bot"],row["id"],"cancelled")
+        if self.plans is not None:
+            self.plans.room_closed(room)
         if self.recruitment:
             self.recruitment.retire_room(room)
 
@@ -165,6 +252,7 @@ class GroupWork:
             args += (work,)
         for row in self.db.execute(query, args).fetchall():
             self.finish(row["room"], row["bot"], row["id"], "cancelled")
+            self._plan_ended(row["id"])
 
     def next_job(self, bot, target=None, *, project=None, room=None, include_direct=False):
         self.settle_stopping()
@@ -274,6 +362,7 @@ class GroupWork:
             check(run_epoch == expected, "RUN_EPOCH_CONFLICT", 409, {"runEpoch": expected})
         if row["status"] == "queued":
             self.finish(room, row["bot"], work, "cancelled")
+            self._plan_ended(work)
         else:
             self.db.execute("UPDATE group_work SET status='stopping',updated=? WHERE id=?", (now(), work))
             self.notify(room, row["bot"], work, "stopping")
@@ -306,6 +395,7 @@ class GroupWork:
             return {}
         endings = {"complete":"completed", "fail":"failed", "cancel":"cancelled"}
         check(isinstance(action,str) and action in endings, "UNSUPPORTED_ACTION")
+        posted_id = None
         if action == "complete" and body.get("content"):
             message = {"content":body["content"], "mentions":body.get("mentions",[])}
             if row["lane"]:
@@ -316,9 +406,12 @@ class GroupWork:
             attribution = self.mask.attribution(row["mask_owner"], bot) if row["mask_owner"] else None
             posted = self.store.post(room, bot, message, depth=row["depth"]+1, origin=origin,
                                      mask_attribution=attribution)
+            posted_id = posted["id"]
             if attribution:
                 self.mask.answer(room, row["source"], row["mask_owner"], posted["id"])
         self.finish(room, bot, work, endings[action])
         if self.milestones:
             self.milestones.after_turn(row, body)
+        if row["plan"] and self.plans is not None:
+            self.plans.after_turn(row, action, posted_id)
         return {}

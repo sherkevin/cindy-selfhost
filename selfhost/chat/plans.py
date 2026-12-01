@@ -1,0 +1,379 @@
+"""A group request divided into steps, each served by one companion turn.
+
+The plan is the group's own record: it names the request message, the organizer and the
+ordered steps. Starting or continuing a step queues an ordinary execution tagged with the
+plan and its position, so the same runner, lease and stop rules apply. A step that finishes
+leaves the plan waiting for the creator's next action; the last one closes it.
+"""
+from store import ApiError, check, encode, now, string, uid
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS group_plans (
+    id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms(id),
+    source TEXT NOT NULL REFERENCES messages(id),
+    organizer TEXT NOT NULL REFERENCES actors(id),
+    creator TEXT NOT NULL REFERENCES actors(id),
+    request TEXT NOT NULL, kind TEXT NOT NULL,
+    status TEXT NOT NULL, current INTEGER,
+    revision INTEGER NOT NULL CHECK(revision>0),
+    created TEXT NOT NULL, updated TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS plan_source ON group_plans(room,source);
+CREATE INDEX IF NOT EXISTS plan_room ON group_plans(room,status,updated);
+CREATE TABLE IF NOT EXISTS group_plan_steps (
+    plan TEXT NOT NULL REFERENCES group_plans(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL, bot TEXT NOT NULL REFERENCES actors(id),
+    bot_name TEXT NOT NULL, task TEXT NOT NULL, status TEXT NOT NULL,
+    result TEXT REFERENCES messages(id),
+    PRIMARY KEY(plan,position)
+);
+"""
+
+OPEN = ("proposed", "running", "waiting")
+ACTIONS = ("start", "dismiss", "stop", "continue", "retry", "remove", "reassign", "skip")
+MAX_STEPS = 6
+MAX_REQUEST = 8000
+MAX_TASK = 2000
+_KEEP = object()
+
+
+def step_view(row):
+    result = {"position": row["position"], "botId": row["bot"],
+              "botName": row["bot_name"], "task": row["task"], "status": row["status"]}
+    if row["result"] is not None:
+        # The step's latest hand-off message (a retry replaces it).
+        result["resultMessageId"] = row["result"]
+    return result
+
+
+class Plans:
+    def __init__(self, store):
+        self.store = store
+        self.db = store.db
+        self.db.executescript(SCHEMA)
+
+    def _row(self, room, plan):
+        row = self.db.execute("SELECT * FROM group_plans WHERE room=? AND id=?",
+                              (room, plan)).fetchone()
+        check(row, "PLAN_NOT_FOUND", 404)
+        return row
+
+    def _steps(self, plan):
+        return self.db.execute("SELECT * FROM group_plan_steps WHERE plan=? ORDER BY position",
+                               (plan,)).fetchall()
+
+    def _active(self, plan, position):
+        if position is None:
+            return None
+        return self.db.execute("""SELECT id,status FROM group_work
+            WHERE plan=? AND plan_step=? AND status IN ('queued','running','stopping')
+            ORDER BY rowid DESC LIMIT 1""", (plan, position)).fetchone()
+
+    def view(self, row):
+        steps = self._steps(row["id"])
+        active = self._active(row["id"], row["current"])
+        result = {"id": row["id"], "revision": row["revision"],
+                  "source_message_id": row["source"], "request_text": row["request"],
+                  "organizer_id": row["organizer"], "creator_id": row["creator"],
+                  "status": row["status"], "current_step": row["current"],
+                  "steps": [step_view(step) for step in steps], "kind": row["kind"],
+                  "created_at": row["created"], "updated_at": row["updated"]}
+        if active is not None:
+            result["activeExecution"] = {"id": active["id"], "status": active["status"]}
+        return result
+
+    def list(self, room, actor, query):
+        if self.store.direct_room(room):
+            return []
+        ids = query.get("ids")
+        if ids is not None:
+            check(isinstance(ids, str) and len(ids) <= 5000)
+            wanted = [value for value in ids.split(",") if value]
+            check(len(wanted) <= 50 and all(0 < len(value) <= 100 for value in wanted))
+            if not wanted:
+                return []
+            placeholders = ",".join("?" for _ in wanted)
+            rows = self.db.execute(f"""SELECT * FROM group_plans WHERE room=? AND id IN ({placeholders})
+                ORDER BY created, rowid""", (room, *wanted)).fetchall()
+            return [self.view(row) for row in rows]
+        rows = self.db.execute("""SELECT * FROM group_plans WHERE room=?
+            ORDER BY (status IN ('proposed','running','waiting')) DESC, updated DESC LIMIT 50""",
+            (room,)).fetchall()
+        return [self.view(row) for row in rows]
+
+    def _joined_bot(self, room, actor, *, usable=False):
+        row = self.db.execute("""SELECT a.id,a.name,a.kind FROM members m
+            JOIN actors a ON a.id=m.actor WHERE m.room=? AND m.actor=?""", (room, actor)).fetchone()
+        check(row is not None and row["kind"] == "bot", "MEMBER_UNAVAILABLE", 409)
+        if usable:
+            # A companion whose group grant was withdrawn cannot be given another turn.
+            check(self.store.access(room, actor)[0] != "none", "MEMBER_UNAVAILABLE", 409)
+        return row
+
+    def _may_manage(self, plan, room, actor):
+        return actor == plan["creator"] or self.store.role(room, actor) in ("owner", "admin")
+
+    def create(self, room, user, actor, body):
+        check(actor == user and self.store.actor(actor)["kind"] == "human", "FORBIDDEN", 403)
+        self.store.require_active_room(room)
+        check(not self.store.direct_room(room), "GROUP_REQUIRED", 400)
+        self.store.role(room, actor)
+        check(set(body) == {"operationId", "sourceMessageId", "organizerId", "request", "steps"},
+              "UNSUPPORTED_CAPABILITY", 400)
+        source = string(body.get("sourceMessageId"), 100)
+        message = self.store.message(room, source)
+        check(not message.get("deleted") and message.get("author", {}).get("kind") != "system",
+              "INVALID_PARAMS", 400)
+        organizer = string(body.get("organizerId"), 100)
+        self._joined_bot(room, organizer)
+        request = body.get("request")
+        check(isinstance(request, str) and 0 < len(request) <= MAX_REQUEST, "INVALID_PARAMS", 400)
+        drafts = body.get("steps")
+        check(isinstance(drafts, list) and 0 < len(drafts) <= MAX_STEPS, "INVALID_PARAMS", 400)
+        steps = []
+        for draft in drafts:
+            check(isinstance(draft, dict) and set(draft) == {"botId", "task"}, "INVALID_PARAMS", 400)
+            bot = string(draft.get("botId"), 100)
+            task = draft.get("task")
+            check(isinstance(task, str) and 0 < len(task) <= MAX_TASK, "INVALID_PARAMS", 400)
+            steps.append((self._joined_bot(room, bot), task))
+        check(self.db.execute("SELECT 1 FROM group_plans WHERE room=? AND source=?",
+                              (room, source)).fetchone() is None, "PLAN_EXISTS", 409)
+        plan, stamp = uid(), now()
+        self.db.execute("""INSERT INTO group_plans
+            (id,room,source,organizer,creator,request,kind,status,current,revision,created,updated)
+            VALUES(?,?,?,?,?,?,'work','proposed',NULL,1,?,?)""",
+            (plan, room, source, organizer, actor, request, stamp, stamp))
+        for position, (bot, task) in enumerate(steps):
+            self.db.execute("""INSERT INTO group_plan_steps
+                (plan,position,bot,bot_name,task,status) VALUES(?,?,?,?,?,'pending')""",
+                (plan, position, bot["id"], bot["name"], task))
+        row = self._row(room, plan)
+        self._attach_card(row)
+        self._emit(row, "proposed")
+        return self.view(row)
+
+    def act(self, room, user, actor, plan_id, body):
+        self.store.require_active_room(room)
+        check(not self.store.direct_room(room), "GROUP_REQUIRED", 400)
+        action = body.get("action")
+        check(isinstance(action, str) and action in ACTIONS, "UNSUPPORTED_ACTION", 400)
+        allowed = {"operationId", "expectedRevision", "action"}
+        if action in ("remove", "reassign", "skip"):
+            allowed.add("position")
+        if action == "reassign":
+            allowed.add("botId")
+        if action == "skip":
+            allowed.add("executionId")
+        check(set(body) <= allowed, "INVALID_PARAMS", 400)
+        expected = body.get("expectedRevision")
+        check(type(expected) is int and expected >= 1, "INVALID_PARAMS", 400)
+        plan = self._row(room, plan_id)
+        check(expected == plan["revision"], "REVISION_CONFLICT", 409,
+              {"revision": plan["revision"]})
+        if action == "stop":
+            # Ending a plan ends its unfinished steps too, so only the person who asked for it
+            # may do so; group management alone never cancels somebody else's companions.
+            check(actor == plan["creator"], "ROLE_REQUIRED", 403)
+        else:
+            check(self._may_manage(plan, room, actor), "ROLE_REQUIRED", 403)
+        position = body.get("position")
+        if action in ("remove", "reassign"):
+            check(type(position) is int and 0 <= position <= 11, "INVALID_PARAMS", 400)
+        if action == "start":
+            check(plan["status"] == "proposed", "PLAN_CLOSED", 409)
+            steps = self._steps(plan["id"])
+            for step in steps:
+                self._joined_bot(room, step["bot"], usable=True)
+            self._begin(plan, 0, steps[0])
+            self._changed(plan, status="running", current=0)
+        elif action == "dismiss":
+            check(plan["status"] == "proposed", "PLAN_CLOSED", 409)
+            self._changed(plan, status="dismissed")
+        elif action == "stop":
+            check(plan["status"] in OPEN, "PLAN_CLOSED", 409)
+            # Close first: what settles from here on must not reopen the steps.
+            self._changed(plan, status="stopped")
+            self._cancel_active(plan)
+        elif action == "continue":
+            check(plan["status"] == "waiting" and plan["current"] is not None, "PLAN_CLOSED", 409)
+            steps = self._steps(plan["id"])
+            current = plan["current"]
+            check(current < len(steps) and steps[current]["status"] == "done", "PLAN_CLOSED", 409)
+            following = current + 1
+            check(following < len(steps) and steps[following]["status"] == "pending",
+                  "PLAN_CLOSED", 409)
+            self._joined_bot(room, steps[following]["bot"], usable=True)
+            self._begin(plan, following, steps[following])
+            self._changed(plan, status="running", current=following)
+        elif action == "retry":
+            check(plan["status"] == "waiting" and plan["current"] is not None, "PLAN_CLOSED", 409)
+            steps = self._steps(plan["id"])
+            current = plan["current"]
+            check(current < len(steps) and steps[current]["status"] == "failed", "PLAN_CLOSED", 409)
+            self._joined_bot(room, steps[current]["bot"], usable=True)
+            self._begin(plan, current, steps[current], reuse=True)
+            self._changed(plan, status="running")
+        elif action == "remove":
+            check(plan["status"] == "proposed", "PLAN_CLOSED", 409)
+            steps = self._steps(plan["id"])
+            check(len(steps) > 1, "INVALID_PARAMS", 400)
+            check(position < len(steps), "INVALID_PARAMS", 400)
+            self.db.execute("DELETE FROM group_plan_steps WHERE plan=? AND position=?",
+                            (plan["id"], position))
+            self.db.execute("""UPDATE group_plan_steps SET position=position-1
+                WHERE plan=? AND position>?""", (plan["id"], position))
+            self._changed(plan)
+            self._refresh_card(plan)
+        elif action == "reassign":
+            bot_id = body.get("botId")
+            check(isinstance(bot_id, str) and 0 < len(bot_id) <= 100, "INVALID_PARAMS", 400)
+            steps = self._steps(plan["id"])
+            check(position < len(steps), "INVALID_PARAMS", 400)
+            step = steps[position]
+            check(plan["status"] == "proposed" or
+                  (plan["status"] == "waiting" and step["status"] in ("pending", "failed")),
+                  "PLAN_CLOSED", 409)
+            bot = self._joined_bot(room, bot_id)
+            self.db.execute("""UPDATE group_plan_steps SET bot=?,bot_name=? WHERE plan=? AND position=?""",
+                            (bot["id"], bot["name"], plan["id"], position))
+            self._changed(plan)
+            self._refresh_card(plan)
+        else:
+            # Skipping belongs to a turn-taking queue, which this service does not offer.
+            raise ApiError(409, "PLAN_CLOSED")
+        return self.view(self._row(room, plan["id"]))
+
+    def _begin(self, plan, position, step, *, reuse=False):
+        room, work = plan["room"], self.store.work
+        if not reuse and self._latest(plan, position) is not None:
+            raise ApiError(409, "PLAN_CLOSED")
+        if reuse:
+            latest = self.db.execute("""SELECT id,status FROM group_work WHERE plan=? AND plan_step=?
+                ORDER BY rowid DESC LIMIT 1""", (plan["id"], position)).fetchone()
+            if latest is not None and latest["status"] in ("queued", "running", "stopping"):
+                raise ApiError(409, "PLAN_CLOSED")
+            if latest is None:
+                work.enqueue_plan(room, plan["id"], position, step["bot"], plan["source"],
+                                  plan["creator"])
+            else:
+                # A failed step may have been handed to another companion before its retry.
+                self.db.execute("UPDATE group_work SET bot=? WHERE id=?",
+                                (step["bot"], latest["id"]))
+                work.requeue(latest["id"], room, step["bot"])
+        else:
+            work.enqueue_plan(room, plan["id"], position, step["bot"], plan["source"],
+                              plan["creator"])
+        self.db.execute("UPDATE group_plan_steps SET status='running' WHERE plan=? AND position=?",
+                        (plan["id"], position))
+
+    def _cancel_active(self, plan):
+        if plan["current"] is None:
+            return
+        active = self._active(plan["id"], plan["current"])
+        if active is None:
+            return
+        if active["status"] == "queued":
+            self.store.work.finish(plan["room"], self._steps(plan["id"])[plan["current"]]["bot"],
+                                   active["id"], "cancelled")
+        elif active["status"] == "running":
+            self.db.execute("UPDATE group_work SET status='stopping',updated=? WHERE id=?",
+                            (now(), active["id"]))
+            self.store.work.notify(plan["room"], self._steps(plan["id"])[plan["current"]]["bot"],
+                                   active["id"], "stopping")
+
+    def _changed(self, plan, *, status=None, current=_KEEP):
+        assignments, args = ["revision=revision+1", "updated=?"], [now()]
+        if status is not None:
+            assignments.append("status=?")
+            args.append(status)
+        if current is not _KEEP:
+            assignments.append("current=?")
+            args.append(current)
+        args.append(plan["id"])
+        self.db.execute(f"UPDATE group_plans SET {','.join(assignments)} WHERE id=?", args)
+        row = self.db.execute("SELECT status FROM group_plans WHERE id=?", (plan["id"],)).fetchone()
+        self._emit({"id": plan["id"], "room": plan["room"]}, row["status"])
+
+    def _emit(self, plan, status=None):
+        self.store.emit("conversation:" + plan["room"], "plan.changed", plan["id"],
+                        {"status": status, "conversationId": plan["room"]})
+
+    def _latest(self, plan, position):
+        return self.db.execute("""SELECT id FROM group_work WHERE plan=? AND plan_step=?
+            ORDER BY rowid DESC LIMIT 1""", (plan["id"], position)).fetchone()
+
+    def after_turn(self, work, action, posted_id):
+        """A plan step's execution settled through its runner."""
+        plan = self.db.execute("SELECT * FROM group_plans WHERE id=?", (work["plan"],)).fetchone()
+        if plan is None or plan["status"] not in OPEN or plan["current"] != work["plan_step"]:
+            return
+        latest = self._latest(plan, work["plan_step"])
+        if latest is None or latest["id"] != work["id"]:
+            return
+        step = self.db.execute("SELECT * FROM group_plan_steps WHERE plan=? AND position=?",
+                               (plan["id"], work["plan_step"])).fetchone()
+        if step is None or step["status"] != "running":
+            return
+        if action == "complete":
+            self.db.execute("""UPDATE group_plan_steps SET status='done',result=?
+                WHERE plan=? AND position=?""", (posted_id, plan["id"], work["plan_step"]))
+            final = work["plan_step"] == len(self._steps(plan["id"])) - 1
+            self._changed(plan, status="done" if final else "waiting")
+        elif action in ("fail", "cancel"):
+            self.db.execute("UPDATE group_plan_steps SET status='failed' WHERE plan=? AND position=?",
+                            (plan["id"], work["plan_step"]))
+            self._changed(plan, status="waiting")
+
+    def execution_ended(self, work):
+        """An execution was cancelled or settled by its lease, outside the plan's own actions."""
+        row = self.db.execute("SELECT * FROM group_work WHERE id=?", (work,)).fetchone()
+        if row is None or not row["plan"]:
+            return
+        plan = self.db.execute("SELECT * FROM group_plans WHERE id=?", (row["plan"],)).fetchone()
+        if plan is None or plan["status"] not in OPEN or plan["current"] != row["plan_step"]:
+            return
+        latest = self._latest(plan, row["plan_step"])
+        if latest is None or latest["id"] != row["id"]:
+            return
+        step = self.db.execute("SELECT * FROM group_plan_steps WHERE plan=? AND position=?",
+                               (plan["id"], row["plan_step"])).fetchone()
+        if step is None or step["status"] != "running":
+            return
+        self.db.execute("UPDATE group_plan_steps SET status='failed' WHERE plan=? AND position=?",
+                        (plan["id"], row["plan_step"]))
+        self._changed(plan, status="waiting")
+
+    def room_closed(self, room):
+        """Archiving or dissolving a group ends the arrangements still open in it."""
+        rows = self.db.execute("SELECT * FROM group_plans WHERE room=? AND status IN ('proposed','running','waiting')",
+                               (room,)).fetchall()
+        for plan in rows:
+            self._changed(plan, status="stopped")
+
+    def _attach_card(self, plan):
+        message = self.store.message(plan["room"], plan["source"])
+        fallback = "\n".join(f"{index + 1}. {bot['bot_name']}: {bot['task']}"
+                             for index, bot in enumerate(self._steps(plan["id"])))
+        card = {"type": "card", "namespace": "cindy.plan", "schemaRevision": 1,
+                "data": {"planId": plan["id"]}, "fallback": fallback}
+        message["content"] = list(message.get("content", [])) + [card]
+        self._save_card(plan["room"], plan["source"], message)
+
+    def _refresh_card(self, plan):
+        message = self.store.message(plan["room"], plan["source"])
+        card = next((block for block in message.get("content", [])
+                     if isinstance(block, dict) and block.get("type") == "card"
+                     and block.get("namespace") == "cindy.plan"
+                     and block.get("data", {}).get("planId") == plan["id"]), None)
+        if card is None:
+            return
+        card["fallback"] = "\n".join(f"{index + 1}. {step['bot_name']}: {step['task']}"
+                                     for index, step in enumerate(self._steps(plan["id"])))
+        self._save_card(plan["room"], plan["source"], message)
+
+    def _save_card(self, room, source, message):
+        message["revision"] = int(message.get("revision", 1)) + 1
+        self.db.execute("UPDATE messages SET body=? WHERE room=? AND id=?",
+                        (encode(message), room, source))
+        self.store.emit("conversation:" + room, "message.updated", source, {"message": message})

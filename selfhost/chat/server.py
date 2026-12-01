@@ -118,8 +118,13 @@ def route(store, user, actor, method, parts, query, body, device=None):
             return store.snapshot(room,actor)
         if resource == "executions" and method == "GET":
             return store.work.list_room(room)
-        if resource == "plans" and method == "GET":
-            return []
+        if resource == "plans":
+            if method == "GET":
+                return store.plans.list(room, actor, query)
+            if method == "POST":
+                return store.plans.create(room, user, actor, body)
+    if resource == "plans" and len(tail) == 1 and method == "POST":
+        return store.plans.act(room, user, actor, tail[0], body)
     raise ApiError(404, "NOT_FOUND")
 
 

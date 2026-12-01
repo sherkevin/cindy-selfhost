@@ -139,3 +139,17 @@ A05 由「未验」升为「局部」，矩阵 **10 已验 / 13 局部 / 57 未�
 边界：没有计划接口，桌面端「停止全部」里先停计划那一步在本服务里没有对象；「群里的 Cindy」不存在，取消等待助手电脑的路径无对应场景；原生停止按钮、device-link 与真实模型未验。
 
 复跑：安装 `requirements.txt` 与 `requirements-invitations.txt`，在 `selfhost/chat` 执行 `python -m unittest -v test_work_control`；原版场景在仓库根执行 `python selfhost/tests/upstream_stop_control.py --upstream <v0.1.150 源码> --node <node> --esbuild <esbuild>`。
+
+## 2026-12-02 群计划（C07 局部补全）
+
+固定 v0.1.150 的桌面端与移动端都不会自己创建计划，但都会读取计划、渲染请求消息上的 `cindy.plan` 卡片，并用自己的 `actPlan` 发起 `start/stop/dismiss/continue/retry/skip/remove/reassign`。本轮按客户端实际字段实现：`POST /v1/conversations/{id}/plans` 在一条已有请求消息上建立工作型计划，正文为 `{sourceMessageId, organizerId, request, steps:[{botId, task}]}`，1–6 步；`GET /plans` 返回开放计划优先的最近 50 条，`?ids=` 按编号读回已关闭计划；`POST /plans/{planId}` 的每个动作都必须带 `expectedRevision`，旧版本返回 `409 REVISION_CONFLICT` 并在 `error.details.revision` 给出当前值。
+
+计划不是另一套执行系统：开始一步只是入队一条普通执行，带 `plan_id` 与 `plan_step`，领取、90 秒租约、心跳与停止规则原样复用。某步完成后记录结果消息，计划转 `waiting`，最后一步完成转 `done`；失败或取消转 `waiting`，`retry` 复用该步原有执行行并把 `epoch` 加一，`reassign` 后由新伙伴执行。只有创建者能 `stop` 计划（它会停掉别人伙伴的当前一轮，群主/管理员身份不够）；其他动作允许创建者或群主/管理员。移除步骤、重派伙伴会同步刷新卡片 fallback；移出执行步骤的伙伴或撤掉其本群权限会让该步失败并回到等待。归档与解散把本群所有开放计划关为 `stopped`，之后执行端再回写也不会重开。
+
+开发中自身错误五处：测试把重放用的固定操作 ID 用在已有计划的源消息上，先撞 `409 PLAN_EXISTS`（改用新源消息并分别验证重放与重复创建）；`expectedRevision` 缺省时误传 `expected:null` 而不是省略字段（改为最小正文并期望 400）；连续重派用了动作前的旧修订（改为每次动作后重取计划）；重派后执行行仍属于旧伙伴，新伙伴领取不到（在重试路径同时把执行的 `bot` 改成步骤当前伙伴）；`room_closed` 在遍历游标上直接更新（改为先 `fetchall()`）。另补两处防护：非复用的 `_begin` 若同一步已有执行行则拒绝，避免唯一键冲突变成 500；创建时的事件带上 `proposed` 状态而不是空值。原生场景还有两处测试自身错误：打包时未启用展示层替身，`chatGroupView` 调到被禁用的翻译函数；完成首步后仍拿旧页面对象断言消息数（改为重新加载并重建视图）。
+
+专项 10/10；完整后端 **22 模块 / 136 项全部通过，0 失败、0 跳过**（658.5 秒）。原版 v0.1.150 未修改的移动端 `chatServerClient.ts` 走它自己的 `load`、`actPlan`、`stop`，真实 HTTPS 与 SQLite，75 次实际请求，其中计划读取 12 次、创建与动作 10 次：请求消息出现 `kind:"plan"` 卡片且 `planId` 与计划一致；`start` 后执行带正确的 `plan_id/plan_step` 并可领取，完成后计划 `waiting` 且答案落群；`continue` 由第二位伙伴完成，计划 `done` 且不再出现在开放计划中；`remove`、`reassign`、`dismiss` 生效并刷新卡片；客户端的 `stop(room,'stop-all')` 先停计划再停执行，计划 `stopped`、执行 `stopping`，执行端 `cancel` 后结算；`?ids=` 仍能读回已停止计划。矩阵维持 **10 已验 / 13 局部 / 57 未验**：C07 的计划、顺序分工、失败重试与停止已有，但验收还要求真实双引擎并行、返工、审核与人工验收。[功能说明](../chat/PLANS.zh-CN.md) · [机器可读结果](../tests/plans-20261202.json)
+
+边界：没有 talk 计划与 `skip`（本服务不提供轮流发言的群能力，固定客户端也不会为工作型计划发跳过）；没有计划评论消息、带模型的规划器、桌面端 `deferExecution` 计划保留；执行端是合成执行器，不验证模型质量、双引擎并行、返工与人工验收；原生计划窗口没有点过。
+
+复跑：安装 `requirements.txt` 与 `requirements-invitations.txt`，在 `selfhost/chat` 执行 `python -m unittest -v test_plans`；原版场景在仓库根执行 `python selfhost/tests/upstream_plans.py --upstream <v0.1.150 源码> --workspace <data3 可写目录> --node <node> --esbuild <esbuild>`。

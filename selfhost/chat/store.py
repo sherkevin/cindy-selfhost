@@ -1,6 +1,7 @@
 """Independent implementation of the public Cindy desktop/mobile group chat contract."""
 import hashlib
 import json
+import os
 import secrets
 import sqlite3
 import uuid
@@ -180,6 +181,9 @@ class Store:
             if "speaking_mode" not in columns:
                 self.db.execute("ALTER TABLE room_settings ADD COLUMN speaking_mode TEXT NOT NULL DEFAULT 'auto'")
         self.share_invites = None
+        # A deployment flag, not a room setting: §4.0 replaces the discussion rounds with a
+        # server-driven turn queue and is advertised to clients as `groupSingleSpeaker`.
+        self.single_speaker = os.environ.get("AINDY_SINGLE_SPEAKER") == "1"
         from auth import EmailAuth
         self.auth = EmailAuth(self)
         from work_queue import GroupWork
@@ -283,6 +287,13 @@ class Store:
             JOIN actors a ON a.id=m.actor WHERE m.room=? AND a.kind='bot'
             ORDER BY m.rowid""", (room,))]
 
+    def start_replies(self, room, message):
+        """Answer a released or ordinary request by the dispatch the deployment declares."""
+        targets = self.response_targets(room, message)
+        if self.single_speaker:
+            return self.work.start_talk(room, message, targets)
+        return self.work.start_discussion(room, message, targets)
+
     def response_targets(self, room, message):
         """Who one group message wakes under the room's reply mode.
 
@@ -303,10 +314,9 @@ class Store:
                                    (room,)).fetchone()
         if (settings["response_mode"] if settings else "all") != "all":
             return []
-        # This server does not declare groupSingleSpeaker, so a group follows §4.1: every
-        # answering companion gets a turn, in a topic as in the main timeline. The topic
-        # exception (only the first companion) belongs to the §4.0 queue, which is not
-        # implemented here.
+        # Who actually answers is settled by the dispatch: §4.1 gives every companion a turn
+        # in a discussion round, while a §4.0 server queues the main timeline and lets only
+        # the first companion answer a topic that names nobody (work_queue.start_talk).
         return self.answering_bots(room)
 
     def dissolution(self, room):
@@ -798,9 +808,11 @@ class Store:
             return result
         direct = self.direct_room(room)
         if not direct and depth == 0 and a["kind"] == "human":
-            # A new person's message supersedes the discussion the group was in the middle of
-            # (§4.2): its queued turns are withdrawn instead of answering an older question.
-            self.work.end_rounds(room)
+            if not self.single_speaker:
+                # A new person's message supersedes the discussion the group was in the middle
+                # of (§4.2): its queued turns are withdrawn instead of answering an older
+                # question. A §4.0 queue settles per message in start_talk instead.
+                self.work.end_rounds(room)
             # It also ends an arrangement still being decided for an older request; that
             # request's two-minute fallback must not answer a question the group moved past.
             # This message's own hold, if any, is recorded below and is not touched.
@@ -821,10 +833,9 @@ class Store:
             if a["kind"] == "human":
                 self.mask.took_over(room, actor)
             if depth == 0 and a["kind"] == "human":
-                # This message opens a round: the companions answer it, then talk it over in
-                # up to three circles (bot-group-chat.md §4.2). A companion's own answer hands
-                # work on immediately instead, and never starts a second round.
-                self.work.start_discussion(room, result, self.response_targets(room, result))
+                # §4.2 opens a discussion round on a server that does not declare the queue;
+                # §4.0 gives the same message one turn at a time and no automatic circles.
+                self.start_replies(room, result)
             else:
                 self.work.enqueue(room,result,depth,origin,source_round=source_round)
             if mask_attribution is None:
@@ -856,6 +867,12 @@ class Store:
             self.role(room, actor)
             if body.get("automatic", False):
                 return message
+            if self.single_speaker:
+                # §4.0 has no circles. An old client's 继续讨论 only asks the named companions,
+                # or the first answering one, for one more ordinary turn; it never opens a queue.
+                targets = message["mentions"] or self.answering_bots(room)[:1]
+                self.work.enqueue(room, message, 0, None, targets=targets, slot=uid())
+                return message
             # Not a held request — or one that already ran the round its release opened: this is
             # 「继续讨论」 on a finished one (§4.2). Any member may continue it; the same
             # companions answer again in the same order, taking turns with a fresh quota. A
@@ -872,7 +889,7 @@ class Store:
         # A plan owns this request now; only a released request wakes companions.
         if not self.db.execute("SELECT 1 FROM group_plans WHERE room=? AND source=?",
                                (room, message_id)).fetchone():
-            self.work.start_discussion(room, message, self.response_targets(room, message))
+            self.start_replies(room, message)
             self.mask.offer(room, message)
         return message
 
@@ -956,8 +973,7 @@ class Store:
                     # A newer message already opened a round; an older held request must not
                     # run a second one beside it (§4.2: one question at a time).
                     continue
-                self.work.start_discussion(row["room"], message,
-                                           self.response_targets(row["room"], message))
+                self.start_replies(row["room"], message)
                 self.mask.offer(row["room"], message)
                 released += 1
         return released

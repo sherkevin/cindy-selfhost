@@ -235,3 +235,17 @@ A05 由「未验」升为「局部」，矩阵 **10 已验 / 13 局部 / 57 未�
 边界：桌面与移动图形界面未运行；服务端群没有 `round-end` 分隔线和继续按钮；没有讨论队列卡、§4.0 单发言队列与「群里的 Cindy」；额度只计轮次调度，手交回复不占额度；执行端是合成 worker，不验证模型质量、真实多引擎协作与人工验收。矩阵维持 **10 已验 / 13 局部 / 57 未验**，C07 仍为局部。
 
 复跑：安装 `requirements.txt` 与 `requirements-invitations.txt`，在 `selfhost/chat` 执行 `python -m unittest -v test_discussion_rounds`；原版场景在仓库根执行 `python selfhost/tests/upstream_discussion_rounds.py --upstream <v0.1.150 源码> --esbuild <esbuild>`，负向加 `AINDY_ROUND_PROBE=1`。
+
+## 2026-12-02 单发言队列：一次只有一位伙伴说话（C07 局部补全）
+
+固定 v0.1.150 的产品规则把服务器群写成可执行的队列（`docs/product-rules/bot-group-chat.md` §4.0，约 211–262 行）：服务端声明 `capabilities.groupSingleSpeaker: 1` 后，§4.0 取代 §4.1–4.2 的回答者选择、同时想与自动续圈。本服务此前不声明，群消息一直按讨论轮次派发。本轮实现该能力，作为部署级开关：`AINDY_SINGLE_SPEAKER=1` 时 `/me` 声明能力，所有人类群消息由 `work_queue.start_talk` 派发；不设置时保持原讨论轮次，既有部署行为不变。
+
+队列复用既有计划表：一张 `kind='talk'` 卡，每位被唤醒伙伴一步，`task` 为空，答案是独立消息。主群点名多位、或 `all` 群无点名时建卡；只有一位可答伙伴直接回答，不建卡；`mentioned` 群无点名保持安静，也不动正在等待的队列；话题不建队列，点名多位依次回答，`all` 无点名只排第一位。服务端自动接续前 5 步，第 6 步起转 `waiting`，客户端 `continue` 释放下一步；等待中的队列遇到新问题先结束旧队列再另排；卡片运行中收到发起人/管理员在 `all` 群的无点名消息时记入 `group_plan_notes`，不另开卡；`NO_REPLY` 用显式 `resultMessageId: null` 表达，客户端据此显示「跳过」。卡片级停止要求发起人且每个未完成步骤的伙伴都属于本人，单条执行停止仍只允许伙伴主人；群主/管理员不获得额外停止权。
+
+开发中自身错误三处：新消息取代旧请求时，`end_rounds` 与「释放更早暂存」原本同处一个条件，开启单发言后被一起跳过，更早的 `deferExecution` 请求会在两分钟兜底时另答，拆开条件并补测试；`plans.act` 里「跳过属于本服务不提供的队列」的注释已过期，改为说明未声明 `supportsPendingSkip`；新增测试最初按 `request` 读取计划视图，实际字段是 `request_text`，修正后通过。
+
+专项 16/16；完整后端 **27 模块 / 199 项全部通过，0 失败、0 跳过**（727.737 秒），套件未设置 `AINDY_SINGLE_SPEAKER`，新模块自行打开开关。矩阵维持 **10 已验 / 13 局部 / 57 未验**，C07 仍为局部：真实双引擎、独立执行机与原生界面未验。[单发言队列](../chat/SINGLE-SPEAKER.zh-CN.md) · [机器可读结果](../tests/single-speaker-20261202.json)
+
+边界：能力位默认关闭；补充话只记入卡片，领取执行的返回里没有补充内容，不能中断正在进行的模型调用；`supportsPendingSkip` 未声明，「跳过」不可用；卡片停止没有「只停自己的那几步、其余继续」；「群里的 Cindy」分支未实现；工作安排卡 §7.4 沿用旧实现；真实桌面/手机界面未端到端驱动，证据是固定客户端源码契约与后端真实 HTTP/SQLite 测试；执行端是合成执行器，不验证模型质量、真实双引擎协作与人工验收。
+
+复跑：安装 `requirements.txt` 与 `requirements-invitations.txt`，在 `selfhost/chat` 执行 `AINDY_SINGLE_SPEAKER=1 python -m unittest -v test_single_speaker`。

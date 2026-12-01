@@ -1,0 +1,71 @@
+{
+  "observedDate": "2026-12-02",
+  "base": "e327510b0776ceffa801bd423da4737868251d6c",
+  "upstreamTarget": "v0.1.150",
+  "scope": "§4.0 single-speaker groups: one companion speaks at a time behind a server-driven turn queue",
+  "productRules": {
+    "file": "docs/product-rules/bot-group-chat.md",
+    "section": "§4.0 (2026-10-21, lines ~211-262)",
+    "stopOwnership": "§4.0 2026-11-16 revision: a personal companion stops only for its owner; group owner/admin get no extra stop rights; a whole card stops only when every unfinished step is the caller's to stop",
+    "capability": "declared as /me.capabilities.groupSingleSpeaker = 1; without it §4.1-4.2 keep applying"
+  },
+  "desktopContract": {
+    "file": "apps/desktop/src/main/maker-ipc/chatServer.ts",
+    "lines": {
+      "1332": "singleSpeaker = me.capabilities?.groupSingleSpeaker === 1",
+      "2729": "a single-speaker group is projected as singleSpeaker: true, with supportsDivision when independentReplies is off",
+      "3455": "continueDiscussion is not offered in a single-speaker group",
+      "5197": "a talk queue waiting for 继续 is ended before an explicit 安排分工",
+      "5204": "an unaddressed message is not routed to a waiting talk queue's comment route",
+      "5208": "with single speaker, only 分工 or words about the caller's proposed card hold the request (deferExecution)",
+      "2908, 2930": "a single-speaker server cannot cancel the halt; a failed explicit arrangement releases the held request through messages/{id}/continue instead"
+    }
+  },
+  "backend": {
+    "tests": 16,
+    "passed": 16,
+    "failed": 0,
+    "skipped": 0,
+    "checks": [
+      "/me declares groupSingleSpeaker: 1 when AINDY_SINGLE_SPEAKER=1",
+      "naming three companions opens one talk card and the server runs all three turns to done",
+      "the first five turns run by themselves and the sixth waits for continue",
+      "a single answering companion replies without a card",
+      "a mentioned-only group stays silent for a message that names nobody",
+      "a waiting queue is replaced by a new request naming two companions",
+      "a waiting queue is also replaced by a single name",
+      "a topic answers named companions in order without a queue; an unaddressed topic picks only the first",
+      "a message during a turn wakes companions without opening another card",
+      "the organizer's unaddressed words join the turn that is answering (note_message_ids, no new execution)",
+      "a released held request opens the queue rather than a discussion round",
+      "a new question cancels an older held request so its two-minute fallback cannot answer beside the queue",
+      "an old client's 继续讨论 asks one more ordinary turn without a queue",
+      "stopping the queue stops the turn it is answering; a late complete is 409",
+      "a card stop requires its creator and every unfinished step's companion owner; the queue keeps running otherwise",
+      "a NO_REPLY turn is done with an explicit null resultMessageId and the queue advances"
+    ]
+  },
+  "regression": {
+    "suites": 27,
+    "tests": 199,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 727.737,
+    "note": "AINDY_SINGLE_SPEAKER unset for the whole suite; the new module patches the environment itself"
+  },
+  "boundaries": [
+    "The capability is opt-in: a deployment keeps §4.1-4.2 rounds until started with AINDY_SINGLE_SPEAKER=1",
+    "A supplemental note is recorded on the card but is not injected into a running model call; the claim payload carries no note text",
+    "supportsPendingSkip is not declared, so skipping a queued turn is unavailable",
+    "A card stop has no partial mode: it refuses when any unfinished step belongs to another person; per-execution stop remains owner-only",
+    "The group's Cindy branch (groupAssistantDevice) is not implemented",
+    "Work cards keep their existing §7.4 supplement/rework path",
+    "The desktop and mobile graphical interfaces were not driven end to end; evidence is the pinned client source contract plus real HTTP/SQLite tests",
+    "The executor is a synthetic worker; model quality, real dual engines and human acceptance are not verified"
+  ],
+  "artifacts": {
+    "document": "selfhost/chat/SINGLE-SPEAKER.zh-CN.md",
+    "tests": "selfhost/chat/test_single_speaker.py",
+    "fullRun": "verify/aindy-integration-20261201/single-speaker-full-05/full.log"
+  }
+}

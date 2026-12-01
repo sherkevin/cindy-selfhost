@@ -40,6 +40,9 @@ CREATE INDEX IF NOT EXISTS plan_notes_order ON group_plan_notes(plan,created);
 OPEN = ("proposed", "running", "waiting")
 ACTIONS = ("start", "dismiss", "stop", "continue", "retry", "remove", "reassign", "skip")
 MAX_STEPS = 6
+# The first five turns of a talk queue go on by themselves; the sixth and later wait for the
+# person to press 继续 (bot-group-chat.md §4.0).
+TALK_AUTO = 5
 MAX_REQUEST = 8000
 MAX_TASK = 2000
 _KEEP = object()
@@ -48,9 +51,9 @@ _KEEP = object()
 def step_view(row):
     result = {"position": row["position"], "botId": row["bot"],
               "botName": row["bot_name"], "task": row["task"], "status": row["status"]}
-    if row["result"] is not None:
-        # The step's latest hand-off message (a retry replaces it).
-        result["resultMessageId"] = row["result"]
+    # A talk turn that answered NO_REPLY has no message; the pinned client shows it as skipped
+    # only when the field is explicitly null, so always report it.
+    result["resultMessageId"] = row["result"]
     return result
 
 
@@ -121,7 +124,7 @@ class Plans:
             check(self.store.access(room, actor)[0] != "none", "MEMBER_UNAVAILABLE", 409)
         return row
 
-    def _may_manage(self, plan, room, actor):
+    def may_manage(self, plan, room, actor):
         return actor == plan["creator"] or self.store.role(room, actor) in ("owner", "admin")
 
     def create(self, room, user, actor, body):
@@ -182,6 +185,71 @@ class Plans:
         self._emit(row, "proposed")
         return self.view(row)
 
+    def open_card(self, room):
+        """The card the group is working through, if any (discussion queue or arrangement)."""
+        return self.db.execute("""SELECT * FROM group_plans WHERE room=?
+            AND status IN ('proposed','running','waiting') ORDER BY rowid LIMIT 1""",
+            (room,)).fetchone()
+
+    def close_waiting_talk(self, room):
+        """A qualifying new message replaces a queue that was waiting for 继续."""
+        rows = self.db.execute("""SELECT * FROM group_plans WHERE room=? AND kind='talk'
+            AND status='waiting' ORDER BY rowid""", (room,)).fetchall()
+        for old in rows:
+            self._changed(old, status="stopped")
+            self._cancel_active(old)
+        return bool(rows)
+
+    def supplement(self, room, plan, message):
+        """Hand words the organizer added mid-queue to the turn that is answering them.
+
+        §4.0: while a discussion turn is running, an unaddressed message from the organizer
+        (or an admin) in an "all" group is a supplement to that turn, not a new question. The
+        message already sits in the timeline; this records the link the client shows. A live
+        runner learns about it with the next claim; an answer already under way cannot be
+        interrupted by this server.
+        """
+        check(plan["kind"] == "talk" and plan["status"] == "running", "PLAN_CLOSED", 409)
+        check(plan["current"] is not None, "PLAN_CLOSED", 409)
+        active = self._active(plan["id"], plan["current"])
+        during = 1 if active is not None and active["status"] == "running" else 0
+        self.db.execute("""INSERT OR IGNORE INTO group_plan_notes
+            (plan,message,position,created,during_turn) VALUES(?,?,?,?,?)""",
+            (plan["id"], message["id"], plan["current"], now(), during))
+        self._emit(plan, plan["status"])
+
+    def open_talk(self, room, message, targets):
+        """Open the server's turn-taking queue for a request that wakes several companions.
+
+        §4.0: one companion speaks at a time. The first five turns go on by themselves and
+        the sixth waits for 继续. The caller closes a queue that was waiting for 继续 and
+        keeps messages posted while a turn is running out of a second queue.
+        """
+        check(self.store.single_speaker)
+        self.store.require_active_room(room)
+        check(not self.store.direct_room(room), "GROUP_REQUIRED", 400)
+        check(len(targets) > 1)
+        open_rows = self.db.execute("""SELECT * FROM group_plans WHERE room=?
+            AND status IN ('proposed','running','waiting') ORDER BY rowid""", (room,)).fetchall()
+        check(not open_rows, "PLAN_OPEN", 409)
+        text = "".join(block.get("text", "") for block in message.get("content", [])
+                       if isinstance(block, dict) and block.get("type") == "text")
+        plan, stamp = uid(), now()
+        self.db.execute("""INSERT INTO group_plans
+            (id,room,source,organizer,creator,request,kind,status,current,revision,created,updated)
+            VALUES(?,?,?,?,?,?,'talk','running',0,1,?,?)""",
+            (plan, room, message["id"], message["authorId"], message["authorId"],
+             text[:MAX_REQUEST] or "…", stamp, stamp))
+        for position, bot in enumerate(targets):
+            self.db.execute("""INSERT INTO group_plan_steps
+                (plan,position,bot,bot_name,task,status) VALUES(?,?,?,?,'','pending')""",
+                (plan, position, bot["id"], bot["name"]))
+        row = self._row(room, plan)
+        self._attach_card(row)
+        self._begin(row, 0, self._steps(plan)[0])
+        self._emit(row, "running")
+        return plan
+
     def comment(self, room, user, actor, plan_id, body):
         """Add the requester's words to the step the plan is working on.
 
@@ -195,7 +263,10 @@ class Plans:
         check(not self.store.direct_room(room), "GROUP_REQUIRED", 400)
         plan = self._row(room, plan_id)
         check(plan["status"] in ("running", "waiting"), "PLAN_CLOSED", 409)
-        check(self._may_manage(plan, room, actor), "ROLE_REQUIRED", 403)
+        # A talk queue waiting for 继续 takes a new request, not a rework of the last answer.
+        if plan["kind"] == "talk":
+            check(plan["status"] == "running", "PLAN_CLOSED", 409)
+        check(self.may_manage(plan, room, actor), "ROLE_REQUIRED", 403)
         check(plan["current"] is not None, "PLAN_CLOSED", 409)
         check(not body.get("deferExecution"), "INVALID_PARAMS", 400)
         steps = self._steps(plan["id"])
@@ -242,8 +313,13 @@ class Plans:
             # Ending a plan ends its unfinished steps too, so only the person who asked for it
             # may do so; group management alone never cancels somebody else's companions.
             check(actor == plan["creator"], "ROLE_REQUIRED", 403)
+            if self.store.single_speaker:
+                # §4.0 stop ownership: a personal companion only obeys its owner. Stopping part
+                # of a card is not implemented, so a card spanning several owners is refused
+                # rather than cancelling turns the caller does not own.
+                check(self._stops_all_itself(plan, actor), "ROLE_REQUIRED", 403)
         else:
-            check(self._may_manage(plan, room, actor), "ROLE_REQUIRED", 403)
+            check(self.may_manage(plan, room, actor), "ROLE_REQUIRED", 403)
         position = body.get("position")
         if action in ("remove", "reassign"):
             check(type(position) is int and 0 <= position <= 11, "INVALID_PARAMS", 400)
@@ -307,9 +383,16 @@ class Plans:
             self._changed(plan)
             self._refresh_card(plan)
         else:
-            # Skipping belongs to a turn-taking queue, which this service does not offer.
+            # Skipping a queued turn is not advertised (`supportsPendingSkip` is absent), so a
+            # well-behaved client never asks; a stray request is refused rather than guessed.
             raise ApiError(409, "PLAN_CLOSED")
         return self.view(self._row(room, plan["id"]))
+
+    def _stops_all_itself(self, plan, actor):
+        for step in self._steps(plan["id"]):
+            if step["status"] != "done" and self.store.actor(step["bot"])["owner"] != actor:
+                return False
+        return True
 
     def _begin(self, plan, position, step, *, reuse=False):
         room, work = plan["room"], self.store.work
@@ -389,6 +472,19 @@ class Plans:
         if action == "complete":
             self.db.execute("""UPDATE group_plan_steps SET status='done',result=?
                 WHERE plan=? AND position=?""", (posted_id, plan["id"], work["plan_step"]))
+            if plan["kind"] == "talk":
+                # The queue advances itself through its first five turns; from the sixth on
+                # each turn waits for the person to press 继续 (§4.0).
+                steps = self._steps(plan["id"])
+                following = work["plan_step"] + 1
+                if following >= len(steps):
+                    self._changed(plan, status="done")
+                elif following < TALK_AUTO:
+                    self._begin(plan, following, steps[following])
+                    self._changed(plan, status="running", current=following)
+                else:
+                    self._changed(plan, status="waiting")
+                return
             # Words the requester added mid-turn belong to this step. Keep the answer and let
             # the same companion continue once, instead of stopping at 继续.
             waiting_note = self.db.execute("""SELECT 1 FROM group_plan_notes
@@ -436,10 +532,17 @@ class Plans:
         for plan in rows:
             self._changed(plan, status="stopped")
 
+    def _fallback(self, plan):
+        steps = self._steps(plan["id"])
+        if plan["kind"] == "talk":
+            return "\n".join(f"{index + 1}. {step['bot_name']}"
+                             for index, step in enumerate(steps))
+        return "\n".join(f"{index + 1}. {step['bot_name']}: {step['task']}"
+                         for index, step in enumerate(steps))
+
     def _attach_card(self, plan):
         message = self.store.message(plan["room"], plan["source"])
-        fallback = "\n".join(f"{index + 1}. {bot['bot_name']}: {bot['task']}"
-                             for index, bot in enumerate(self._steps(plan["id"])))
+        fallback = self._fallback(plan)
         card = {"type": "card", "namespace": "cindy.plan", "schemaRevision": 1,
                 "data": {"planId": plan["id"]}, "fallback": fallback}
         message["content"] = list(message.get("content", [])) + [card]
@@ -453,8 +556,7 @@ class Plans:
                      and block.get("data", {}).get("planId") == plan["id"]), None)
         if card is None:
             return
-        card["fallback"] = "\n".join(f"{index + 1}. {step['bot_name']}: {step['task']}"
-                                     for index, step in enumerate(self._steps(plan["id"])))
+        card["fallback"] = self._fallback(plan)
         self._save_card(plan["room"], plan["source"], message)
 
     def _save_card(self, room, source, message):

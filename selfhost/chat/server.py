@@ -41,6 +41,9 @@ def route(store, user, actor, method, parts, query, body, device=None):
                                  # The desktop sends mentionsAll/planningMode, continues with
                                  # automatic, and cancels a planning hold on stop or failure.
                                  "groupDiscussionParity": 1,
+                                 # §4.0: the server advances a turn-taking queue itself,
+                                 # the first five turns without asking.
+                                 **({"groupSingleSpeaker":1} if store.single_speaker else {}),
                                  **({"groupMemberInvites":1} if store.share_invites else {})}}
     if parts == ["conversation-list-state"] and method == "GET":
         return store.list_states(user,actor,query)

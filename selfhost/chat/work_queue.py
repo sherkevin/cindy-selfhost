@@ -156,7 +156,7 @@ class GroupWork:
         self.store.emit("conversation:"+room, "execution.changed", work,
                         {"status": status, "botId": bot, "conversationId": room})
 
-    def enqueue(self, room, message, depth=0, origin=None, *, targets=None, source_round=""):
+    def enqueue(self, room, message, depth=0, origin=None, *, targets=None, source_round="", slot=""):
         # The room's reply mode decides whether a message that names nobody wakes anyone;
         # explicit mentions are passed through unchanged.
         targets = self.store.response_targets(room, message) if targets is None else targets
@@ -185,11 +185,13 @@ class GroupWork:
             if self.milestones and not self.milestones.may_enqueue(origin):
                 break
             work, stamp = uid(), now()
+            # A second ordinary turn from the same message needs its own unique slot; the
+            # schema's round column is otherwise empty outside a discussion round.
             self.db.execute("""INSERT INTO group_work
-                (id,room,bot,source,requested_by,lane,seq,depth,status,created,updated)
-                VALUES(?,?,?,?,?,?,?,?,'queued',?,?)""",
+                (id,room,bot,source,requested_by,lane,seq,depth,status,round,created,updated)
+                VALUES(?,?,?,?,?,?,?,?,'queued',?,?,?)""",
                 (work, room, target, message["id"], message["authorId"],
-                 message["threadRootId"] or "", int(message["seq"]), depth, stamp, stamp))
+                 message["threadRootId"] or "", int(message["seq"]), depth, slot, stamp, stamp))
             self.db.execute("INSERT INTO work_chain VALUES(?,?)", (work,origin))
             queued += 1
             self.notify(room, target, work, "queued")
@@ -228,6 +230,54 @@ class GroupWork:
             for bot in targets:
                 self._turn(round_row, bot, int(message["seq"]), 0)
         return round_id
+
+    def start_talk(self, room, message, targets):
+        """§4.0 dispatch for a person's group message when the server declares the queue.
+
+        One companion answers directly. Several form the turn-taking queue the server advances
+        itself: the first five turns go on, the sixth and later wait for 继续. A topic never
+        queues its replies. Messages that arrive while a card is in progress do not open a
+        second queue: the organizer's unaddressed words in an "all" group supplement the turn
+        that is answering, and other qualifying messages wake companions one by one.
+        """
+        targets = [bot for bot in dict.fromkeys(targets)
+                   if self._eligible(room, bot, message["authorId"])]
+        if not targets:
+            return None
+        if self.milestones and not self.milestones.may_enqueue(message["id"]):
+            return None
+        named = bool(message["mentions"]) or bool(message.get("mentionsAll"))
+        thread = bool(message.get("threadRootId"))
+        if thread:
+            # §4.0: a topic never opens a queue. Several names answer in order; in an "all"
+            # group a message that names nobody gets only the first companion's answer.
+            self.enqueue(room, message, 0, None, targets=targets if named else targets[:1])
+            return None
+        # A queue waiting for 继续 gives way to this message; one that is still speaking keeps
+        # its place and this message gets ordinary replies instead of a second card.
+        card = self.plans.open_card(room)
+        if card is not None and card["kind"] == "talk" and card["status"] == "waiting":
+            self.plans.close_waiting_talk(room)
+            card = None
+        if card is not None:
+            if card["kind"] == "talk" and card["status"] == "running" and not named \
+                    and self.store.actor(message["authorId"])["kind"] == "human" \
+                    and self._all_mode(room) \
+                    and self.plans.may_manage(card, room, message["authorId"]):
+                self.plans.supplement(room, card, message)
+                return None
+            self.enqueue(room, message, 0, None, targets=targets if named else targets[:1])
+            return None
+        if len(targets) == 1:
+            self.enqueue(room, message, 0, None, targets=targets)
+            return None
+        return self.plans.open_talk(room, message,
+                                    [self.store.actor(bot) for bot in targets])
+
+    def _all_mode(self, room):
+        row = self.db.execute("SELECT response_mode FROM room_settings WHERE room=?",
+                              (room,)).fetchone()
+        return (row["response_mode"] if row else "all") == "all"
 
     def end_rounds(self, room):
         """A new person's message supersedes whatever the group was saying (§4.2).

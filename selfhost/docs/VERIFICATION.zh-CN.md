@@ -87,3 +87,13 @@ OK
 边界：`chat` 与 `tools` 目前只是存储与如实上报的标签，执行端只做文字回复，没有任何工具可被这一档拦下；不宣称工具权限已生效。原生界面、device-link 配对与真实模型未验。
 
 复跑：安装 `requirements-invitations.txt`，在 `selfhost/chat` 执行 `python -m unittest -v test_bot_access`；原版场景在仓库根执行 `python selfhost/tests/upstream_bot_access.py --upstream <v0.1.150 源码> --node <node> --esbuild <esbuild>`。
+
+## 2026-12-01 个人 AI 代答与提及收件箱（C10 进一步）
+
+本人把一个自己的伙伴绑到某个群；群里有人点名这个人时，伙伴替他回答。消息作者是伙伴并带 `maskAttribution`（本人 + 伙伴），伙伴不进成员列表，代答执行以本人身份运行（`access_mode: owner`、`mask_owner_id`）。设置按群、按人保存并带版本：`GET/POST /v1/conversations/{id}/mask` 的 `save` 用 `expectedRevision` 比较并设置，`resume`/`stop`/`participate` 只改变是否代答。定时与手动档下本人亲自发言即接回，同一事务取消排队与在途代答；始终档不自动接回。提及收件箱 `GET /v1/conversations/{id}/mentions` 支持未读与全部两种范围、`before` 游标与 `hasMore`，把问题和代答配对；`POST …/mentions/read` 只确认本人被点名的消息，且不推进普通已读位置；广播不算点名。
+
+专项 11/11；完整后端 **19 模块 / 107 项全部通过，0 失败、0 跳过**。原版 v0.1.150 未修改的移动端模块走真实 HTTPS 与 SQLite，24 次实际请求：读出未绑定状态、绑定后状态 `enabled`、代答执行带本人归属、伙伴回写带归属、客户端读到收件箱并与代答配对、确认后未读清空而历史仍在、本人亲自发言后状态 `paused` 且再被点名领取为空、群历史中伙伴仅一条消息。矩阵维持 **10 已验 / 12 局部 / 58 未验**：C10 的剩余缺口是成员名片，以及该版本把代答设置界面与会话动作编译关闭（`BOT_GROUP_PERSONAL_REPLIES_ENABLED = false`），因此绑定与动作按文档路由驱动、由客户端验证收件箱、状态与本人发言路径。[功能说明](../chat/PERSONAL-MASK.zh-CN.md) · [机器可读结果](../tests/personal-mask-20261201.json)
+
+边界：私人汇总未实现，`digest` 动作明确返回 `400 UNSUPPORTED_CAPABILITY`，`digestStatus` 保持 `idle`；本服务没有设备在线状态，状态不会报告 `offline`；`chat`/`tools` 两档仍只是如实上报的标签。原生界面、device-link 配对与真实模型未验。
+
+复跑：在 `selfhost/chat` 执行 `python -m unittest -v test_personal_mask`；原版场景在仓库根执行 `python selfhost/tests/upstream_mention_inbox.py --upstream <v0.1.150 源码> --node <node> --esbuild <esbuild>`。

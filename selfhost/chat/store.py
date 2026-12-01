@@ -167,6 +167,8 @@ class Store:
         self.work = GroupWork(self)
         from media import MediaRecords
         self.media = MediaRecords(self)
+        from mask import PersonalMask
+        self.mask = PersonalMask(self)
 
     @contextmanager
     def transaction(self, write=False):
@@ -209,6 +211,22 @@ class Store:
         row = self.db.execute("SELECT role FROM members WHERE room=? AND actor=?", (room, actor)).fetchone()
         check(row, "NOT_MEMBER", 403)
         return row[0]
+
+    def participant(self, room, actor, parts):
+        """Membership, or a stand-in that may only reach back to the one execution it owns.
+
+        A personal companion answers in a group without joining it, so the only group route it
+        may touch is the completion of its own stand-in turn.
+        """
+        row = self.db.execute("SELECT role FROM members WHERE room=? AND actor=?", (room, actor)).fetchone()
+        if row:
+            return row[0]
+        if len(parts) == 4 and parts[2] == "executions":
+            work = self.db.execute("SELECT mask_owner FROM group_work WHERE id=? AND room=? AND bot=?",
+                                   (parts[3], room, actor)).fetchone()
+            if work and work["mask_owner"]:
+                return "mask"
+        raise ApiError(403, "NOT_MEMBER")
 
     def access(self, room, actor):
         """How one member may be used in one group. A member with no explicit grant talks, without tools."""
@@ -623,9 +641,10 @@ class Store:
             self.emit("conversation:"+room, "reaction.changed", message_id, {"emoji": emoji, "present": present})
         return {}
 
-    def post(self, room, actor, body, *, depth=0, origin=None, historical_at=None):
+    def post(self, room, actor, body, *, depth=0, origin=None, historical_at=None, mask_attribution=None):
         self.require_active_room(room)
-        allowed = {"operationId", "content", "mentions", "threadRootId", "deferExecution"}
+        allowed = {"operationId", "content", "mentions", "threadRootId", "deferExecution",
+                   "namedMentions", "mentionAudience"}
         check(not (set(body)-allowed) and not body.get("deferExecution"), "UNSUPPORTED_CAPABILITY", 400)
         blocks = body.get("content")
         check(isinstance(blocks, list) and 0 < len(blocks) <= 32)
@@ -645,6 +664,10 @@ class Store:
         check(isinstance(mentions, list) and len(mentions) <= 100)
         for mentioned in mentions:
             self.role(room, string(mentioned,100))
+        named = body.get("namedMentions", [])
+        check(isinstance(named, list) and len(named) <= 100 and all(isinstance(x,str) and 0 < len(x) <= 100 for x in named))
+        audience = body.get("mentionAudience")
+        check(audience is None or audience in ("humans", "bots", "everyone"))
         root = body.get("threadRootId")
         if root is not None:
             original = self.message(room, string(root, 100))
@@ -656,6 +679,10 @@ class Store:
                   "author": {"kind": a["kind"], "name": a["name"]}, "content": blocks,
                   "createdAt": historical_at or stamp, "deleted": False, "revision": 1, "threadRootId": root,
                   "mentions": list(dict.fromkeys(mentions)), "reactions": [], "replyCount": 0}
+        if audience:
+            result["mentionAudience"] = audience
+        if mask_attribution:
+            result["maskAttribution"] = mask_attribution
         self.db.execute("INSERT INTO messages VALUES(?,?,?,?,?)", (room,mid,seq,root,encode(result)))
         if root:
             original["replyCount"] += 1
@@ -669,7 +696,12 @@ class Store:
             if actor == direct["owner"]:
                 self.work.enqueue(room,result,depth,origin,targets=[direct["bot"]])
         else:
+            # A person writing here speaks for themselves: their own stand-in steps back first.
+            if a["kind"] == "human":
+                self.mask.took_over(room, actor)
             self.work.enqueue(room,result,depth,origin)
+            if mask_attribution is None:
+                self.mask.offer(room, result)
         return result
 
     def import_direct(self, room, user, body):

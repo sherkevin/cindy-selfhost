@@ -1,0 +1,207 @@
+{
+  "observedDate": "2026-12-01",
+  "base": "eaa228c365fbc9cc0a5f03e6bc8a459e79932d5a",
+  "upstreamTarget": "v0.1.150",
+  "scope": "Unmodified mobile client inbox reads, mask state read and send path over real HTTPS and SQLite; the binding is written over the documented route because this release compiles its settings screen out; a synthetic worker claims and completes the stand-in turn. Not native UI, not device-link pairing, not a real model.",
+  "implemented": [
+    "one person binds one of their own companions to one group, per group, saved with a revision",
+    "status reports unbound, off, paused, waiting or enabled; manual mode reports manualRunning",
+    "a mention of that person queues a stand-in turn for their companion instead of a group bot",
+    "the stand-in runs as the person (access_mode owner, mask_owner_id set) and need not be a member",
+    "the answer is written by the companion and carries maskAttribution for the person and the companion",
+    "the person's own message takes the stand-in back in scheduled and manual modes and cancels queued or running turns",
+    "always mode keeps answering while the person is present; scheduled mode answers only inside its daily window",
+    "personal mention inbox with unread and history scopes, exclusive before cursor, hasMore and per-question pairing",
+    "confirming mentions is per person and never moves the ordinary read position",
+    "a broadcast mention is not a personal mention",
+    "personalMask and personalMentionHistory are advertised by /me"
+  ],
+  "nativeScenario": {
+    "client": "v0.1.150 unmodified apps/mobile/src/chat/chatServerClient.ts",
+    "transport": "real HTTPS loopback with a generated certificate",
+    "httpRequests": 24,
+    "inboxEntries": 1,
+    "pairedWithAnswer": true,
+    "markedReadSeparately": true,
+    "pausedByOwnMessage": true,
+    "revokedReMentionQueuedNothing": true,
+    "result": "PASS"
+  },
+  "regression": {
+    "suites": 19,
+    "passed_suites": 19,
+    "tests": 107,
+    "skipped": 0,
+    "results": [
+      {
+        "module": "test_auth",
+        "tests": 7,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 3.91
+      },
+      {
+        "module": "test_bot_access",
+        "tests": 6,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 5.07
+      },
+      {
+        "module": "test_companion_home",
+        "tests": 10,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 7.26
+      },
+      {
+        "module": "test_contract",
+        "tests": 8,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 6.87
+      },
+      {
+        "module": "test_delivery",
+        "tests": 3,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 3.78
+      },
+      {
+        "module": "test_delivery_text_contract",
+        "tests": 1,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 0.09
+      },
+      {
+        "module": "test_group_bans",
+        "tests": 4,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 4.1
+      },
+      {
+        "module": "test_group_lifecycle",
+        "tests": 5,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 4.86
+      },
+      {
+        "module": "test_group_management",
+        "tests": 5,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 4.94
+      },
+      {
+        "module": "test_group_members",
+        "tests": 4,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 3.84
+      },
+      {
+        "module": "test_media_records",
+        "tests": 2,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 1.38
+      },
+      {
+        "module": "test_milestones",
+        "tests": 7,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 8.99
+      },
+      {
+        "module": "test_personal_mask",
+        "tests": 11,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 9.51
+      },
+      {
+        "module": "test_qr_login",
+        "tests": 3,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 1.69
+      },
+      {
+        "module": "test_recruitment",
+        "tests": 8,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 9.4
+      },
+      {
+        "module": "test_runner_api",
+        "tests": 8,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 8.56
+      },
+      {
+        "module": "test_signup",
+        "tests": 5,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 2.84
+      },
+      {
+        "module": "test_supervisor",
+        "tests": 6,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 6.25
+      },
+      {
+        "module": "test_work_queue",
+        "tests": 4,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 3.86
+      }
+    ]
+  },
+  "environment": {
+    "python": "3.12.16",
+    "aiohttp": "3.14.5",
+    "pyjwt": "2.15.1",
+    "cryptography": "50.0.2",
+    "node": "20.20.2"
+  },
+  "notCovered": [
+    "v0.1.150 compiles BOT_GROUP_PERSONAL_REPLIES_ENABLED to false, so its settings screen and action calls are unreachable; the binding and actions were driven over the documented route instead",
+    "digest reports are not issued; the action is refused with UNSUPPORTED_CAPABILITY",
+    "no device liveness, so status never reports offline",
+    "member profile cards beyond the existing display name and avatar",
+    "native graphical client, device-link pairing and real model behaviour"
+  ],
+  "parityRows": {
+    "C10": "partial: per-group companion grants, revocation, personal stand-in replies and the mention inbox are verified with the pinned client; the settings screen is compiled out of this release, digests are not issued, and member profile cards are missing"
+  }
+}

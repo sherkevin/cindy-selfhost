@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS group_work (
     requested_by TEXT NOT NULL REFERENCES actors(id), lane TEXT NOT NULL, seq INTEGER NOT NULL,
     depth INTEGER NOT NULL, status TEXT NOT NULL, epoch INTEGER NOT NULL DEFAULT 0,
     executor TEXT, expires REAL, created TEXT NOT NULL, updated TEXT NOT NULL,
+    mask_owner TEXT REFERENCES actors(id), mask_kind TEXT,
     UNIQUE (bot,source)
 );
 CREATE INDEX IF NOT EXISTS work_lane ON group_work(bot,room,lane,status,seq);
@@ -31,11 +32,16 @@ MAX_JOBS_PER_ORIGIN = 64
 
 
 def view(row, access=("chat", 1)):
-    return {"id": row["id"], "conversation_id": row["room"], "bot_id": row["bot"],
-            "source_message_id": row["source"], "requester_id": row["requested_by"],
-            "context_seq": str(row["seq"]), "epoch": row["epoch"], "status": row["status"],
-            "access_mode": access[0], "access_revision": access[1],
-            "created_at": row["created"], "updated_at": row["updated"]}
+    result = {"id": row["id"], "conversation_id": row["room"], "bot_id": row["bot"],
+              "source_message_id": row["source"], "requester_id": row["requested_by"],
+              "context_seq": str(row["seq"]), "epoch": row["epoch"], "status": row["status"],
+              "access_mode": access[0], "access_revision": access[1],
+              "created_at": row["created"], "updated_at": row["updated"]}
+    if row["mask_owner"]:
+        # A stand-in speaks for its own person, so the group grant of a member never applies to it.
+        result.update({"mask_owner_id": row["mask_owner"], "mask_kind": row["mask_kind"],
+                       "access_mode": "owner", "access_revision": 1})
+    return result
 
 
 class GroupWork:
@@ -46,7 +52,13 @@ class GroupWork:
         self.host_managed = None
         self.milestones = None
         self.recruitment = None
+        self.mask = None
         self.db.executescript(SCHEMA)
+        # A database created before personal proxy replies gains the two columns in place.
+        columns = {row[1] for row in self.db.execute("PRAGMA table_info(group_work)")}
+        for name, kind in (("mask_owner", "TEXT REFERENCES actors(id)"), ("mask_kind", "TEXT")):
+            if name not in columns:
+                self.db.execute(f"ALTER TABLE group_work ADD COLUMN {name} {kind}")
 
     def view(self, row):
         """One execution as a worker reads it, with the group grant it currently runs under."""
@@ -96,6 +108,28 @@ class GroupWork:
         for row in rows:
             self.finish(room, bot, row["id"], "cancelled")
 
+    def enqueue_mask(self, room, message, human, bot):
+        """One stand-in turn for a person a message mentions. The companion need not be a member."""
+        work, stamp = uid(), now()
+        inserted = self.db.execute("""INSERT OR IGNORE INTO group_work
+            (id,room,bot,source,requested_by,lane,seq,depth,status,created,updated,mask_owner,mask_kind)
+            VALUES(?,?,?,?,?,?,?,0,'queued',?,?,?,'reply')""",
+            (work, room, bot, message["id"], human, message["threadRootId"] or "",
+             int(message["seq"]), stamp, stamp, human)).rowcount
+        if not inserted:
+            # The companion was already asked here as itself; one answer, not two.
+            return None
+        self.db.execute("INSERT OR IGNORE INTO work_chain VALUES(?,?)", (work, message["id"]))
+        self.notify(room, bot, work, "queued")
+        return work
+
+    def revoke_mask(self, room, human):
+        """Stop the stand-in turns one person still has queued or running in one group."""
+        rows = self.db.execute("""SELECT id,bot FROM group_work
+            WHERE room=? AND mask_owner=? AND status IN ('queued','running')""", (room, human)).fetchall()
+        for row in rows:
+            self.finish(room, row["bot"], row["id"], "cancelled")
+
     def archive_room(self, room, *, permanent=False):
         # Same transaction as the room revision, so new claims and late results cannot race the stop.
         if self.milestones:
@@ -134,8 +168,9 @@ class GroupWork:
             scope += self.milestones.claim_filter()
             args += (self.clock(),)
         return self.db.execute("""SELECT w.* FROM group_work w
-            JOIN members m ON m.room=w.room AND m.actor=w.bot
+            LEFT JOIN members m ON m.room=w.room AND m.actor=w.bot
             WHERE w.bot=? AND (w.status='queued' OR (w.status='running' AND w.expires<=?))
+            AND (m.actor IS NOT NULL OR w.mask_owner IS NOT NULL)
             AND (? IS NULL OR w.id=?)""" + scope + """ AND NOT EXISTS (
                SELECT 1 FROM group_work prior WHERE prior.bot=w.bot AND prior.room=w.room
                AND prior.lane=w.lane AND prior.seq<w.seq AND prior.status IN ('queued','running')
@@ -164,7 +199,9 @@ class GroupWork:
         if receipt is not None:
             check(receipt["executor"] == executor and target == receipt["target"], "OPERATION_CONFLICT", 409)
             old = self.db.execute("SELECT * FROM group_work WHERE id=?", (receipt["work"],)).fetchone()
-            self.store.role(old["room"], bot)
+            # A stand-in was never a member of the group it answers in.
+            if old["mask_owner"] is None:
+                self.store.role(old["room"], bot)
             check(include_direct or not self.store.direct_room(old["room"]),"DIRECT_ROOM_VERSION_REQUIRED",409)
             check(old["epoch"] == receipt["epoch"] and old["status"] == "running"
                   and old["expires"] > self.clock(), "STALE_EXECUTOR", 409)
@@ -211,7 +248,13 @@ class GroupWork:
             if row["lane"]:
                 message["threadRootId"] = row["lane"]
             origin = self.db.execute("SELECT origin FROM work_chain WHERE work=?", (work,)).fetchone()[0]
-            self.store.post(room, bot, message, depth=row["depth"]+1, origin=origin)
+            # A stand-in's answer is written by the companion and attributed to the person it
+            # stands for; the pairing is what the person's mention inbox shows beside the question.
+            attribution = self.mask.attribution(row["mask_owner"], bot) if row["mask_owner"] else None
+            posted = self.store.post(room, bot, message, depth=row["depth"]+1, origin=origin,
+                                     mask_attribution=attribution)
+            if attribution:
+                self.mask.answer(room, row["source"], row["mask_owner"], posted["id"])
         self.finish(room, bot, work, endings[action])
         if self.milestones:
             self.milestones.after_turn(row, body)

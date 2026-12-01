@@ -28,6 +28,8 @@ def route(store, user, actor, method, parts, query, body):
         return {"actor": store.actor_view(store.actor(user)),
                 "capabilities": {"groupTeammateMentions": 1, "workAvailabilityVersion": 1,
                                  "groupLifecycleVersion":1,"conversationListStateVersion":1,
+                                 # The personal proxy settings and the mention inbox a person reads.
+                                 "personalMask": 1, "personalMentionHistory": 1,
                                  **({"groupMemberInvites":1} if store.share_invites else {})}}
     if parts == ["conversation-list-state"] and method == "GET":
         return store.list_states(user,actor,query)
@@ -66,9 +68,11 @@ def route(store, user, actor, method, parts, query, body):
     _, room, resource, *tail = parts
     if resource == "list-state" and not tail and method == "POST":
         return store.set_list_state(room,user,actor,body)
-    role = store.role(room, actor)
+    role = store.participant(room, actor, parts)
     if resource == "executions" and len(tail) == 1 and method == "POST":
         return store.work.update(room, actor, tail[0], body)
+    if resource == "mentions" and tail == ["read"] and method == "POST":
+        return store.mask.read(room,user,actor,body)
     if resource == "messages":
         if len(tail) == 2 and tail[1] == "reactions":
             return store.reactions(room, tail[0], actor, method, query if method == "GET" else body)
@@ -86,6 +90,10 @@ def route(store, user, actor, method, parts, query, body):
             return store.members(room,include_banned=True) if method == "GET" else store.change_member(room,user,actor,role,body)
         if resource == "bot-access" and method == "POST":
             return store.set_bot_access(room,user,actor,body)
+        if resource == "mask":
+            return store.mask.state(room,user,actor) if method == "GET" else store.mask.act(room,user,actor,body)
+        if resource == "mentions" and method == "GET":
+            return store.mask.mentions(room,user,actor,query)
         if resource == "transfer" and method == "POST":
             return store.transfer_room(room,user,actor,body)
         if resource == "dissolve" and method == "POST":
@@ -141,7 +149,7 @@ def build_app(path, *, delivery=None, region=None, objects=None, share_config=No
         if request.method == "PATCH":
             check(len(parts)==2 and parts[0] in ("conversations","actors"), "METHOD_NOT_ALLOWED", 405)
         write = request.method in ("POST", "PATCH")
-        private_state = parts == ["conversation-list-state"] or (len(parts)==3 and parts[0]=="conversations" and parts[2] in ("list-state","dissolve"))
+        private_state = parts == ["conversation-list-state"] or (len(parts)==3 and parts[0]=="conversations" and parts[2] in ("list-state","dissolve","mask","mentions"))
         response_headers = {"Cache-Control":"no-store"} if request.method == "PATCH" or private_state else None
         body = None
         refresh = parts == ["profile","refresh"]
@@ -170,7 +178,7 @@ def build_app(path, *, delivery=None, region=None, objects=None, share_config=No
                 if request.method == "POST" and len(parts)==3 and parts[2]=="list-state":
                     store.authorize_list_state(parts[1],user,actor)
                 else:
-                    role = store.role(parts[1], actor)
+                    role = store.participant(parts[1], actor, parts)
                     if request.method == "PATCH":
                         check(not store.direct_room(parts[1]), "FIXED_DIRECT_ROOM", 403)
                         check(role in ("owner", "admin"), "FORBIDDEN", 403)

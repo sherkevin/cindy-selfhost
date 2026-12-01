@@ -29,6 +29,9 @@ The base URL is `http://127.0.0.1:3018`. Each route below includes its complete 
 | POST /v1/conversations/{id}/transfer | Transfer an ordinary group to a joined human, by its current human owner. |
 | GET, POST /v1/conversations/{id}/members | Inspect membership, invite or remove an owned bot, or leave as that bot |
 | POST /v1/conversations/{id}/bot-access | The companion's owner sets how far it may go in this group (`none`, `chat`, `tools`) against the revision the caller saw; `none` cancels what it still has queued or running here |
+| GET, POST /v1/conversations/{id}/mask | A person's own stand-in in this group: the saved settings, who it is, and whether it answers now; `save` writes against the revision the caller saw, `resume`/`stop`/`participate` change only whether it answers |
+| GET /v1/conversations/{id}/mentions | That person's mention inbox, `scope=personal-unread` or `personal-history`, newest first, each question paired with the stand-in answer it received |
+| POST /v1/conversations/{id}/mentions/read | Confirms named mentions as seen, for that person only, without moving the ordinary read position |
 | PATCH /v1/conversations/{id} | Owner/admin updates name, topic, description, archives/restores, and configures invitation policy when the invitation service is enabled; revision and operation ID required. |
 | GET /v1/conversations/{id}/snapshot | Group metadata, members, main timeline, read positions and synchronization cursor |
 | POST /v1/conversations/{id}/messages | Post text with explicit member mentions and optional thread root |
@@ -105,6 +108,16 @@ Run `python -m unittest -v test_companion_home` with `requirements-invitations.t
 
 Each group decides separately how far one companion may go, and only its owner decides that. `chat` is the default and allows replies; `tools` also allows tools; `none` means the companion is not used in that group. The write is `POST /v1/conversations/{id}/bot-access` with `{operationId, actorId, access, expectedRevision}`; a stale revision answers `409 REVISION_CONFLICT` instead of overwriting a newer choice. Withdrawing a grant cancels whatever that companion still has queued or running in the group, and a retried mention still posts the message but queues nothing. Execution views report `access_mode` and `access_revision`.
 
-The chat and tools levels are stored and reported, not enforced today: this executor only replies with text, so it has no tool to withhold. Personal AI proxy replies for a human are not implemented, so the parity row stays partial. [Per-group grants](GROUP-ACCESS.zh-CN.md)
+The chat and tools levels are stored and reported, not enforced today: this executor only replies with text, so it has no tool to withhold. [Per-group grants](GROUP-ACCESS.zh-CN.md)
+
+### One person's own companion answers for them
+
+A person may bind one of their own companions to a group. When someone mentions that person, the companion answers in their place: the message is written by the companion, carries `maskAttribution` naming both the person and the companion, and the companion never joins the member list. The stand-in runs as the person (`access_mode` is `owner`), so a request that reaches them grants nothing to whoever asked.
+
+`GET /v1/conversations/{id}/mask` returns the saved settings, the revision, the person's own companions, and whether the stand-in answers right now (`unbound`, `off`, `paused`, `waiting` or `enabled`). `POST` with `{operationId, type: "save", expectedRevision, settings}` writes the settings against the revision the caller saw; `resume`, `stop` and `participate` change only whether it answers. With `trigger: "always"` it keeps answering while the person is present; with `scheduled` it answers inside its daily window only, and with `manual` only after `resume`. In the scheduled and manual modes the person writing in the group takes it back: queued and running stand-in turns are cancelled, and the schedule clears the pause at its next window. A digest report is not issued by this server; the request is refused rather than pretending.
+
+The person's mention inbox is `GET /v1/conversations/{id}/mentions` with `limit` and an exclusive `before` cursor, `scope=personal-unread` (default) or `personal-history`. Each entry is the question, paired with the stand-in answer when one exists. `POST /v1/conversations/{id}/mentions/read` confirms named mentions for that person alone; it never moves the ordinary read position, and neither opening the inbox nor an answer confirms anything. A broadcast `@everyone` is not a personal mention. [Personal stand-in](PERSONAL-MASK.zh-CN.md)
+
+Run `python -m unittest -v test_personal_mask`, and the pinned client scenario with `python selfhost/tests/upstream_mention_inbox.py --upstream <v0.1.150 source> --node <node> --esbuild <esbuild>`.
 
 Run `python -m unittest -v test_bot_access`, and the pinned client scenario with `python selfhost/tests/upstream_bot_access.py --upstream <v0.1.150 source> --node <node> --esbuild <esbuild>`.

@@ -14,7 +14,7 @@ C06	聊天	定向点名、派工与幂等	source	docs/product-rules/bot-group-ch
 C07	聊天	群规划、分工、重试与验收	source	docs/product-rules/bot-group-chat.md	群内交办大任务	两种真实引擎、独立执行机	拆解、并行执行、返工、审核和验收可追溯，中途控制端退出	局部	tests/harness/TEAM.zh-CN.md
 C08	聊天	群外管理与跨群会话隔离	requirement	docs/product-rules/bot-group-chat.md	外部负责人派单及查状态	分权限管理账号、同一伙伴两个群	外部不入群建群和派单，两个群运行同伙伴，并核对两个执行会话	已验	tests/CROSSROOM-ACCEPTANCE.zh-CN.md
 C09	聊天	私聊、跨设备云伙伴与历史	source	docs/product-rules/cloud-companions.md	从两端打开同一伙伴私聊	自有身份与设备同步服务	私聊与群时间线分开，另一端可续聊并看见最新回复	局部	chat/DIRECT.zh-CN.md
-C10	聊天	成员名片、个人代答与群内授权	source	docs/product-rules/bot-group-chat.md	群设置与伙伴授权	群主、成员及只聊天伙伴	切换群权限并在撤权后重试，对比个人代答和伙伴自己的回复	局部	chat/GROUP-ACCESS.zh-CN.md
+C10	聊天	成员名片、个人代答与群内授权	source	docs/product-rules/bot-group-chat.md	群设置与伙伴授权	群主、成员及只聊天伙伴	切换群权限并在撤权后重试，对比个人代答和伙伴自己的回复	局部	chat/PERSONAL-MASK.zh-CN.md
 S01	任务	项目目录、命名、标签和侧栏	source	docs/product-rules/project-settings.md	项目设置、任务菜单与侧栏	两个测试项目	建项目、命名、加标签、换窗与搜索，重启后内容归属正确	未验	-
 S02	任务	收件箱、置顶、稍后与离线完成	release	docs/product-rules/task-inbox.md	任务收件箱	两个账号同属设备、断网开关	离线稍后或完成，重连后显示一致；同时发生新进展时保留	未验	-
 S03	任务	运行控制、插话、中止与恢复	source	docs/product-rules/session-runtime-control.md	任务控制按钮	可暂停的合成任务	暂停、插话、恢复和停止后重新打开，状态与执行结果一致	未验	-

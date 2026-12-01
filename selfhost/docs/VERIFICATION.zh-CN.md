@@ -77,3 +77,13 @@ OK
 专项 10/10，完整后端 **17 模块 / 90 项全部通过，0 失败、0 跳过**（Python 3.12.16、aiohttp 3.14.5、PyJWT 2.15.1、cryptography 50.0.2，独立临时库与回环 HTTP）。服务端核对的是账号对伙伴的归属，未把 `homeDeviceId` 与该账号的真实设备身份绑定，也未运行原版 `registerCompanionHomes` 端到端场景；`companionHome` 继续默认关闭，资料快照与能力配置迁移、定时任务在主力电脑执行均未实现，矩阵维持 **10 已验 / 11 局部 / 59 未验**。[功能说明](../chat/COMPANION-HOME.zh-CN.md) · [机器可读结果](../tests/companion-home-20261201.json)
 
 复跑：安装 `requirements.txt` 与 `requirements-invitations.txt`，在 `selfhost/chat` 执行 `python -m unittest -v test_companion_home`。
+
+## 2026-12-01 群内伙伴授权与撤权（C10 局部）
+
+按固定 v0.1.150 原版移动端的 `manageGroup` 与成员视图实现每群独立的伙伴授权：`POST /v1/conversations/{id}/bot-access` 以调用方看到的 `expectedRevision` 写入 `none`/`chat`/`tools`，成员视图带 `guestAccess` 与 `accessRevision`，执行记录带 `access_mode` 与 `access_revision`。撤权在同一事务内取消该伙伴在本群的排队与在途执行；重试点名照常发消息但不产生执行；非主人、非本群伙伴和真人 actor 均被拒。
+
+专项 6/6；完整后端 **18 模块 / 96 项全部通过，0 失败、0 跳过**。原版客户端场景使用未修改的 v0.1.150 移动端模块，真实 HTTPS 与 SQLite，21 次实际请求：默认 `chat`、改为 `tools`、旧版本冲突被 `409 REVISION_CONFLICT` 拒绝、撤权后在途执行被取消且迟到回写 `409`、重试点名不产生执行。C10 由「未验」改为「局部」，矩阵 **10 已验 / 12 局部 / 58 未验**；同一行的个人代答（`/conversations/{id}/mask`、`mentions`）尚未实现，成员名片也只有现有名字与头像。[功能说明](../chat/GROUP-ACCESS.zh-CN.md) · [机器可读结果](../tests/bot-access-20261201.json)
+
+边界：`chat` 与 `tools` 目前只是存储与如实上报的标签，执行端只做文字回复，没有任何工具可被这一档拦下；不宣称工具权限已生效。原生界面、device-link 配对与真实模型未验。
+
+复跑：安装 `requirements-invitations.txt`，在 `selfhost/chat` 执行 `python -m unittest -v test_bot_access`；原版场景在仓库根执行 `python selfhost/tests/upstream_bot_access.py --upstream <v0.1.150 源码> --node <node> --esbuild <esbuild>`。

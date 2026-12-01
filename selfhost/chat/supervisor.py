@@ -8,7 +8,6 @@ from pathlib import Path
 
 from aiohttp import web
 from store import ApiError, Store, check, digest, encode, natural, now, string, uid
-from work_queue import view as execution_view
 
 
 SCHEMA = """
@@ -208,7 +207,7 @@ class Supervisor:
             elif resource == "tasks":
                 item = self.task(room,row["id"])
             elif resource == "executions":
-                item = execution_view(row)
+                item = self.store.work.view(row)
             else:
                 item = {k:row[k] for k in row.keys() if k != "cursor"}
             items.append(item)

@@ -78,6 +78,11 @@ CREATE TABLE IF NOT EXISTS room_bans (
     room TEXT NOT NULL REFERENCES rooms(id), actor TEXT NOT NULL REFERENCES actors(id),
     PRIMARY KEY(room,actor)
 );
+CREATE TABLE IF NOT EXISTS member_access (
+    room TEXT NOT NULL REFERENCES rooms(id), actor TEXT NOT NULL REFERENCES actors(id),
+    access TEXT NOT NULL CHECK(access IN ('none','chat','tools')),
+    revision INTEGER NOT NULL CHECK(revision>0), PRIMARY KEY(room,actor)
+);
 CREATE TABLE IF NOT EXISTS room_dissolutions (
     room TEXT PRIMARY KEY REFERENCES rooms(id), dissolved_at TEXT NOT NULL,
     dissolved_by TEXT NOT NULL REFERENCES actors(id)
@@ -205,6 +210,12 @@ class Store:
         check(row, "NOT_MEMBER", 403)
         return row[0]
 
+    def access(self, room, actor):
+        """How one member may be used in one group. A member with no explicit grant talks, without tools."""
+        row = self.db.execute("SELECT access,revision FROM member_access WHERE room=? AND actor=?",
+                              (room, actor)).fetchone()
+        return (row["access"], row["revision"]) if row else ("chat", 1)
+
     def direct_room(self, room):
         return self.db.execute("SELECT owner,bot FROM companion_rooms WHERE room=?",(room,)).fetchone()
 
@@ -326,9 +337,10 @@ class Store:
             JOIN actors a ON a.id=m.actor JOIN actors o ON o.id=a.owner WHERE m.room=?
             ORDER BY m.rowid""", (room,))
         def view(a, state):
+            access, revision = self.access(room, a["id"])
             return dict(self.actor_view(a), state=state, role=a["role"], displayName=a["name"],
                         ownerActorId=a["owner"], ownerName=a["owner_name"], nickname=None,
-                        guestAccess="none", accessRevision=1)
+                        guestAccess=access, accessRevision=revision)
         result = [view(a,"joined") for a in rows]
         if include_banned:
             banned = self.db.execute("""SELECT a.*,'member' AS role,o.name AS owner_name FROM room_bans b
@@ -447,6 +459,36 @@ class Store:
         owners.update(row[0] for row in self.db.execute("SELECT DISTINCT a.owner FROM members m JOIN actors a ON a.id=m.actor WHERE m.room=?",(room,)))
         for owner in sorted(owners):
             self.emit("actor:"+owner,"membership.changed",room)
+
+    def set_bot_access(self, room, user, actor, body):
+        """Choose how one's own companion may be used in one group, against the revision the caller saw.
+
+        Revoking it is not just a label: whatever the companion still has queued or running in
+        this group is cancelled in the same transaction, and a retried mention produces no work.
+        """
+        check(not self.direct_room(room),"FIXED_DIRECT_ROOM",403)
+        check(not self.dissolution(room),"CONVERSATION_DISSOLVED",409)
+        self.require_active_room(room)
+        check(set(body) == {"operationId","actorId","access","expectedRevision"})
+        check(self.actor(actor)["owner"] == user,"ACTOR_NOT_OWNED",403)
+        target = self.owned_bot(user, string(body.get("actorId"),100))["id"]
+        check(self.db.execute("SELECT 1 FROM members WHERE room=? AND actor=?", (room,target)).fetchone(),
+              "NOT_MEMBER", 403)
+        wanted = body.get("access")
+        check(wanted in ("none","chat","tools"))
+        expected = body.get("expectedRevision")
+        check(type(expected) is int and expected >= 1)
+        current, revision = self.access(room, target)
+        check(expected == revision, "REVISION_CONFLICT", 409)
+        if wanted != current:
+            self.db.execute("""INSERT INTO member_access VALUES(?,?,?,?)
+                ON CONFLICT(room,actor) DO UPDATE SET access=excluded.access,revision=excluded.revision""",
+                (room, target, wanted, revision+1))
+            revision += 1
+            if wanted == "none":
+                self.work.revoke_bot(room, target)
+            self.notify_members_changed(room, [target], [user])
+        return {"actorId": target, "guestAccess": wanted, "accessRevision": revision}
 
     def change_member(self, room, user, actor, role, body):
         check(not self.direct_room(room),"FIXED_DIRECT_ROOM",403)

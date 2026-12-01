@@ -84,6 +84,8 @@ def route(store, user, actor, method, parts, query, body):
             return store.search(room,query,actor)
         if resource == "members":
             return store.members(room,include_banned=True) if method == "GET" else store.change_member(room,user,actor,role,body)
+        if resource == "bot-access" and method == "POST":
+            return store.set_bot_access(room,user,actor,body)
         if resource == "transfer" and method == "POST":
             return store.transfer_room(room,user,actor,body)
         if resource == "dissolve" and method == "POST":

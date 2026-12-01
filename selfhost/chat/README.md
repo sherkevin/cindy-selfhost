@@ -28,6 +28,7 @@ The base URL is `http://127.0.0.1:3018`. Each route below includes its complete 
 | GET, POST /v1/conversations | List joined groups or create a group with up to six owned bots |
 | POST /v1/conversations/{id}/transfer | Transfer an ordinary group to a joined human, by its current human owner. |
 | GET, POST /v1/conversations/{id}/members | Inspect membership, invite or remove an owned bot, or leave as that bot |
+| POST /v1/conversations/{id}/bot-access | The companion's owner sets how far it may go in this group (`none`, `chat`, `tools`) against the revision the caller saw; `none` cancels what it still has queued or running here |
 | PATCH /v1/conversations/{id} | Owner/admin updates name, topic, description, archives/restores, and configures invitation policy when the invitation service is enabled; revision and operation ID required. |
 | GET /v1/conversations/{id}/snapshot | Group metadata, members, main timeline, read positions and synchronization cursor |
 | POST /v1/conversations/{id}/messages | Post text with explicit member mentions and optional thread root |
@@ -99,3 +100,11 @@ The pinned desktop client registers which computer runs each companion with `PAT
 The server verifies account ownership of the companion, not that the supplied `homeDeviceId` belongs to the calling device; binding it to a real device identity belongs to the device-link work. `companionHome` stays off, and profile snapshots, capability migration and scheduled work on the home computer are not implemented. [Companion main computer](COMPANION-HOME.zh-CN.md)
 
 Run `python -m unittest -v test_companion_home` with `requirements-invitations.txt`. The tests use actual HTTP and SQLite with disposable identities; native clients, device pairing and real models were not run.
+
+### One companion, different grants per group
+
+Each group decides separately how far one companion may go, and only its owner decides that. `chat` is the default and allows replies; `tools` also allows tools; `none` means the companion is not used in that group. The write is `POST /v1/conversations/{id}/bot-access` with `{operationId, actorId, access, expectedRevision}`; a stale revision answers `409 REVISION_CONFLICT` instead of overwriting a newer choice. Withdrawing a grant cancels whatever that companion still has queued or running in the group, and a retried mention still posts the message but queues nothing. Execution views report `access_mode` and `access_revision`.
+
+The chat and tools levels are stored and reported, not enforced today: this executor only replies with text, so it has no tool to withhold. Personal AI proxy replies for a human are not implemented, so the parity row stays partial. [Per-group grants](GROUP-ACCESS.zh-CN.md)
+
+Run `python -m unittest -v test_bot_access`, and the pinned client scenario with `python selfhost/tests/upstream_bot_access.py --upstream <v0.1.150 source> --node <node> --esbuild <esbuild>`.

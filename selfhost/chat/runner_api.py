@@ -9,7 +9,6 @@ import time
 
 from aiohttp import web
 from store import ApiError, Store, check, digest, encode, natural, string, uid
-from work_queue import view
 
 
 SCHEMA = """
@@ -102,7 +101,7 @@ class RunnerAPI:
         prior = self.receipt(grant, operation, fingerprint)
         if prior:
             row = self.lease(grant, prior["work"], executor, prior["epoch"])
-            return {"execution":view(row)}
+            return {"execution":self.store.work.view(row)}
         row = self.store.work.next_job(grant["bot"], project=grant["project"], room=grant["room"])
         if row is None:
             return {"execution":None}
@@ -128,7 +127,7 @@ class RunnerAPI:
         if thread:
             history.insert(0, self.store.message(room, thread, bot))
         room_row = self.db.execute("SELECT * FROM rooms WHERE id=?", (room,)).fetchone()
-        return {"execution":view(row), "room":self.store.room_view(room_row), "members":self.store.members(room),
+        return {"execution":self.store.work.view(row), "room":self.store.room_view(room_row), "members":self.store.members(room),
                 "message":self.store.message(room,row["source"],bot), "history":history}
 
     def update(self, grant, work, body):

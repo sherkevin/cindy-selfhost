@@ -1,0 +1,68 @@
+{
+  "observedDate": "2026-12-01",
+  "base": "6507f2cf99753eb7739fe2c37845419a213cf375",
+  "upstreamTarget": "v0.1.150",
+  "scope": "Unmodified mobile client settings action and send path over real HTTPS and SQLite; a synthetic worker observes what was queued. Not native UI, not device-link pairing, not a real model.",
+  "implemented": [
+    "per-group grant for one companion: none, chat or tools, stored per room and member",
+    "default grant is chat at revision 1, surfaced as guestAccess and accessRevision on members",
+    "POST /v1/conversations/{id}/bot-access writes against the caller's expectedRevision",
+    "revocation cancels queued and running work for that companion in that room",
+    "a retried mention after revocation posts the message but queues no execution",
+    "execution views carry access_mode and access_revision instead of fixed placeholders",
+    "only the companion's owner may change the grant; non-members and human actors are refused"
+  ],
+  "nativeScenario": {
+    "client": "v0.1.150 unmodified apps/mobile/src/chat/chatServerClient.ts",
+    "transport": "real HTTPS loopback with a generated certificate",
+    "httpRequests": 21,
+    "grants": ["chat", "tools", "none"],
+    "staleRevisionRefused": true,
+    "cancelledExecutions": 1,
+    "revokedRetryQueuedNothing": true,
+    "groupMessages": 2,
+    "result": "PASS"
+  },
+  "regression": {
+    "suites": 18,
+    "passed_suites": 18,
+    "tests": 96,
+    "skipped": 0,
+    "results": [
+      {"module": "test_auth", "tests": 7, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 3.9},
+      {"module": "test_bot_access", "tests": 6, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 4.98},
+      {"module": "test_companion_home", "tests": 10, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 7.11},
+      {"module": "test_contract", "tests": 8, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 6.7},
+      {"module": "test_delivery", "tests": 3, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 3.74},
+      {"module": "test_delivery_text_contract", "tests": 1, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 0.07},
+      {"module": "test_group_bans", "tests": 4, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 3.91},
+      {"module": "test_group_lifecycle", "tests": 5, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 4.77},
+      {"module": "test_group_management", "tests": 5, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 4.75},
+      {"module": "test_group_members", "tests": 4, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 3.74},
+      {"module": "test_media_records", "tests": 2, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 1.3},
+      {"module": "test_milestones", "tests": 7, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 8.58},
+      {"module": "test_qr_login", "tests": 3, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 1.64},
+      {"module": "test_recruitment", "tests": 8, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 9.18},
+      {"module": "test_runner_api", "tests": 8, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 8.49},
+      {"module": "test_signup", "tests": 5, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 2.84},
+      {"module": "test_supervisor", "tests": 6, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 6.37},
+      {"module": "test_work_queue", "tests": 4, "passed": true, "skipped": 0, "exit_code": 0, "seconds": 3.77}
+    ]
+  },
+  "environment": {
+    "python": "3.12.16",
+    "aiohttp": "3.14.5",
+    "pyjwt": "2.15.1",
+    "cryptography": "50.0.2",
+    "node": "20.20.2"
+  },
+  "notCovered": [
+    "the chat and tools levels are a stored label today: the executor only replies with text, so no tool is actually withheld",
+    "personal AI proxy replies for a human (the mask endpoints) are not implemented; C10 stays partial",
+    "member profile cards beyond the existing display name and avatar",
+    "native graphical client, device-link pairing and real model behaviour"
+  ],
+  "parityRows": {
+    "C10": "partial: per-group companion grants and revocation are verified with the pinned client; personal proxy replies are missing"
+  }
+}

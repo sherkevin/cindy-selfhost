@@ -30,11 +30,11 @@ MAX_HANDOFFS = 12
 MAX_JOBS_PER_ORIGIN = 64
 
 
-def view(row):
+def view(row, access=("chat", 1)):
     return {"id": row["id"], "conversation_id": row["room"], "bot_id": row["bot"],
             "source_message_id": row["source"], "requester_id": row["requested_by"],
             "context_seq": str(row["seq"]), "epoch": row["epoch"], "status": row["status"],
-            "access_mode": "chat", "access_revision": 1,
+            "access_mode": access[0], "access_revision": access[1],
             "created_at": row["created"], "updated_at": row["updated"]}
 
 
@@ -47,6 +47,10 @@ class GroupWork:
         self.milestones = None
         self.recruitment = None
         self.db.executescript(SCHEMA)
+
+    def view(self, row):
+        """One execution as a worker reads it, with the group grant it currently runs under."""
+        return view(row, self.store.access(row["room"], row["bot"]))
 
     def notify(self, room, bot, work, status):
         self.store.emit("conversation:"+room, "execution.changed", work,
@@ -62,6 +66,9 @@ class GroupWork:
             if queued >= MAX_JOBS_PER_ORIGIN:
                 break
             if target == message["authorId"] or self.store.actor(target)["kind"] != "bot":
+                continue
+            # A companion whose group grant was withdrawn is not queued again by a retried mention.
+            if self.store.access(room, target)[0] == "none":
                 continue
             if self.milestones and not self.milestones.may_enqueue(origin):
                 break
@@ -81,6 +88,13 @@ class GroupWork:
             (room, target, target)).fetchall()
         for row in rows:
             self.finish(room, row["bot"], row["id"], "cancelled")
+
+    def revoke_bot(self, room, bot):
+        """Stop what this companion still has queued or running in one group."""
+        rows = self.db.execute("""SELECT id FROM group_work
+            WHERE room=? AND bot=? AND status IN ('queued','running')""", (room, bot)).fetchall()
+        for row in rows:
+            self.finish(room, bot, row["id"], "cancelled")
 
     def archive_room(self, room, *, permanent=False):
         # Same transaction as the room revision, so new claims and late results cannot race the stop.
@@ -110,6 +124,7 @@ class GroupWork:
             AND EXISTS (SELECT 1 FROM control_rooms r WHERE r.room=w.room AND r.project=?)"""
         args = (bot, self.clock(), target, target) + (() if project is None else (project,))
         scope += " AND NOT EXISTS (SELECT 1 FROM room_settings rs WHERE rs.room=w.room AND rs.archived=1) AND NOT EXISTS (SELECT 1 FROM room_dissolutions d WHERE d.room=w.room)"
+        scope += " AND NOT EXISTS (SELECT 1 FROM member_access ma WHERE ma.room=w.room AND ma.actor=w.bot AND ma.access='none')"
         if not include_direct:
             scope += " AND NOT EXISTS (SELECT 1 FROM companion_rooms d WHERE d.room=w.room)"
         if room is not None:
@@ -132,7 +147,8 @@ class GroupWork:
         self.db.execute("""UPDATE group_work SET status='running',epoch=epoch+1,executor=?,
             expires=?,updated=? WHERE id=?""", (executor, self.clock()+LEASE_SECONDS, now(), row["id"]))
         self.notify(row["room"], row["bot"], row["id"], "running")
-        return view(self.db.execute("SELECT * FROM group_work WHERE id=?", (row["id"],)).fetchone())
+        return view(self.db.execute("SELECT * FROM group_work WHERE id=?", (row["id"],)).fetchone(),
+                    self.store.access(row["room"], row["bot"]))
 
     def claim(self, bot, body):
         check(self.host_managed is None or not self.host_managed(bot), "TEMPLATE_HOST_REQUIRED", 403)
@@ -152,7 +168,7 @@ class GroupWork:
             check(include_direct or not self.store.direct_room(old["room"]),"DIRECT_ROOM_VERSION_REQUIRED",409)
             check(old["epoch"] == receipt["epoch"] and old["status"] == "running"
                   and old["expires"] > self.clock(), "STALE_EXECUTOR", 409)
-            return {"execution": view(old)}
+            return {"execution": view(old, self.store.access(old["room"], old["bot"]))}
         row = self.next_job(bot,target,include_direct=include_direct)
         if row is None:
             return {"execution": None}
@@ -173,7 +189,7 @@ class GroupWork:
         return {"items":items}
 
     def list_room(self, room):
-        return [view(r) for r in self.db.execute("""SELECT * FROM group_work WHERE room=?
+        return [view(r, self.store.access(r["room"], r["bot"])) for r in self.db.execute("""SELECT * FROM group_work WHERE room=?
             ORDER BY (status IN ('running','queued')) DESC, rowid DESC LIMIT 100""", (room,))]
 
     def update(self, room, bot, work, body):

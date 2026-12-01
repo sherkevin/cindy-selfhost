@@ -1,0 +1,50 @@
+{
+  "observedDate": "2026-12-02",
+  "base": "23d82bfc1d83dcef83da6cf754c28751425f6f0d",
+  "upstreamTarget": "v0.1.150",
+  "scope": "Topic follow state and read positions, integrated on the published plan-notes commit",
+  "regression": {
+    "suites": 23,
+    "tests": 146,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 560.62
+  },
+  "backend": {
+    "tests": 2,
+    "passed": 2,
+    "failed": 0,
+    "skipped": 0,
+    "checks": [
+      "restart persistence",
+      "read cursor independent of follow state",
+      "same-room account isolation",
+      "revoked member denied",
+      "invalid root and following denied"
+    ]
+  },
+  "native": {
+    "httpRequests": 21,
+    "phases": [
+      {
+        "phase": "existing thread separation, text search and cross-account reactions",
+        "result": "PASS",
+        "requests": 10
+      },
+      {
+        "phase": "original client follow, unread isolation, read and unfollow",
+        "result": "PASS",
+        "requests": 21
+      }
+    ],
+    "scope": "Unmodified upstream mobile client protocol, real loopback HTTPS and SQLite; no native GUI",
+    "requestCounts": "cumulative request counter at the end of each phase"
+  },
+  "parityRows": {
+    "C04": "partial; member pinyin search and clickable links not covered"
+  },
+  "notCovered": [
+    "graphical client interaction",
+    "member pinyin search and clickable links"
+  ]
+}

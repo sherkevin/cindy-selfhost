@@ -128,6 +128,10 @@ CREATE TABLE IF NOT EXISTS reads (
     room TEXT NOT NULL, actor TEXT NOT NULL, thread TEXT NOT NULL, seq INTEGER NOT NULL,
     PRIMARY KEY(room,actor,thread)
 );
+CREATE TABLE IF NOT EXISTS thread_follows (
+    room TEXT NOT NULL, actor TEXT NOT NULL, thread TEXT NOT NULL,
+    following INTEGER NOT NULL CHECK(following IN (0,1)), PRIMARY KEY(room,actor,thread)
+);
 CREATE TABLE IF NOT EXISTS events (
     scope TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(scope,seq)
 );
@@ -869,23 +873,39 @@ class Store:
 
     def snapshot(self, room, actor):
         row = self.db.execute("SELECT * FROM rooms WHERE id=?", (room,)).fetchone()
-        reads = self.db.execute("SELECT thread,seq FROM reads WHERE room=? AND actor=?", (room,actor))
+        reads = self.db.execute("""SELECT r.thread,r.seq,f.following FROM reads r
+            LEFT JOIN thread_follows f ON f.room=r.room AND f.actor=r.actor AND f.thread=r.thread
+            WHERE r.room=? AND r.actor=?""", (room,actor))
         return {"room": self.room_view(row), "members": self.members(room,include_banned=True),
-                "messages": self.page(room, {}, actor), "cursor": str(self.cursor("conversation:"+room)),
-                "reads": [{"thread_key": r[0], "read_seq": str(r[1])} for r in reads]}
+                "messages": self.page(room, {"all":"true"}, actor), "cursor": str(self.cursor("conversation:"+room)),
+                "reads": [{"thread_key": r[0], "read_seq": str(r[1]),
+                           **({"following": bool(r[2])} if r[2] is not None else {})} for r in reads]}
 
     def read(self, room, actor, body):
-        check(not set(body)-{"operationId","readSeq","threadRootId"}, "UNSUPPORTED_CAPABILITY", 400)
+        check(not set(body)-{"operationId","readSeq","threadRootId","following"}, "UNSUPPORTED_CAPABILITY", 400)
         thread = body.get("threadRootId")
         if thread is not None:
             check(self.message(room, string(thread,100))["threadRootId"] is None, "INVALID_THREAD")
         seq = natural(body.get("readSeq"))
         head = self.db.execute("SELECT seq FROM rooms WHERE id=?", (room,)).fetchone()[0]
         check(seq <= head)
-        self.db.execute("""INSERT INTO reads VALUES(?,?,?,?) ON CONFLICT(room,actor,thread)
-            DO UPDATE SET seq=max(seq,excluded.seq)""", (room,actor,thread or "main",seq))
+        if "following" in body:
+            check(thread is not None and type(body["following"]) is bool, "INVALID_PARAMS",400)
+            # Following changes only the subscription; a stale client must not move the read cursor.
+            self.db.execute("INSERT OR IGNORE INTO reads VALUES(?,?,?,0)", (room,actor,thread))
+            self.db.execute("""INSERT INTO thread_follows VALUES(?,?,?,?)
+                ON CONFLICT(room,actor,thread) DO UPDATE SET following=excluded.following""",
+                (room,actor,thread,int(body["following"])))
+        else:
+            self.db.execute("""INSERT INTO reads VALUES(?,?,?,?) ON CONFLICT(room,actor,thread)
+                DO UPDATE SET seq=max(seq,excluded.seq)""", (room,actor,thread or "main",seq))
         read = self.db.execute("SELECT seq FROM reads WHERE room=? AND actor=? AND thread=?",
                                (room,actor,thread or "main")).fetchone()[0]
         result = {"readSeq": str(read), "threadRootId": thread}
+        if thread is not None:
+            follow = self.db.execute("SELECT following FROM thread_follows WHERE room=? AND actor=? AND thread=?",
+                                     (room,actor,thread)).fetchone()
+            if follow is not None:
+                result["following"] = bool(follow[0])
         self.emit("actor:"+actor,"read.changed",room,result)
         return result

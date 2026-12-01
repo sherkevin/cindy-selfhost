@@ -39,7 +39,7 @@ The base URL is `http://127.0.0.1:3018`. Each route below includes its complete 
 | GET /v1/conversations/{id}/messages | Newest-first pages, with `limit`, exclusive `before`, `threadRootId`, or `all=true` |
 | GET /v1/conversations/{id}/messages/{messageId} | Read one message within its group |
 | POST /v1/conversations/{id}/messages/{messageId}/continue | Release a request sent with `deferExecution` so it wakes its companions, once |
-| POST /v1/conversations/{id}/read | Monotonic per-reader position for the main timeline or a thread |
+| POST /v1/conversations/{id}/read | Monotonic per-reader position for the main timeline or a thread; a thread body may also carry `following` to follow or unfollow it without moving that position |
 | GET /v1/changes | Replay one authorized actor or conversation scope after a cursor |
 | GET /v1/ws | WebSocket authentication, scoped subscriptions, changes and replay |
 | POST /v1/executions/availability | Check pending work for owned bots in a single request with `botIds` |

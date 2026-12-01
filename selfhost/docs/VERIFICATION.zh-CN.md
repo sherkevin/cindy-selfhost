@@ -181,3 +181,13 @@ A05 由「未验」升为「局部」，矩阵 **10 已验 / 13 局部 / 57 未�
 边界：桌面端本身未驱动，原生计划窗口与补话入口未点过；`cancel-planning`/`groupDiscussionParity` 仍未实现，桌面端安排被新消息顶掉后留下的挂起仍靠两分钟兜底；带模型的规划器、talk 计划与 `skip` 没有；执行端是合成执行器，不验证模型质量、真实双引擎并行、返工审核与人工验收。
 
 复跑：安装 `requirements.txt` 与 `requirements-invitations.txt`，在 `selfhost/chat` 执行 `python -m unittest -v test_plans`。
+
+## 2026-12-02 话题关注与未读（C04 局部补全）
+
+固定 v0.1.150 移动客户端的 `followThread` 先读群 `snapshot` 得到当前读位，再 `POST /v1/conversations/{id}/read`，提交 `threadRootId/readSeq/following/operationId`。本服务此前只接受前三个字段，`following` 会以 `UNSUPPORTED_CAPABILITY` 拒绝；群 `snapshot` 也只返回主时间线，原版话题索引与未读数拿不到回复。本轮把独立候选补丁并入主线：`thread_follows` 按 `(room,actor,thread)` 持久化账号自己的关注状态；`read` 的 `following` 只改订阅、不推进读位，普通已读仍单调增加，旧设备提交的读位不会覆盖较新的读位；`snapshot` 最近最多 100 条主群消息包含话题回复，普通 `messages` 列表仍按主时间线或指定话题分页；变化由账号作用域的 `read.changed` 传播。非成员不能关注、读状态或查历史，其他群的根消息、回复消息和非法 `following` 值均拒绝。
+
+该候选先在独立工作树以 6ab01780 为基线验证，本轮确认补丁仍可无损应用到 23d82bfc，并在主线重跑：专项 2/2；完整后端 **23 模块 / 146 项全部通过，0 失败、0 跳过**（560.620 秒）。原版未修改的移动客户端走自己的 `followThread`、`markRead` 与 `chatGroupView`，真实回环 HTTPS 与 SQLite，共 21 次实际请求（前 10 次为话题隔离、搜索与表情回归，其余 11 次完成关注、未读、阅读与取消关注）：snapshot 的 reads 带 `following` 且关注不移动读位，两个话题各显示 1 条未读，`markRead` 后读位推进而关注保留，取消关注后读位不变；同一 snapshot 其他账号看不到该关注。集成本轮没有改动实现代码，只核对了补丁上下文与基线并重跑回归。
+
+矩阵维持 **10 已验 / 13 局部 / 57 未验**：C04 仍为局部，成员拼音查找、可点击外链与原生界面未验。边界：原生界面没有点过；关注只影响服务器状态与未读投影，不涉及推送；话题回复仍受成员历史权限限制。
+
+复跑：安装 `requirements.txt` 与 `requirements-invitations.txt`，在 `selfhost/chat` 执行 `python -m unittest -v test_topic_follow`；原版场景在仓库根执行 `python selfhost/tests/topic_follow.py <v0.1.150 源码> <esbuild>`，PATH 使用可运行 `fetch` 的 Node，`TMPDIR` 指向独立验证目录。

@@ -73,6 +73,10 @@ CREATE TABLE IF NOT EXISTS members (
     room TEXT NOT NULL REFERENCES rooms(id), actor TEXT NOT NULL REFERENCES actors(id),
     role TEXT NOT NULL, PRIMARY KEY(room,actor)
 );
+CREATE TABLE IF NOT EXISTS room_bans (
+    room TEXT NOT NULL REFERENCES rooms(id), actor TEXT NOT NULL REFERENCES actors(id),
+    PRIMARY KEY(room,actor)
+);
 CREATE TABLE IF NOT EXISTS room_dissolutions (
     room TEXT PRIMARY KEY REFERENCES rooms(id), dissolved_at TEXT NOT NULL,
     dissolved_by TEXT NOT NULL REFERENCES actors(id)
@@ -305,13 +309,23 @@ class Store:
         self.emit_room_updated(room)
         return {"revision":rev+1}
 
-    def members(self, room):
+    def banned(self, room, actor):
+        return bool(self.db.execute("SELECT 1 FROM room_bans WHERE room=? AND actor=?", (room,actor)).fetchone())
+
+    def members(self, room, *, include_banned=False):
         rows = self.db.execute("""SELECT a.*,m.role,o.name AS owner_name FROM members m
             JOIN actors a ON a.id=m.actor JOIN actors o ON o.id=a.owner WHERE m.room=?
             ORDER BY m.rowid""", (room,))
-        return [dict(self.actor_view(a), state="joined", role=a["role"], displayName=a["name"],
-                     ownerActorId=a["owner"], ownerName=a["owner_name"], nickname=None,
-                     guestAccess="none", accessRevision=1) for a in rows]
+        def view(a, state):
+            return dict(self.actor_view(a), state=state, role=a["role"], displayName=a["name"],
+                        ownerActorId=a["owner"], ownerName=a["owner_name"], nickname=None,
+                        guestAccess="none", accessRevision=1)
+        result = [view(a,"joined") for a in rows]
+        if include_banned:
+            banned = self.db.execute("""SELECT a.*,'member' AS role,o.name AS owner_name FROM room_bans b
+                JOIN actors a ON a.id=b.actor JOIN actors o ON o.id=a.owner WHERE b.room=? ORDER BY a.id""",(room,))
+            result.extend(view(a,"banned") for a in banned)
+        return result
 
     def owned_bot(self, user, actor):
         a = self.actor(string(actor, 100))
@@ -403,7 +417,7 @@ class Store:
     def change_member(self, room, user, actor, role, body):
         check(not self.direct_room(room),"FIXED_DIRECT_ROOM",403)
         action = body.get("action")
-        check(action in ("invite","remove","leave","role"),"UNSUPPORTED_CAPABILITY")
+        check(action in ("invite","remove","leave","role","ban","unban"),"UNSUPPORTED_CAPABILITY")
         if action != "leave":
             check(not self.dissolution(room),"CONVERSATION_DISSOLVED",409)
         allowed = {"operationId","actorId","action"} | ({"role"} if action == "role" else set())
@@ -419,12 +433,23 @@ class Store:
             check(actor == user and self.actor(user)["kind"] == "human","FORBIDDEN",403)
             self.owned_bot(user,target)
             self.role(room,user)
+            check(not self.banned(room,target),"MEMBER_BANNED",403)
             if managed:
                 check(self.db.execute("SELECT 1 FROM control_bots WHERE project=? AND bot=?",(managed["project"],target)).fetchone(),"BOT_NOT_APPROVED",403)
             changed = self.db.execute("INSERT OR IGNORE INTO members VALUES(?,?,'member')",(room,target)).rowcount
             if changed:
                 self.notify_members_changed(room,[target],[user])
             return {}
+        if action in ("ban","unban"):
+            check(role in ("owner","admin") and actor != target,"FORBIDDEN",403)
+            if action == "unban":
+                # Lifting a ban is not consent to rejoin and never restores old work or roles.
+                changed = self.db.execute("DELETE FROM room_bans WHERE room=? AND actor=?",(room,target)).rowcount
+                if changed:
+                    self.notify_members_changed(room,[target],[user,subject["owner"]])
+                return {}
+            if self.banned(room,target):
+                return {}
         current = self.role(room,target)
         check(current != "owner","OWNER_REQUIRED",403)
         if action == "role":
@@ -446,6 +471,8 @@ class Store:
         if managed:
             # The project extension's control-plane leader must remain valid; there is no native leader migration yet.
             check(managed["leader"] not in removed,"PROJECT_LEADER_REQUIRED",409)
+        if action == "ban":
+            self.db.execute("INSERT INTO room_bans VALUES(?,?)",(room,target))
         for member in removed:
             self.db.execute("DELETE FROM members WHERE room=? AND actor=?",(room,member))
             self.work.revoke(room,member)
@@ -627,7 +654,7 @@ class Store:
     def snapshot(self, room, actor):
         row = self.db.execute("SELECT * FROM rooms WHERE id=?", (room,)).fetchone()
         reads = self.db.execute("SELECT thread,seq FROM reads WHERE room=? AND actor=?", (room,actor))
-        return {"room": self.room_view(row), "members": self.members(room),
+        return {"room": self.room_view(row), "members": self.members(room,include_banned=True),
                 "messages": self.page(room, {}, actor), "cursor": str(self.cursor("conversation:"+room)),
                 "reads": [{"thread_key": r[0], "read_seq": str(r[1])} for r in reads]}
 

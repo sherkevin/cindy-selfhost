@@ -1,0 +1,243 @@
+{
+  "observedDate": "2026-12-01",
+  "base": "6aa80939ff5b820965834d8650a6c350e97e0166",
+  "upstreamTarget": "v0.1.150",
+  "scope": "Actual loopback HTTP and SQLite desktop member wire actions; original mobile and desktop helper bundles; not graphical UI or real LLM",
+  "implemented": [
+    "room-scoped durable bans",
+    "ban cascades owner companions, cancels active work and revokes inviter links",
+    "denied banned actor rejoin through old and new links",
+    "unban does not restore membership, permissions, links or old work",
+    "bot ban is separate from its owner",
+    "account-level invitation preview denial includes owned companion identity",
+    "direct room and required project leader protected"
+  ],
+  "regression": {
+    "suites": 16,
+    "passed_suites": 16,
+    "tests": 80,
+    "skipped": 0,
+    "results": [
+      {
+        "module": "test_auth",
+        "tests": 7,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 42.68
+      },
+      {
+        "module": "test_contract",
+        "tests": 8,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 85.7
+      },
+      {
+        "module": "test_delivery",
+        "tests": 3,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 47.97
+      },
+      {
+        "module": "test_delivery_text_contract",
+        "tests": 1,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 0.12
+      },
+      {
+        "module": "test_group_bans",
+        "tests": 4,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 49.51
+      },
+      {
+        "module": "test_group_lifecycle",
+        "tests": 5,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 63.22
+      },
+      {
+        "module": "test_group_management",
+        "tests": 5,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 62.04
+      },
+      {
+        "module": "test_group_members",
+        "tests": 4,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 46.4
+      },
+      {
+        "module": "test_media_records",
+        "tests": 2,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 16.1
+      },
+      {
+        "module": "test_milestones",
+        "tests": 7,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 105.64
+      },
+      {
+        "module": "test_qr_login",
+        "tests": 3,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 19.76
+      },
+      {
+        "module": "test_recruitment",
+        "tests": 8,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 109.61
+      },
+      {
+        "module": "test_runner_api",
+        "tests": 8,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 81.92
+      },
+      {
+        "module": "test_signup",
+        "tests": 5,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 30.44
+      },
+      {
+        "module": "test_supervisor",
+        "tests": 6,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 59.04
+      },
+      {
+        "module": "test_work_queue",
+        "tests": 4,
+        "passed": true,
+        "skipped": 0,
+        "exit_code": 0,
+        "seconds": 29.09
+      }
+    ]
+  },
+  "originalClientRegression": {
+    "lifecycle": {
+      "result": "PASS",
+      "upstream": "v0.1.150",
+      "accounts": 2,
+      "clientInstances": 3,
+      "groups": 2,
+      "httpRequests": 60,
+      "checks": [
+        "owner-only irreversible dissolution",
+        "historical read-only access",
+        "queued or running work cancelled",
+        "late completion denied",
+        "invite revocation",
+        "personal hide synchronized across same-account clients",
+        "personal hide after leaving",
+        "other account and room unaffected",
+        "revision and dissolution event"
+      ],
+      "scope": "unmodified upstream mobile client methods and real HTTPS/SQLite; no native UI or actual model"
+    },
+    "sync": {
+      "result": "PASS",
+      "upstream": "v0.1.150",
+      "accounts": 2,
+      "partners": 2,
+      "groups": 2,
+      "httpRequests": 47,
+      "onlineMessages": 1,
+      "offlineMessagesRecovered": 3,
+      "socketConnections": 2,
+      "readCursorPersisted": true,
+      "readCursorAccountIsolation": true,
+      "noDuplicateMessageEvents": true,
+      "roomIsolation": true,
+      "revokedSocket": true,
+      "targetedJobCount": 1,
+      "acceptedCompletionCount": 1,
+      "otherPartnerExecutions": 0,
+      "fixtureWorker": true,
+      "scope": "unmodified mobile client and subscription protocol; synthetic worker, no Android UI or LLM"
+    },
+    "members": {
+      "result": "PASS",
+      "upstream": "v0.1.150",
+      "accounts": 2,
+      "partners": 2,
+      "groups": 2,
+      "httpRequests": 89,
+      "ownPartnerInviteIndependentOfFriendToggle": true,
+      "ownPartnerWithdrawal": true,
+      "roles": true,
+      "humanOwnerTransfer": true,
+      "crossAccountInviteDenied": true,
+      "ownerLeaveDenied": true,
+      "departureCascadesPartners": true,
+      "removalCascadesPartners": true,
+      "scopedWorkCancellation": true,
+      "oldInviteRevokedAfterRejoin": true,
+      "formerOwnerDeparture": true,
+      "historyAfterLeavingDenied": true,
+      "otherGroupUnaffected": true,
+      "scope": "unmodified upstream mobile protocol; real HTTP/SQLite; no Android UI or LLM"
+    },
+    "direct": {
+      "result": "PASS",
+      "source": "original mobile chat + desktop delivery, mirror and search",
+      "privateTimeline": 2,
+      "separateGroupMessages": 1,
+      "noReplayDuplicates": true,
+      "legacyWorkerSkipped": true,
+      "searchIsolated": true,
+      "model": "synthetic canonical transcript"
+    }
+  },
+  "initialFailures": [
+    {
+      "scenario": "direct bundle",
+      "reason": "four unresolved original public maker-shared subpath aliases",
+      "corrected": "resolve real exports from original package.json"
+    },
+    {
+      "scenario": "ban test discovery",
+      "reason": "imported unittest classes caused 11 duplicate old tests; all passed",
+      "corrected": "import modules rather than TestCase classes; final suite counts only unique module tests"
+    },
+    {
+      "scenario": "independent account boundary probe",
+      "reason": "banned account could preview invitation as its owned bot, HTTP 200 instead of 404",
+      "corrected": "check actor and its human owner; added permanent regression; repeated complete suite"
+    }
+  ]
+}

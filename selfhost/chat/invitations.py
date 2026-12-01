@@ -94,6 +94,7 @@ class Invitations:
 
     def preview(self, row, viewer):
         room = row["room"]
+        check(not self.store.banned(room,viewer) and not self.store.banned(room,self.store.actor(viewer)["owner"]),"INVITATION_NOT_FOUND",404)
         members = self.store.members(room)
         return {"groupId":room,"name":self.db.execute("SELECT name FROM rooms WHERE id=?",(room,)).fetchone()[0],
                 "inviterName":self.store.actor(row["inviter"])["name"],"joined":any(m["id"] == viewer for m in members),
@@ -101,6 +102,7 @@ class Invitations:
                 "memberAvatars":[{"avatar":m["avatar"],"initial":m["name"][:1]} for m in members[:5]]}
 
     def accept(self, row, user, op):
+        check(not self.store.banned(row["room"],user),"MEMBER_BANNED",403)
         receipt = self.db.execute("SELECT token_hash FROM chat_invite_accepts WHERE account=? AND op=?",(user,op)).fetchone()
         if receipt:
             check(receipt[0] == row["token_hash"],"OPERATION_CONFLICT",409)

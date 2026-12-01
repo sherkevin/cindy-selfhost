@@ -74,6 +74,13 @@ module.exports = { t: unsupported, mobileMarkdownPreviewText: unsupported, noteC
         "@/session/messageMarkdown": [display.as_posix()],
         "i18next": [display.as_posix()],
     }
+    # The original package declares kebab-case subpaths that point to camelCase files.
+    # Resolve the real public exports instead of inventing mocks for desktop helpers.
+    if direct:
+        manifest = json.loads((shared.parent / "package.json").read_text(encoding="utf-8"))
+        for subpath in ("message-render", "message-source", "internal-citation", "synthetic-trigger"):
+            target = manifest["exports"]["./" + subpath]
+            aliases["@cindy/maker-shared/" + subpath] = [(shared.parent / target).as_posix()]
     config = workspace / "tsconfig.json"
     if invitations:
         aliases["@/config/env"] = [display.as_posix()]

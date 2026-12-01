@@ -106,7 +106,7 @@ TMPDIR=/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp \
 ## 与原版的差距
 
 - **补充话不能打断已在进行的模型调用。** 服务端把补充记入队列卡（`note_message_ids`），但领取执行的返回里没有补充内容，固定端运行中的模型调用收不到实时插入；是否在下一轮自行读取由客户端执行器决定。
-- **「跳过」未实现。** `supportsPendingSkip` 不声明；客户端仍可对排队中的当前步使用既有的执行 `stop`。
+- **「跳过」已实现（2026-12-02）。** talk 卡片声明 `supportsPendingSkip`；可跳过未来 `pending` 步骤，或跳过仍为 `queued` 的当前步（须提交匹配的 `executionId`）。服务端只认该步骤伙伴的主人，已领取的执行不能用 skip 停止。见 [讨论队列跳过](OWNED-QUEUE-SKIP.zh-CN.md)。
 - **卡片停止没有「只停自己的那几步」。** 单条执行停止按伙伴主人判断（`executions/{id}/control` 只允许主人），卡片级停止要求发起人且每个未完成步骤的伙伴都属于本人，否则 `403`；§4.0 的「只停自己的几步、其余继续」尚未实现，群主/管理员不获得额外停止权。
 - **群里的 Cindy 分支未实现。** 不声明 `groupAssistantDevice`，`all` 群无 @ 消息始终排伙伴队列。
 - **工作安排卡的 §7.4 补充/返工**沿用原有 `plans/{id}/messages` 实现，本文只覆盖讨论队列路径。

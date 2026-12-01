@@ -72,20 +72,20 @@ POST /v1/conversations/{id}/plans/{planId}/messages
 | 动作 | 允许的计划状态 | 结果 |
 | --- | --- | --- |
 | `start` | `proposed` | 第 0 步入队，计划 `running` |
-| `continue` | `waiting` 且当前步 `done` | 下一步入队，计划 `running` |
+| `continue` | `waiting` 且当前步 `done`（talk 计划也接受 `skipped`） | 下一步入队，计划 `running` |
 | `retry` | `waiting` 且当前步 `failed` | 当前步重新入队；复用该步原有的执行行，`epoch` 加一 |
 | `remove` | `proposed` 且至少两步 | 删除一步并重排位置，刷新卡片 |
 | `reassign` | `proposed`；或 `waiting` 且该步 `pending`/`failed` | 换一位仍在群里的伙伴，刷新卡片 |
 | `dismiss` | `proposed` | 关闭为 `dismissed` |
 | `stop` | 任一开放状态 | 关闭为 `stopped`，并取消当前执行 |
-| `skip` | 不提供 | 交还发言权的计划（talk）才有跳过；本服务返回 `409 PLAN_CLOSED` |
+| `skip` | `running`/`waiting` 的 talk 计划 | 跳过未来 `pending` 步或仍为 `queued` 的当前步；只允许该步伙伴的主人，工作型计划仍返回 `409 PLAN_CLOSED`。见 [讨论队列跳过](OWNED-QUEUE-SKIP.zh-CN.md) |
 
 执行完成时，服务把该步记为 `done`、记下结果消息，并把计划转为 `waiting`；最后一步完成则转 `done`。执行失败或被取消时该步记为 `failed`，计划回到 `waiting`，等待重试或重新指派。运行端失联、执行被租约结算、伙伴被移出群或撤权，都会走到同一个失败等待状态，计划不会卡在 `running`。
 
 ## 权限与并发
 
 - `stop` 只能由计划的创建者执行。停计划会连带停掉别人伙伴的当前一轮，所以群主或管理员身份也不够。
-- 其他动作允许创建者，或本群的群主/管理员。
+- 其他动作允许创建者，或本群的群主/管理员；`skip` 例外，只允许该步骤伙伴的主人，群管理身份不放行。
 - 每个动作都要求 `expectedRevision` 等于当前修订；不匹配返回 `409 REVISION_CONFLICT`，`error.details.revision` 给出当前值，冲突的动作不产生任何副作用。
 - 每次状态变化都递增修订，并发出 `plan.changed` 事件（作用域为 `conversation:{room}`），其他客户端据此刷新卡片和计划窗。
 
@@ -114,7 +114,7 @@ POST /v1/conversations/{id}/plans/{planId}/messages
 
 ## 边界
 
-- 没有 talk 计划与跳过：本服务不提供「轮流发言」的群能力，固定客户端也不会为工作型计划发 `skip`。
+- talk 计划只在 `AINDY_SINGLE_SPEAKER=1` 时出现，跳过也只对 talk 计划开放；工作型计划收到 `skip` 仍返回 `409`。固定客户端不会为工作型计划发 `skip`。
 - 没有带模型的规划器：谁做什么由创建者给出或客户端自己决定。
 - `deferExecution` 与 `/messages/{id}/continue` 已有后端契约测试，但还没有用桌面端原生客户端跑过这条路径；计划补充消息（`POST /plans/{id}/messages`）也只有后端测试，桌面计划窗口与它的补话入口未验。回复模式已支持 `all`/`mentioned`，新群默认 `all`，桌面端在该模式下会选择补充路由（见上文「回复模式前提」）。
 - 没有真实双引擎并行执行、返工审核与人工验收；执行端是合成执行器，只验证协议、状态与租约，不验证模型质量。

@@ -1,0 +1,76 @@
+{
+  "base": "9ea0989c8e0e7f15e76efca1f7a69c20fce2f204",
+  "upstream": "v0.1.150",
+  "commit": "49da5e4cefdedc7b486e1371c8e8bc5e5dcf2815",
+  "client": {
+    "file": "apps/mobile/src/chat/chatServerClient.ts",
+    "blob": "11ed96bd97cb4fd939450dd754ae7922e071bccf"
+  },
+  "native": {
+    "result": "PASS",
+    "httpRequests": 67,
+    "accounts": 2,
+    "companions": 6,
+    "checks": [
+      "native actPlan pending and queued skip",
+      "non-manager denied",
+      "skipped steps never claimable",
+      "remaining order preserved",
+      "waiting final pending skip closes queue"
+    ],
+    "scope": "original mobile client over real loopback HTTPS/SQLite, synthetic workers, no GUI or model"
+  },
+  "specializedBackendTests": {
+    "module": "test_owned_queue_skip",
+    "tests": 20,
+    "passed": 20,
+    "failed": 0,
+    "skipped": 0
+  },
+  "affectedBackendRegression": {
+    "modules": [
+      {
+        "module": "test_contract",
+        "tests": 8,
+        "passed": 8,
+        "failed": 0,
+        "skipped": 0
+      },
+      {
+        "module": "test_plans",
+        "tests": 18,
+        "passed": 18,
+        "failed": 0,
+        "skipped": 0
+      },
+      {
+        "module": "test_single_speaker",
+        "tests": 16,
+        "passed": 16,
+        "failed": 0,
+        "skipped": 0
+      },
+      {
+        "module": "test_owned_queue_skip",
+        "tests": 20,
+        "passed": 20,
+        "failed": 0,
+        "skipped": 0
+      }
+    ],
+    "tests": 62,
+    "passed": 62,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 224.155
+  },
+  "fullBackendRegression": {
+    "modules": 29,
+    "tests": 222,
+    "passed": 222,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 875.44
+  },
+  "scope": "Merged main tree and released; the specialized module, the affected four-module regression, the original mobile scenario and the full backend suite passed. No real GUI, physical device or model execution."
+}

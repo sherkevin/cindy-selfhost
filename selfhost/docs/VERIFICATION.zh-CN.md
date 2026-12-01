@@ -270,3 +270,17 @@ A05 由「未验」升为「局部」，矩阵 **10 已验 / 13 局部 / 57 未�
 共 80 次真实 HTTPS 请求 PASS（两账号、六伙伴、两轮续跑），在已发布提交 `fb52a9fa` 上复跑通过。该场景只驱动固定客户端的数据层与投影，不驱动图形界面、系统通知或真实模型；执行端是合成 worker。[单发言队列](../chat/SINGLE-SPEAKER.zh-CN.md) · [机器可读结果](../tests/single-speaker-native-20261202.json)
 
 复跑：在仓库根执行 `python selfhost/tests/upstream_single_speaker.py --upstream <固定 v0.1.150 checkout> --esbuild <esbuild>`；脚本自行设置 `AINDY_SINGLE_SPEAKER=1` 并使用隔离临时目录。
+
+## 2026-12-02 讨论队列的跳过：只跳自己伙伴的未开始发言（C07 局部补全，已合入主线）
+
+固定 v0.1.150 移动客户端 `apps/mobile/src/chat/chatServerClient.ts`（blob `11ed96bd`）的 skip 分支只对 `kind='talk'` 的 `running` / `waiting` 卡开放：跳过未来 `pending` 步骤要求服务端在卡片上声明 `supportsPendingSkip === true` 且不提交 `executionId`；跳过当前队首只允许它仍为 `queued`，并须提交与 `activeExecution` 一致的 `executionId`。客户端计划层还要求调用者是发起人或群管理，步骤归属由 `mayStopWork` 判定；对个人伙伴只看 `isOwned`，群管理不获得额外停止权，与 §4.0（2026-11-16 修订）「单步跳过同样检查该步的归属」一致。
+
+实现：talk 卡片声明 `supportsPendingSkip`；`act` 的 skip 分支复核卡片版本、步骤位置与状态、该步骤伙伴的主人、当前执行是否已被领取。未来步骤只标 `skipped`、不创建执行；当前 `queued` 执行先取消再标 `skipped`，随后按原顺序推进；`continue` 接受当前步为 `done` 或 `skipped`；等待期间跳过最后一个未完成的 `pending` 步骤即关闭卡片；`skipped` 不计入整卡停止的归属检查；只影响 talk 队列，工作分工卡不变。
+
+合入时修订一处文档口径：候选写「复核群管理权限」，与固定客户端对个人伙伴只看主人的判定不符；改为「该步骤伙伴的主人」，并注明客户端计划层另要求发起人或群管理，服务端未放宽边界。服务端本身已按主人检查，代码无需改动。
+
+验证（合并后的主树）：专项 `test_owned_queue_skip` 20/20（原有单发言 16 项与新增 4 项）；受影响四模块 62/62（合同 8、计划 18、单发言 16、跳过子类 20，224.155 秒）；固定原版移动客户端在真实回环 HTTPS/SQLite 上 67 次请求 PASS（未来 pending 与当前 queued 跳过、普通成员拒绝、被跳过的伙伴不可领取、剩余伙伴按序执行、等待期间跳过最后一步关闭卡片）；随后完整后端 **29 模块 / 222 项全部通过，0 失败、0 跳过（875.440 秒）**。[讨论队列跳过](../chat/OWNED-QUEUE-SKIP.zh-CN.md) · [机器可读结果](../tests/owned-queue-skip-native-20261202.json)
+
+边界：已领取的执行不能用 skip 停止；不实现「正在执行的伙伴部分停止后续跑」；固定客户端在计划层仍要求发起人或群管理，非发起人/非管理的伙伴主人没有跳过入口；真实桌面/手机图形界面、真实模型与人工验收未做，C07 仍为局部。
+
+复跑：在仓库根执行 `python selfhost/tests/upstream_owned_queue_skip.py --upstream <固定 v0.1.150 checkout> --esbuild <esbuild>`；在 `selfhost/chat` 执行 `AINDY_SINGLE_SPEAKER=1 python -m unittest -v test_owned_queue_skip`。

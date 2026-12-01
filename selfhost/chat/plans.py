@@ -89,6 +89,8 @@ class Plans:
                   "status": row["status"], "current_step": row["current"],
                   "steps": [step_view(step) for step in steps], "kind": row["kind"],
                   "created_at": row["created"], "updated_at": row["updated"]}
+        if row["kind"] == "talk":
+            result["supportsPendingSkip"] = True
         if active is not None:
             result["activeExecution"] = {"id": active["id"], "status": active["status"]}
         result["note_message_ids"] = [note[0] for note in self.db.execute(
@@ -342,9 +344,10 @@ class Plans:
             check(plan["status"] == "waiting" and plan["current"] is not None, "PLAN_CLOSED", 409)
             steps = self._steps(plan["id"])
             current = plan["current"]
-            check(current < len(steps) and steps[current]["status"] == "done", "PLAN_CLOSED", 409)
-            following = current + 1
-            check(following < len(steps) and steps[following]["status"] == "pending",
+            check(current < len(steps) and (steps[current]["status"] == "done" or
+                  plan["kind"] == "talk" and steps[current]["status"] == "skipped"), "PLAN_CLOSED", 409)
+            following = self._next_talk_step(plan, current) if plan["kind"] == "talk" else current + 1
+            check(following is not None and following < len(steps) and steps[following]["status"] == "pending",
                   "PLAN_CLOSED", 409)
             self._joined_bot(room, steps[following]["bot"], usable=True)
             self._begin(plan, following, steps[following])
@@ -383,14 +386,55 @@ class Plans:
             self._changed(plan)
             self._refresh_card(plan)
         else:
-            # Skipping a queued turn is not advertised (`supportsPendingSkip` is absent), so a
-            # well-behaved client never asks; a stray request is refused rather than guessed.
-            raise ApiError(409, "PLAN_CLOSED")
+            self._skip_talk(plan, user, body)
         return self.view(self._row(room, plan["id"]))
+
+    def _next_talk_step(self, plan, position):
+        return next((step["position"] for step in self._steps(plan["id"])
+                     if step["position"] > position and step["status"] == "pending"), None)
+
+    def _advance_talk(self, plan, position):
+        following = self._next_talk_step(plan, position)
+        if following is None:
+            self._changed(plan, status="done")
+        elif following < TALK_AUTO:
+            self._begin(plan, following, self._steps(plan["id"])[following])
+            self._changed(plan, status="running", current=following)
+        else:
+            self._changed(plan, status="waiting")
+
+    def _skip_talk(self, plan, user, body):
+        check(plan["kind"] == "talk" and plan["status"] in ("running", "waiting")
+              and plan["current"] is not None, "PLAN_CLOSED", 409)
+        position = body.get("position")
+        steps = self._steps(plan["id"])
+        check(type(position) is int and 0 <= position < len(steps), "INVALID_PARAMS", 400)
+        step = steps[position]
+        # Group manager rights do not imply authority over another person's companion.
+        check(self.store.actor(step["bot"])["owner"] == user, "ROLE_REQUIRED", 403)
+        current = plan["current"]
+        if position > current:
+            check(step["status"] == "pending" and "executionId" not in body, "PLAN_CLOSED", 409)
+            self.db.execute("UPDATE group_plan_steps SET status='skipped' WHERE plan=? AND position=?",
+                            (plan["id"], position))
+            if (plan["status"] == "waiting" and steps[current]["status"] in ("done", "skipped")
+                    and self._next_talk_step(plan, current) is None):
+                self._changed(plan, status="done")
+            else:
+                self._changed(plan)
+            return
+        check(position == current and plan["status"] == "running", "PLAN_CLOSED", 409)
+        active = self._active(plan["id"], current)
+        check(active is not None and body.get("executionId") == active["id"], "PLAN_CLOSED", 409)
+        check(active["status"] == "queued", "TURN_ALREADY_STARTED", 409)
+        self.store.work.finish(plan["room"], step["bot"], active["id"], "cancelled")
+        self.db.execute("UPDATE group_plan_steps SET status='skipped' WHERE plan=? AND position=?",
+                        (plan["id"], position))
+        self._advance_talk(plan, position)
 
     def _stops_all_itself(self, plan, actor):
         for step in self._steps(plan["id"]):
-            if step["status"] != "done" and self.store.actor(step["bot"])["owner"] != actor:
+            if step["status"] not in ("done", "skipped") and self.store.actor(step["bot"])["owner"] != actor:
                 return False
         return True
 
@@ -475,15 +519,7 @@ class Plans:
             if plan["kind"] == "talk":
                 # The queue advances itself through its first five turns; from the sixth on
                 # each turn waits for the person to press 继续 (§4.0).
-                steps = self._steps(plan["id"])
-                following = work["plan_step"] + 1
-                if following >= len(steps):
-                    self._changed(plan, status="done")
-                elif following < TALK_AUTO:
-                    self._begin(plan, following, steps[following])
-                    self._changed(plan, status="running", current=following)
-                else:
-                    self._changed(plan, status="waiting")
+                self._advance_talk(plan, work["plan_step"])
                 return
             # Words the requester added mid-turn belong to this step. Keep the answer and let
             # the same companion continue once, instead of stopping at 继续.

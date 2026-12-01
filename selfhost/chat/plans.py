@@ -150,6 +150,11 @@ class Plans:
             steps.append((self._joined_bot(room, bot), task))
         check(self.db.execute("SELECT 1 FROM group_plans WHERE room=? AND source=?",
                               (room, source)).fetchone() is None, "PLAN_EXISTS", 409)
+        # A held request that was already released (answered, or cancelled by the host) must
+        # not come back as a late card: cancel-planning fences a decision that lost the race.
+        held = self.db.execute("SELECT released FROM message_deferrals WHERE room=? AND message=?",
+                               (room, source)).fetchone()
+        check(held is None or held["released"] is None, "PLAN_CLOSED", 409)
         # One group carries one unfinished arrangement. A fresh request may replace an
         # unstarted card of its own (the old card becomes superseded); a running or waiting
         # one must be finished or stopped first, and another member's proposed card is not

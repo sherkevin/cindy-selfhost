@@ -19,6 +19,7 @@ POST /v1/conversations/{id}/messages/{messageId}/cancel-planning
 - 取消后这条请求不会再建计划、不会唤醒任何伙伴，也不会在两分钟后被兜底释放成普通回答。
 - 如果两分钟兜底已经排入普通执行、但还没被领取，取消会把它置为 `cancelled`；已经开始的回合不在这里停，由执行控制负责（桌面端停止回合时会另发执行停止）。
 - 计划已经拥有这条请求时（`group_plans.source` 命中），取消不碰计划内的执行；停计划走计划自己的 `stop`。
+- 已被放开（继续或取消）的请求不能再建计划，返回 `409 PLAN_CLOSED`：取消要栅栏化迟到的安排结果，避免它在取消之后又复活。
 - 只有消息作者，或本群群主/管理员可以取消；其他人返回 `403 ROLE_REQUIRED`。
 - 取消是幂等的：对已取消、已被兜底释放、或从未挂起的消息再次调用都返回成功。桌面端在失败后按退避重试同一条取消，直到拿到成功回执，所以这里不能返回 `NOT_DEFERRED` 之类的错误，否则会无限重试。
 - `failed` 必须是布尔值，本服务只把它当作协议字段接收；失败提示由桌面端展示。
@@ -39,6 +40,6 @@ POST /v1/conversations/{id}/messages/{messageId}/cancel-planning
 
 ## 验证
 
-专项 `test_discussion_parity.py` 6 项，覆盖：`/me` 能力位；两个发送字段的接收、回显与非法值；直聊拒绝；取消后 `continue` 与两分钟兜底都不产生执行且消息仍在；取消幂等与作者/管理员权限；兜底已排队执行的撤回、计划执行不受影响；`automatic` 只释放一次。完整后端 **24 模块 / 152 项全部通过，0 失败、0 跳过**（566.701 秒）。固定桌面端契约由上述源码行给出，桌面进程与真实规划器未运行。
+专项 `test_discussion_parity.py` 6 项，覆盖：`/me` 能力位；两个发送字段的接收、回显与非法值；直聊拒绝；取消后 `continue` 与两分钟兜底都不产生执行且消息仍在；取消幂等与作者/管理员权限；兜底已排队执行的撤回、计划执行不受影响；放开后迟到建卡返回 `409 PLAN_CLOSED`；`automatic` 只释放一次。完整后端 **24 模块 / 152 项全部通过，0 失败、0 跳过**（561.995 秒）。固定桌面端契约由上述源码行给出，桌面进程与真实规划器未运行。
 
 复跑：安装 `requirements.txt` 与 `requirements-invitations.txt`，在 `selfhost/chat` 执行 `python -m unittest -v test_discussion_parity`；完整后端回归的命令见 [验证记录](../docs/VERIFICATION.zh-CN.md)。

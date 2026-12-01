@@ -31,7 +31,8 @@
       "cancelled hold ignores continue and the two-minute fallback, message retained",
       "cancel is idempotent and limited to the author or a group manager",
       "a queued fallback turn is cancelled while plan work is untouched",
-      "automatic continue releases once"
+      "automatic continue releases once",
+      "a late card on a released request is refused"
     ]
   },
   "regression": {
@@ -39,7 +40,7 @@
     "tests": 152,
     "failed": 0,
     "skipped": 0,
-    "seconds": 566.7
+    "seconds": 561.995
   },
   "native": {
     "desktopRun": false,

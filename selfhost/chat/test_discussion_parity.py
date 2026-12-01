@@ -84,6 +84,10 @@ class DiscussionParity(unittest.IsolatedAsyncioTestCase):
         await self.request("POST", f"/conversations/{room}/messages/{held['id']}/continue",
                            {"operationId": uid()})
         self.assertEqual(await self.executions(room), [])
+        # A card that lost the race must not resurrect the cancelled request.
+        await self.request("POST", f"/conversations/{room}/plans", {
+            "operationId": uid(), "sourceMessageId": held["id"], "organizerId": bot,
+            "request": "Plan this", "steps": [{"botId": bot, "task": "Build"}]}, status=409)
         # Past the fallback window a cancelled hold still stays silent.
         await self.age(held["id"])
         await self.request("GET", f"/conversations/{room}/messages")
@@ -158,3 +162,7 @@ class DiscussionParity(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(await self.executions(room)), 1)
         await self.request("POST", f"/conversations/{room}/messages/{held['id']}/continue",
                            {"operationId": uid(), "automatic": "yes"}, status=400)
+        # Once released to ordinary chat, a late card for the same request is refused.
+        await self.request("POST", f"/conversations/{room}/plans", {
+            "operationId": uid(), "sourceMessageId": held["id"], "organizerId": bot,
+            "request": "Plan this", "steps": [{"botId": bot, "task": "Build"}]}, status=409)

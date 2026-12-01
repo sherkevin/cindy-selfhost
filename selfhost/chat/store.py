@@ -169,6 +169,8 @@ class Store:
         self.media = MediaRecords(self)
         from mask import PersonalMask
         self.mask = PersonalMask(self)
+        from member_cards import MemberCards
+        self.member_cards = MemberCards(self)
 
     @contextmanager
     def transaction(self, write=False):
@@ -354,10 +356,14 @@ class Store:
         rows = self.db.execute("""SELECT a.*,m.role,o.name AS owner_name FROM members m
             JOIN actors a ON a.id=m.actor JOIN actors o ON o.id=a.owner WHERE m.room=?
             ORDER BY m.rowid""", (room,))
+        cards = self.member_cards.cards(room)
         def view(a, state):
             access, revision = self.access(room, a["id"])
-            return dict(self.actor_view(a), state=state, role=a["role"], displayName=a["name"],
-                        ownerActorId=a["owner"], ownerName=a["owner_name"], nickname=None,
+            card = cards.get(a["id"], {})
+            # This group's own name wins over the account name; displayName keeps the account one.
+            return dict(self.actor_view(a), name=card.get("nickname") or a["name"], state=state, role=a["role"],
+                        displayName=a["name"], nickname=card.get("nickname"), groupAvatar=card.get("avatar"),
+                        defaultAvatarUrl=None, ownerActorId=a["owner"], ownerName=a["owner_name"],
                         guestAccess=access, accessRevision=revision)
         result = [view(a,"joined") for a in rows]
         if include_banned:

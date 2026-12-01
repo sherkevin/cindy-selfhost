@@ -24,7 +24,7 @@ SUBSCRIPTION = "apps/mobile/src/chat/chatServerSubscription.ts"
 SUBSCRIPTION_BLOB = "d418f57bd0707777d2199ebf2db19a6b930c5fd0"
 
 
-def build_client(upstream, workspace, esbuild, *, media=False, invitations=False, direct=False):
+def build_client(upstream, workspace, esbuild, *, media=False, invitations=False, direct=False, presentation=False):
     ancestry = subprocess.run(
         ["git", "-C", str(upstream), "merge-base", "--is-ancestor", REVISION, "HEAD"],
         capture_output=True, text=True,
@@ -56,7 +56,16 @@ def build_client(upstream, workspace, esbuild, *, media=False, invitations=False
     # Only display, localization, and authorized media cache adapters are replaced.
     # A call to any of them must fail; they are outside this text-only test.
     display = workspace / "display.cjs"
-    display.write_text("""
+    if presentation:
+        # Only the member-page projection is under test here; text and translation are replaced
+        # by pass-throughs so the rest of that one function can run unmodified.
+        display.write_text("""
+const text = value => typeof value === 'string' ? value : value == null ? '' : JSON.stringify(value)
+module.exports = { isInitialized: false, t: (key, options) => options && typeof options.name === 'string' ? options.name : String(key),
+  mobileMarkdownPreviewText: text, noteChatServerMediaAuthorized: () => {} }
+""", encoding="utf-8")
+    else:
+        display.write_text("""
 const unsupported = () => { throw new Error("Unexpected mobile presentation/cache dependency") }
 module.exports = { t: unsupported, mobileMarkdownPreviewText: unsupported, noteChatServerMediaAuthorized: unsupported }
 """, encoding="utf-8")

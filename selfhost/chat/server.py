@@ -30,6 +30,8 @@ def route(store, user, actor, method, parts, query, body):
                                  "groupLifecycleVersion":1,"conversationListStateVersion":1,
                                  # The personal proxy settings and the mention inbox a person reads.
                                  "personalMask": 1, "personalMentionHistory": 1,
+                                 # A member may set their own name and picture for this group only.
+                                 "groupMemberAvatar": 1,
                                  **({"groupMemberInvites":1} if store.share_invites else {})}}
     if parts == ["conversation-list-state"] and method == "GET":
         return store.list_states(user,actor,query)
@@ -88,6 +90,8 @@ def route(store, user, actor, method, parts, query, body):
             return store.search(room,query,actor)
         if resource == "members":
             return store.members(room,include_banned=True) if method == "GET" else store.change_member(room,user,actor,role,body)
+        if resource == "nickname" and method == "POST":
+            return store.member_cards.act(room,user,actor,body)
         if resource == "bot-access" and method == "POST":
             return store.set_bot_access(room,user,actor,body)
         if resource == "mask":

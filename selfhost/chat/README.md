@@ -28,6 +28,7 @@ The base URL is `http://127.0.0.1:3018`. Each route below includes its complete 
 | GET, POST /v1/conversations | List joined groups or create a group with up to six owned bots |
 | POST /v1/conversations/{id}/transfer | Transfer an ordinary group to a joined human, by its current human owner. |
 | GET, POST /v1/conversations/{id}/members | Inspect membership, invite or remove an owned bot, or leave as that bot |
+| POST /v1/conversations/{id}/nickname | A member's own name and picture in this group; an omitted field stays as it was, and `null` or a blank name returns the account identity |
 | POST /v1/conversations/{id}/bot-access | The companion's owner sets how far it may go in this group (`none`, `chat`, `tools`) against the revision the caller saw; `none` cancels what it still has queued or running here |
 | GET, POST /v1/conversations/{id}/mask | A person's own stand-in in this group: the saved settings, who it is, and whether it answers now; `save` writes against the revision the caller saw, `resume`/`stop`/`participate` change only whether it answers |
 | GET /v1/conversations/{id}/mentions | That person's mention inbox, `scope=personal-unread` or `personal-history`, newest first, each question paired with the stand-in answer it received |
@@ -119,5 +120,13 @@ A person may bind one of their own companions to a group. When someone mentions 
 The person's mention inbox is `GET /v1/conversations/{id}/mentions` with `limit` and an exclusive `before` cursor, `scope=personal-unread` (default) or `personal-history`. Each entry is the question, paired with the stand-in answer when one exists. `POST /v1/conversations/{id}/mentions/read` confirms named mentions for that person alone; it never moves the ordinary read position, and neither opening the inbox nor an answer confirms anything. A broadcast `@everyone` is not a personal mention. [Personal stand-in](PERSONAL-MASK.zh-CN.md)
 
 Run `python -m unittest -v test_personal_mask`, and the pinned client scenario with `python selfhost/tests/upstream_mention_inbox.py --upstream <v0.1.150 source> --node <node> --esbuild <esbuild>`.
+
+### A member's own name and picture in one group
+
+A group is not the account. `POST /v1/conversations/{id}/nickname` with `{operationId, actorId, nickname}` sets how that person is shown in this group, and `{operationId, actorId, avatar}` sets this group's picture; fields that are not sent keep their current value. A blank or `null` name and a `null` avatar return the account identity. Only the person themselves, or the owner of one of their own companions, may write it, and only for a joined member of a group their account can reach. Direct conversations take no group name.
+
+The member list and snapshot report `name` (this group's name, otherwise the account name), `displayName` (always the account name), `nickname`, `avatar` (the account picture) and `groupAvatar` (this group's picture, which the clients prefer). Message bodies keep the account name they were written with; clients show the current roster name, so renaming never rewrites history and never changes the attribution of an answer a stand-in already gave. A personal deployment reports no organization or department fields, matching the clients' rule that a personal view carries none. The clients advertise the picture entry through `groupMemberAvatar: 1`. [Member card](MEMBER-CARD.zh-CN.md)
+
+Run `python -m unittest -v test_member_cards`, and the pinned client scenario with `python selfhost/tests/upstream_member_card.py --upstream <v0.1.150 source> --node <node> --esbuild <esbuild>`.
 
 Run `python -m unittest -v test_bot_access`, and the pinned client scenario with `python selfhost/tests/upstream_bot_access.py --upstream <v0.1.150 source> --node <node> --esbuild <esbuild>`.

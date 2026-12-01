@@ -97,3 +97,13 @@ OK
 边界：私人汇总未实现，`digest` 动作明确返回 `400 UNSUPPORTED_CAPABILITY`，`digestStatus` 保持 `idle`；本服务没有设备在线状态，状态不会报告 `offline`；`chat`/`tools` 两档仍只是如实上报的标签。原生界面、device-link 配对与真实模型未验。
 
 复跑：在 `selfhost/chat` 执行 `python -m unittest -v test_personal_mask`；原版场景在仓库根执行 `python selfhost/tests/upstream_mention_inbox.py --upstream <v0.1.150 源码> --node <node> --esbuild <esbuild>`。
+
+## 2026-12-02 群内成员名片（C10 最后一块）
+
+按固定 v0.1.150 客户端 `ChatGroupSettingsAction` 的 `nickname` 与 `avatar` 两个动作实现同一个路由 `POST /v1/conversations/{id}/nickname`：`{operationId, actorId, nickname}` 写群昵称，`{operationId, actorId, avatar}` 写本群头像，未发送的字段保持不变，`null` 或全空白恢复账号身份。只有本人、或本人名下伙伴的主人能写，目标必须是本群已加入成员；私聊、已归档与已解散的群拒绝写入。成员列表与快照返回 `name`（群昵称优先）、`displayName`（账号名）、`nickname`、`avatar`、`groupAvatar` 与恒为 `null` 的 `defaultAvatarUrl`；个人部署按固定客户端「个人视角不下发部门」的规则不返回组织与部门字段。消息体保留发送时的账号名，客户端按当前成员解析显示名，因此改名不改写历史、不改归属。`/me` 新增 `groupMemberAvatar: 1`。
+
+专项 7/7；完整后端 **20 模块 / 114 项全部通过，0 失败、0 跳过**。原版 v0.1.150 未修改的移动端模块走真实 HTTPS 与 SQLite，17 次实际请求：读能力位、本人用客户端自己的 `manageGroup` 写群昵称（前后空白被去掉）、客户端 `chatGroupView` 渲染出群昵称而 `displayName` 仍是账号名、改名前的消息保存名不变而显示名随成员解析变化、群头像覆盖账号头像且只在本群、客户端自己的 `avatar: null` 恢复账号头像、他人写入被 `403 ACTOR_NOT_OWNED` 拒绝、清空昵称回到账号名。矩阵维持 **10 已验 / 12 局部 / 58 未验**：C10 的三部分（群内授权、个人代答、成员名片）都已落地，但该行验收包含原生设置界面，且本服务不提供账号公共资源上传与企业通讯录。[功能说明](../chat/MEMBER-CARD.zh-CN.md) · [机器可读结果](../tests/member-card-20261201.json)
+
+边界：原生「我在本群的资料」页面未点过；换头像依赖账号的公共资源上传服务，不在聊天服务内，因此群头像的写入走文档路由，读取、改昵称与恢复头像走原版客户端代码；本服务没有组织维度，不下发企业实名、部门与外部标识。原生界面、device-link 配对与真实模型未验。
+
+复跑：在 `selfhost/chat` 执行 `python -m unittest -v test_member_cards`；原版场景在仓库根执行 `python selfhost/tests/upstream_member_card.py --upstream <v0.1.150 源码> --node <node> --esbuild <esbuild>`。

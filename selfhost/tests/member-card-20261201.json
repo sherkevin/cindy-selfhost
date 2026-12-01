@@ -1,0 +1,74 @@
+{
+  "observedDate": "2026-12-02",
+  "base": "0a2b6757d8f4e642d96ecce142d08471b14e75fb",
+  "upstreamTarget": "v0.1.150",
+  "scope": "Unmodified mobile client reads, its own group-management nickname write and its own avatar reset over real HTTPS and SQLite; the group picture and the account picture are seeded over the documented routes because the public avatar upload service is not part of the chat server. Not native UI, not an organization directory, not a real model.",
+  "implemented": [
+    "a member's group name and group picture are stored per group and person, separate from the account profile",
+    "POST /conversations/{id}/nickname writes either field, leaves an omitted field unchanged, and resets with null or a blank name",
+    "only the person, or the owner of one of their own companions, may write a card; the target must have joined",
+    "direct conversations keep the account name and refuse the write",
+    "archived and dissolved groups refuse new cards",
+    "the member list and snapshot report name, displayName, nickname, avatar, groupAvatar and a null defaultAvatarUrl",
+    "personal deployments report no organization, department or external fields",
+    "message bodies keep the account name they were written with; clients resolve the current roster name",
+    "a card change emits membership.changed to the room and the account scopes",
+    "groupMemberAvatar is advertised by /me"
+  ],
+  "nativeScenario": {
+    "client": "v0.1.150 unmodified apps/mobile/src/chat/chatServerClient.ts with packages/maker-shared",
+    "transport": "real HTTPS loopback with a generated certificate",
+    "httpRequests": 17,
+    "namedForGroup": true,
+    "accountNameKept": true,
+    "historyTextKept": true,
+    "avatarOverridesOnlyHere": true,
+    "resetRestoresAccount": true,
+    "outsiderRejected": true,
+    "result": "PASS"
+  },
+  "regression": {
+    "suites": 20,
+    "passed_suites": 20,
+    "tests": 114,
+    "skipped": 0,
+    "results": [
+      {"module": "test_auth", "tests": 7, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_bot_access", "tests": 6, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_companion_home", "tests": 10, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_contract", "tests": 8, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_delivery", "tests": 3, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_delivery_text_contract", "tests": 1, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_group_bans", "tests": 4, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_group_lifecycle", "tests": 5, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_group_management", "tests": 5, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_group_members", "tests": 4, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_media_records", "tests": 2, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_member_cards", "tests": 7, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_milestones", "tests": 7, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_personal_mask", "tests": 11, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_qr_login", "tests": 3, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_recruitment", "tests": 8, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_runner_api", "tests": 8, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_signup", "tests": 5, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_supervisor", "tests": 6, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_work_queue", "tests": 4, "passed": true, "skipped": 0, "exit_code": 0}
+    ]
+  },
+  "environment": {
+    "python": "3.12.16",
+    "aiohttp": "3.14.5",
+    "pyjwt": "2.15.1",
+    "cryptography": "50.0.2",
+    "node": "20.20.2"
+  },
+  "notCovered": [
+    "the native group-profile screen was not driven; only the client's own data path, own-name write and avatar reset were",
+    "the account's public avatar upload service is not part of this server, so the group picture was written over the documented route",
+    "no organization directory: organization name, department, department path and external markers are not issued by a personal deployment",
+    "native graphical client and real model behaviour"
+  ],
+  "parityRows": {
+    "C10": "partial: per-group companion grants, revocation, personal stand-in replies, the mention inbox and now group-scoped member names and pictures are verified with the pinned client; native settings screens and an organization directory remain"
+  }
+}

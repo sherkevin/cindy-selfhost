@@ -1,10 +1,14 @@
 """Companion main-computer ownership: compare-and-set with the original client contract."""
 import sqlite3
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
+from aiohttp.test_utils import TestClient, TestServer
+
 import test_contract as existing
+from server import build_app
 from store import Store, uid
 
 
@@ -118,6 +122,84 @@ class CompanionHome(unittest.IsolatedAsyncioTestCase):
         other = await self.request("GET","/changes?scope=actor:"+self.other["actorId"],user=self.other)
         self.assertEqual(other["changes"],[])
         await self.request("GET","/changes?scope=actor:"+self.owner["actorId"],user=self.other,status=403)
+
+
+class DeviceBoundClaim(unittest.IsolatedAsyncioTestCase):
+    """A first claim names the computer the caller is signed in on."""
+
+    async def asyncSetUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.path = Path(self.directory.name)/"device.sqlite"
+        store = Store(self.path)
+        self.actor = store.auth.enroll("device@example.test","Device owner")["actorId"]
+        self.token = store.auth.personal_login(self.actor,"laptop-a","desktop",
+                                               int(time.time()))["accessToken"]
+        self.key = store.create_user("Key account")
+        store.db.close()
+        self.client = TestClient(TestServer(build_app(self.path)))
+        await self.client.start_server()
+        self.addAsyncCleanup(self.client.close)
+
+    async def request(self, method, path, body=None, *, token=None, status=200):
+        headers = {"Authorization":"Bearer "+(token or self.token)}
+        async with self.client.request(method,"/v1"+path,json=body,headers=headers) as response:
+            data = await response.json()
+            self.assertEqual(response.status,status,data)
+            return data
+
+    async def bot(self, token=None):
+        return (await self.request("POST","/actors",{"operationId":uid(),"kind":"bot",
+                "externalId":uid(),"name":"Laptop companion"},token=token))["id"]
+
+    async def home_of(self, bot, token=None):
+        return next(a for a in await self.request("GET","/actors",token=token)
+                    if a["id"] == bot)["homeDeviceId"]
+
+    async def test_me_names_the_device_and_advertises_the_capability(self):
+        me = await self.request("GET","/me")
+        self.assertEqual(me["deviceId"],"laptop-a")
+        # The client compares this one with true, not with a version number.
+        self.assertIs(me["capabilities"]["companionHome"],True)
+        # An account key belongs to no device, so a client cannot mistake it for a computer.
+        self.assertIsNone((await self.request("GET","/me",token=self.key["token"]))["deviceId"])
+
+    async def test_a_first_claim_names_the_signed_in_computer(self):
+        bot = await self.bot()
+        self.assertIsNone(await self.home_of(bot))
+        self.assertEqual(await self.request("PATCH",f"/actors/{bot}",
+            {"homeDeviceId":"laptop-a","expectedHomeDeviceId":None}),{"homeDeviceId":"laptop-a"})
+        self.assertEqual(await self.home_of(bot),"laptop-a")
+
+    async def test_a_first_claim_cannot_name_another_computer(self):
+        bot = await self.bot()
+        refused = await self.request("PATCH",f"/actors/{bot}",
+            {"homeDeviceId":"someone-elses-computer","expectedHomeDeviceId":None},status=403)
+        self.assertEqual(refused["error"]["code"],"HOME_DEVICE_MISMATCH")
+        self.assertIsNone(await self.home_of(bot))
+        # This computer still claims it normally afterwards.
+        self.assertEqual(await self.request("PATCH",f"/actors/{bot}",
+            {"homeDeviceId":"laptop-a","expectedHomeDeviceId":None}),{"homeDeviceId":"laptop-a"})
+
+    async def test_a_move_may_name_another_computer(self):
+        bot = await self.bot()
+        await self.request("PATCH",f"/actors/{bot}",
+            {"homeDeviceId":"laptop-a","expectedHomeDeviceId":None})
+        # Handing the companion to another computer quotes the home the caller saw.
+        self.assertEqual(await self.request("PATCH",f"/actors/{bot}",
+            {"homeDeviceId":"desktop-b","expectedHomeDeviceId":"laptop-a"}),{"homeDeviceId":"desktop-b"})
+        self.assertEqual(await self.home_of(bot),"desktop-b")
+        # A first claim from this computer is now a lost race, not a silent re-claim.
+        lost = await self.request("PATCH",f"/actors/{bot}",
+            {"homeDeviceId":"laptop-a","expectedHomeDeviceId":None},status=409)
+        self.assertEqual(lost["error"]["details"]["homeDeviceId"],"desktop-b")
+
+    async def test_an_account_key_without_a_session_device_is_unchanged(self):
+        bot = await self.bot(token=self.key["token"])
+        self.assertEqual(await self.request("PATCH",f"/actors/{bot}",
+            {"homeDeviceId":"anywhere","expectedHomeDeviceId":None},token=self.key["token"]),
+            {"homeDeviceId":"anywhere"})
+        self.assertEqual(await self.home_of(bot,token=self.key["token"]),"anywhere")
 
 
 class HomeColumnMigration(unittest.TestCase):

@@ -1,0 +1,73 @@
+{
+  "observedDate": "2026-12-02",
+  "base": "7a16b268c11fa1c11a3da1c4eefb29d1eddea475",
+  "upstreamTarget": "v0.1.150",
+  "scope": "The pinned desktop client's own registerCompanionHomes over real HTTPS and SQLite, plus actual HTTP contract tests for the device binding; not a GUI, not device-link pairing, not scheduled work and not a real model",
+  "implemented": [
+    "GET /me returns deviceId, the device this sign-in came from, and null for an account key with no session",
+    "GET /me advertises companionHome as the boolean true the desktop client compares against",
+    "a first claim (expectedHomeDeviceId null) may only name the signed-in device; another name answers 403 HOME_DEVICE_MISMATCH and writes nothing",
+    "a later move quotes the current home and may name another device; releasing to null stays unrestricted",
+    "an account key without a session device keeps the earlier unrestricted first claim",
+    "the pinned registerCompanionHomes claims empty homes, skips retired and locally demoted companions, adopts the winner of a lost race, and leaves companions that already have a home alone"
+  ],
+  "nativeScenario": {
+    "client": "v0.1.150 unmodified apps/desktop/src/main/companion-cloud/homes.ts with its types and shared snapshot",
+    "transport": "real HTTPS loopback with a generated certificate",
+    "httpRequests": 28,
+    "deviceNamedByMe": true,
+    "claimsEmptyHomes": true,
+    "skipsRetiredAndDemoted": true,
+    "adoptsConflictWinner": true,
+    "handoverQuotesCurrentHome": true,
+    "foreignFirstClaimRejected": true,
+    "releaseIsClaimable": true,
+    "result": "PASS"
+  },
+  "regression": {
+    "suites": 20,
+    "passed_suites": 20,
+    "tests": 119,
+    "skipped": 0,
+    "results": [
+      {"module": "test_auth", "tests": 7, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_bot_access", "tests": 6, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_companion_home", "tests": 15, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_contract", "tests": 8, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_delivery", "tests": 3, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_delivery_text_contract", "tests": 1, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_group_bans", "tests": 4, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_group_lifecycle", "tests": 5, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_group_management", "tests": 5, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_group_members", "tests": 4, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_media_records", "tests": 2, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_member_cards", "tests": 7, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_milestones", "tests": 7, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_personal_mask", "tests": 11, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_qr_login", "tests": 3, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_recruitment", "tests": 8, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_runner_api", "tests": 8, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_signup", "tests": 5, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_supervisor", "tests": 6, "passed": true, "skipped": 0, "exit_code": 0},
+      {"module": "test_work_queue", "tests": 4, "passed": true, "skipped": 0, "exit_code": 0}
+    ]
+  },
+  "environment": {
+    "python": "3.12.16",
+    "aiohttp": "3.14.5",
+    "pyjwt": "2.15.1",
+    "cryptography": "50.0.2",
+    "node": "20.20.2"
+  },
+  "notCovered": [
+    "the native graphical companion settings were not driven; only the client's own registration routine was",
+    "device-link discovery and pairing: the server knows the session device but cannot prove it is the physical machine",
+    "scheduled work continuing on the home computer after the owner signs out",
+    "profile snapshot upload and capability migration to the home computer",
+    "real model behaviour"
+  ],
+  "parityRows": {
+    "B04": "unverified: the device-backed home is one prerequisite; scheduled work, desktop execution and reporting are not implemented",
+    "C09": "partial: cross-device continuation was already accepted; the home now comes from a real session device without changing the row"
+  }
+}

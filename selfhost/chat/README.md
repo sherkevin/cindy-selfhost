@@ -24,7 +24,7 @@ The base URL is `http://127.0.0.1:3018`. Each route below includes its complete 
 | --- | --- |
 | GET /v1/me | Current human actor and supported capability flags |
 | GET, POST /v1/actors | List owned actors and register a bot by external identifier |
-| PATCH /v1/actors/{id} | Move an owned companion's main computer by compare-and-set, or retire it with `disabled`. A stale `expectedHomeDeviceId` answers 409 `HOME_DEVICE_CONFLICT` with `error.details.homeDeviceId` |
+| PATCH /v1/actors/{id} | Move an owned companion's main computer by compare-and-set, or retire it with `disabled`. A stale `expectedHomeDeviceId` answers 409 `HOME_DEVICE_CONFLICT` with `error.details.homeDeviceId`; a first claim may only name the device `/me` reports for this sign-in |
 | GET, POST /v1/conversations | List joined groups or create a group with up to six owned bots |
 | POST /v1/conversations/{id}/transfer | Transfer an ordinary group to a joined human, by its current human owner. |
 | GET, POST /v1/conversations/{id}/members | Inspect membership, invite or remove an owned bot, or leave as that bot |
@@ -101,9 +101,9 @@ Run `python -m unittest -v test_group_bans` with `requirements-invitations.txt`.
 
 The pinned desktop client registers which computer runs each companion with `PATCH /v1/actors/{id}`. The request always quotes the value the caller last saw in `expectedHomeDeviceId`; the server applies the write only when that still matches, so two computers racing for the same companion produce exactly one winner and the loser receives `409 HOME_DEVICE_CONFLICT` with `error.details.homeDeviceId` naming the winner. The same comparison carries `disabled: true` when a computer retires its copy, so a copy on a computer that has since lost the companion cannot retire the real one. A retired companion answers `403 ACTOR_DISABLED` to any write made under its actor ID. `homeDeviceId` and `disabled` appear on `/me` and `/actors`. Older databases gain both columns in place on startup.
 
-The server verifies account ownership of the companion, not that the supplied `homeDeviceId` belongs to the calling device; binding it to a real device identity belongs to the device-link work. `companionHome` stays off, and profile snapshots, capability migration and scheduled work on the home computer are not implemented. [Companion main computer](COMPANION-HOME.zh-CN.md)
+`GET /v1/me` names the device this sign-in came from as `deviceId`, and advertises `companionHome: true`, the boolean the desktop client requires before it registers homes. A first claim (`expectedHomeDeviceId: null`) is a computer taking the companion it runs, so it may only name that signed-in device; naming another computer answers `403 HOME_DEVICE_MISMATCH` and changes nothing. A later move quotes the current home and may name another device, and releasing a home to `null` is unrestricted. An account key made by `init-user` has no session device, so `/me` reports `null`, the client keeps the feature off, and a first claim under that key keeps the earlier unrestricted behaviour. The server still cannot prove a device is the physical machine its id claims; trusted pairing is device-link work, and profile snapshots, capability migration and scheduled work on the home computer are not implemented. [Companion main computer](COMPANION-HOME.zh-CN.md)
 
-Run `python -m unittest -v test_companion_home` with `requirements-invitations.txt`. The tests use actual HTTP and SQLite with disposable identities; native clients, device pairing and real models were not run.
+Run `python -m unittest -v test_companion_home` with `requirements-invitations.txt`, and the pinned desktop scenario with `python selfhost/tests/upstream_companion_home.py --upstream <v0.1.150 source> --node <node> --esbuild <esbuild>`. The tests use actual HTTP and SQLite with disposable identities; the pinned client runs its own `registerCompanionHomes`, but the GUI, device pairing and real models were not run.
 
 ### One companion, different grants per group
 

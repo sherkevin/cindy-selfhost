@@ -412,13 +412,18 @@ class Store:
         a = self.db.execute("SELECT * FROM actors WHERE owner=? AND external=?", (user, external)).fetchone()
         return self.actor_view(a)
 
-    def set_home(self, user, ident, body):
+    def set_home(self, user, ident, body, device=None):
         """Point a companion at its main computer, only if it is still where the caller last saw it.
 
         Compare-and-set: two devices racing for the same companion produce exactly one
         winner, and the loser is told the winner's device instead of overwriting it.
         Retiring a companion travels the same comparison, so a copy on a computer that
         has since lost the companion cannot retire the real one.
+
+        A first claim is a computer taking the companion it runs, so it may only name the
+        device the caller is signed in on. Moving a companion later quotes its current
+        home and is chosen from the account's device list, so it may name another device.
+        An account key with no session device keeps the earlier unrestricted behaviour.
         """
         check(set(body) in ({"homeDeviceId","expectedHomeDeviceId"},
                             {"homeDeviceId","expectedHomeDeviceId","disabled"}))
@@ -430,6 +435,8 @@ class Store:
         check(isinstance(disabled,bool))
         current = a["home_device"]
         check(current == expected, "HOME_DEVICE_CONFLICT", 409, {"homeDeviceId": current})
+        if expected is None and home is not None and device is not None:
+            check(home == device, "HOME_DEVICE_MISMATCH", 403)
         if home != current or disabled != bool(a["disabled"]):
             self.db.execute("UPDATE actors SET home_device=?, disabled=? WHERE id=?",
                             (home, int(disabled), a["id"]))

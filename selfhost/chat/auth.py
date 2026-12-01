@@ -208,6 +208,17 @@ class EmailAuth:
         return self.db.execute("""SELECT actor,id FROM login_sessions WHERE access_hash=?
             AND access_until>?""",(digest(token),int(self.clock()))).fetchone()
 
+    def device(self, token):
+        """The device this access token was issued to.
+
+        A session records the device the person signed in with. A bootstrap key created by
+        `init-user` belongs to no device, and answers None, so callers can tell the two apart.
+        """
+        check(isinstance(token,str) and 0 < len(token) <= 4096, "INVALID_TOKEN", 401)
+        row = self.db.execute("""SELECT device FROM login_sessions WHERE access_hash=?
+            AND access_until>?""",(digest(token),int(self.clock()))).fetchone()
+        return row[0] if row else None
+
     def refresh(self, body):
         token = string(body.get("refreshToken"),4096)
         device = string(body.get("deviceId"),256)

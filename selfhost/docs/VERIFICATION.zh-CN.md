@@ -107,3 +107,13 @@ OK
 边界：原生「我在本群的资料」页面未点过；换头像依赖账号的公共资源上传服务，不在聊天服务内，因此群头像的写入走文档路由，读取、改昵称与恢复头像走原版客户端代码；本服务没有组织维度，不下发企业实名、部门与外部标识。原生界面、device-link 配对与真实模型未验。
 
 复跑：在 `selfhost/chat` 执行 `python -m unittest -v test_member_cards`；原版场景在仓库根执行 `python selfhost/tests/upstream_member_card.py --upstream <v0.1.150 源码> --node <node> --esbuild <esbuild>`。
+
+## 2026-12-02 伙伴主力电脑绑定真实设备身份（B04/C09 前置）
+
+`GET /v1/me` 现在返回 `deviceId`——这次登录所用设备，取自登录会话本身——并以布尔 `true` 下发 `companionHome`，与原版桌面端 `chatServer.ts:1345-1346` 的判据一致（`capabilities.companionHome === true && !!deviceId`）。首次登记（`expectedHomeDeviceId: null`）是电脑认领自己运行的伙伴，只能报出这次登录的设备，报别的电脑返回 `403 HOME_DEVICE_MISMATCH` 且不写入；主动迁移仍带当前值、可以换成另一台，让出（`homeDeviceId: null`）不受限制。`init-user` 生成的账号密钥没有登录会话，`/me.deviceId` 为 `null`，客户端据此关闭该功能，用这种密钥做首次登记保持旧的不核对行为。
+
+专项 15/15（原 10 项 + 设备身份 5 项）；完整后端 **20 模块 / 119 项全部通过，0 失败、0 跳过**。原版 v0.1.150 未修改的桌面端 `apps/desktop/src/main/companion-cloud/homes.ts`（连同 `types.ts` 与 `shared/companionCloud.ts`）走真实 HTTPS 与 SQLite，28 次实际请求：两台登录设备各自从 `/me` 读到自己的设备与能力位；先到的电脑用 `registerCompanionHomes` 认领空的主力电脑并跳过已收回、被本机降级的伙伴；后到的电脑拿旧列表竞争失败，按 `409` 的 `error.details.homeDeviceId` 更新本地，服务端只留一个赢家；已有主力电脑的伙伴在下一轮不发请求；迁移按当前值换到另一台；首次登记报别的电脑被拒；让出后下一台能重新认领。矩阵维持 **10 已验 / 12 局部 / 58 未验**：B04 的验收是「用户退出后定时任务与协同继续推进、桌面执行并回报」，本次只补上「哪台电脑运行」的真实设备来源，定时继续、桌面执行与资料快照/能力配置迁移都未实现；C09 的跨设备续聊此前已验，本次不改变其判据。[功能说明](../chat/COMPANION-HOME.zh-CN.md) · [机器可读结果](../tests/companion-home-20261202.json)
+
+边界：设备身份来自登录会话，服务端仍无法证明这个字符串对应某台物理机器，可信配对（device-link）不在本服务内；原生图形界面未驱动；真实模型未验。
+
+复跑：安装 `requirements.txt` 与 `requirements-invitations.txt`，在 `selfhost/chat` 执行 `python -m unittest -v test_companion_home`；原版场景在仓库根执行 `python selfhost/tests/upstream_companion_home.py --upstream <v0.1.150 源码> --node <node> --esbuild <esbuild>`。

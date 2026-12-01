@@ -18,7 +18,7 @@ from auth import RateLimited
 from store import ApiError, Store, check, digest, encode, natural, string
 
 
-def route(store, user, actor, method, parts, query, body):
+def route(store, user, actor, method, parts, query, body, device=None):
     if parts == ["executions","claim"] and method == "POST":
         return store.work.claim(actor, body)
     if parts == ["executions","availability"] and method == "POST":
@@ -26,12 +26,18 @@ def route(store, user, actor, method, parts, query, body):
         return store.work.availability(user, body)
     if parts == ["me"] and method == "GET":
         return {"actor": store.actor_view(store.actor(user)),
+                # The device this person signed in with, so a desktop can name itself when it
+                # claims a companion. An account key created by `init-user` has no device.
+                "deviceId": device,
                 "capabilities": {"groupTeammateMentions": 1, "workAvailabilityVersion": 1,
                                  "groupLifecycleVersion":1,"conversationListStateVersion":1,
                                  # The personal proxy settings and the mention inbox a person reads.
                                  "personalMask": 1, "personalMentionHistory": 1,
                                  # A member may set their own name and picture for this group only.
                                  "groupMemberAvatar": 1,
+                                 # Companions record the computer that runs them; the client
+                                 # also needs this as a boolean, not a version number.
+                                 "companionHome": True,
                                  **({"groupMemberInvites":1} if store.share_invites else {})}}
     if parts == ["conversation-list-state"] and method == "GET":
         return store.list_states(user,actor,query)
@@ -52,7 +58,7 @@ def route(store, user, actor, method, parts, query, body):
             return [store.actor_view(r) for r in store.db.execute("SELECT * FROM actors WHERE owner=?", (user,))]
         return store.register_bot(user, body)
     if method == "PATCH" and len(parts) == 2 and parts[0] == "actors":
-        return store.set_home(user, parts[1], body)
+        return store.set_home(user, parts[1], body, device)
     if parts == ["conversations"]:
         if method == "POST":
             check(actor == user, "FORBIDDEN", 403)
@@ -143,6 +149,7 @@ def build_app(path, *, delivery=None, region=None, objects=None, share_config=No
         scheme, _, token = request.headers.get("Authorization","").partition(" ")
         check(scheme.lower() == "bearer", "INVALID_TOKEN", 401)
         user = store.authenticate(token)
+        device = store.auth.device(token)
         actor = request.headers.get("X-Chat-Actor", user)
         actor_row = store.actor(actor)
         check(actor_row["owner"] == user, "ACTOR_NOT_OWNED", 403)
@@ -195,7 +202,7 @@ def build_app(path, *, delivery=None, region=None, objects=None, share_config=No
                 if previous:
                     check(previous[0] == fingerprint, "OPERATION_CONFLICT", 409)
                     return web.json_response(json.loads(previous[1]),headers=response_headers)
-            result = route(store,user,actor,request.method,parts,request.query,body)
+            result = route(store,user,actor,request.method,parts,request.query,body,device)
             if receipt:
                 store.db.execute("INSERT INTO receipts VALUES(?,?,?,?,?)",(*key,fingerprint,encode(result)))
         return web.json_response(result,headers=response_headers)

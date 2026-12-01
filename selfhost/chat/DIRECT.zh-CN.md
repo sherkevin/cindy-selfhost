@@ -21,3 +21,11 @@
 这里使用合成的本机主会话和文字回复。主电脑登记、档案迁移以及在完整安装包中从伙伴列表进入私聊仍需分别验收。该服务当前保留 `companionHome` 的默认关闭状态，直到主电脑迁移与设备身份链也通过验证。[上游云伙伴规则](https://github.com/makecindy/cindy/blob/v0.1.150/docs/product-rules/cloud-companions.md)
 
 在仓库根目录安装聊天依赖后，执行 `python selfhost/tests/upstream_mobile.py --direct --upstream .`。可以通过 `--esbuild` 和 `--openssl` 传入对应可执行文件的路径。[原版模块互通测试](../tests/upstream_direct.mjs)
+
+### 2026-12-01 独立客户端续聊与持久性
+
+固定 v0.1.150 原版移动客户端和桌面私聊投递、镜像模块。在独立 SQLite 数据库中为同一测试账号创建两份不同设备的登录会话，另设一个无关账号。第一个 Node 进程完成第一问一答；关闭并重建 HTTPS 聊天服务后，第二个 Node 进程重新从账号的伙伴列表找到同一伙伴、打开同一房间、读取第一问一答，再完成第二问一答。使用原版桌面投递及镜像函数，合成的主会话记录保存在隔离临时目录内。两阶段各 20 次 HTTP 请求，共 40 次，均符合预期（含其他账号读取/搜索拒绝），私聊恰好四条、群聊恰好一条、仅两次私聊执行，重复冷启动导入没有复制消息。
+
+复跑：在仓库根执行 `python selfhost/tests/upstream_direct_continuation.py --upstream <v0.1.150 源码 checkout> --esbuild <esbuild>`。[机器可读证据](../tests/direct-continuation-20261201.json)。
+
+本切片验证了独立进程续聊、服务重建后的持久会话、设备绑定的账号会话和群/账号隔离；测试会话由自有认证服务直接生成，不代表 device-link 配对验收，也不代表真实模型、真机 UI 或主力电脑归属/迁移已通过。C09 保持局部，`companionHome` 不提前开放。后续需实现经过服务端核验的设备归属及旧主机写入/领取拒绝，并复用原版 `registerCompanionHomes` 进行验证。

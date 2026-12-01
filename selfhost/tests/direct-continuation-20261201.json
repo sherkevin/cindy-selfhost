@@ -1,0 +1,43 @@
+{
+  "observedDate": "2026-12-01",
+  "base": "f13b41971b332d99ddc6ba61ff19506227cdf85a",
+  "stages": [
+    {
+      "result": "PASS",
+      "stage": "first",
+      "httpRequests": 20,
+      "timelineMessages": 2,
+      "groupMessages": 1,
+      "noDuplicateImports": true,
+      "accountIsolation": true
+    },
+    {
+      "result": "PASS",
+      "stage": "second",
+      "httpRequests": 20,
+      "timelineMessages": 4,
+      "groupMessages": 1,
+      "noDuplicateImports": true,
+      "accountIsolation": true
+    }
+  ],
+  "summary": {
+    "result": "PASS",
+    "upstream": "v0.1.150",
+    "independentClientProcesses": 2,
+    "deviceBoundSessions": 3,
+    "serverRestarts": 1,
+    "httpRequests": 40,
+    "privateTimeline": 4,
+    "groupTimeline": 1,
+    "executions": 2,
+    "scope": "original mobile and desktop private protocol, real HTTPS/SQLite, synthetic model transcript; no device-link pairing/home ownership, native UI or real model"
+  },
+  "backendRegression": {
+    "reference": "0429aa1e4d692ad38a6e6682538ad11ac8c06d3c",
+    "suites": 16,
+    "tests": 80,
+    "scope": "unchanged product code; not rerun in this test-only change"
+  },
+  "matrix": "C09 remains partial until device synchronization acceptance"
+}

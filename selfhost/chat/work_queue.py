@@ -813,6 +813,17 @@ class GroupWork:
         row = self.db.execute("SELECT * FROM group_work WHERE id=?", (work,)).fetchone()
         return {"execution": view(row, self.store.access(room, row["bot"]))}
 
+    def live_turn(self, room, bot, user, device):
+        """The running turn this member's computer holds, if any (§9 card writes)."""
+        row = self.db.execute("""SELECT * FROM group_work
+            WHERE room=? AND bot=? AND requested_by=? AND status='running' AND expires>?
+            ORDER BY rowid DESC LIMIT 1""", (room, bot, user, self.clock())).fetchone()
+        if row is None:
+            return None
+        if self.store.group_assistant_device and row["device"] is not None:
+            check(device is not None and row["device"] == device, "DEVICE_NOT_ASSIGNED", 403)
+        return row
+
     def authorize_assistant_execution(self, room, bot, work, user, device):
         """Guard every write to a public assistant's execution before any receipt replay."""
         row = self.db.execute("SELECT * FROM group_work WHERE id=? AND room=? AND bot=?",

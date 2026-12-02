@@ -77,11 +77,18 @@ class AssistantFixture(unittest.IsolatedAsyncioTestCase):
     async def executions(self):
         return await self.request("GET", f"conversations/{self.room}/executions")
 
-    async def message(self, text, mentions=(), *, bot=None):
+    async def message(self, text, mentions=(), *, bot=None, user=None):
         return await self.post(f"conversations/{self.room}/messages",
                                {"operationId": uid(),
                                 "content": [{"type": "text", "text": text}],
-                                "mentions": list(mentions)}, bot=bot)
+                                "mentions": list(mentions)}, bot=bot, user=user)
+
+    def card(self, **data):
+        view = {"taskId": "task-1", "deviceId": None, "title": "Ship the card",
+                "state": "running", "requesterName": "Group owner", "botName": "Cindy"}
+        view.update(data)
+        return {"type": "card", "namespace": "cindy.task", "schemaRevision": 2,
+                "fallback": f"[Task] {view['title']} · {view['state']}", "data": view}
 
     async def claim(self, bot, *, user=None):
         return (await self.post("executions/claim",
@@ -115,10 +122,12 @@ class GroupAssistant(AssistantFixture):
         # The assistant is not one of the account's companions.
         actors = await self.request("GET", "actors")
         self.assertNotIn(assistant["id"], {row["id"] for row in actors})
-        # Acting as Cindy is limited to executions: nobody writes messages in her name.
-        await self.post(f"conversations/{self.room}/messages",
-                        {"operationId": uid(), "content": [{"type": "text", "text": "Impostor"}]},
-                        bot=assistant["id"], status=403)
+        # Acting as Cindy is limited to executions and the cards she writes while running a
+        # turn: with no turn of this member's under way, even a card is refused.
+        refused = await self.post(f"conversations/{self.room}/messages",
+                                  {"operationId": uid(), "content": [self.card()]},
+                                  bot=assistant["id"], status=409)
+        self.assertEqual(refused["error"]["code"], "NO_ACTIVE_EXECUTION")
         # Naming an ordinary companion still reaches that companion, not Cindy.
         await self.message("Helper, please look", [self.bots[0]])
         work = await self.executions()
@@ -170,6 +179,114 @@ class GroupAssistant(AssistantFixture):
         await self.post(path, {"operationId": uid(), "action": "stop"}, user=self.other, status=403)
         stopped = await self.post(path, {"operationId": uid(), "action": "stop"})
         self.assertEqual(stopped["execution"]["status"], "stopping")
+
+    async def test_a_card_reports_on_the_running_turn(self):
+        assistant = await self.assistant()
+        await self.message("Cindy, track this", [assistant["id"]])
+        work = (await self.executions())[0]
+        # Nothing runs yet, so there is nothing to report on.
+        refused = await self.post(f"conversations/{self.room}/messages",
+                                  {"operationId": uid(), "content": [self.card()]},
+                                  bot=assistant["id"], status=409)
+        self.assertEqual(refused["error"]["code"], "NO_ACTIVE_EXECUTION")
+        await self.claim(assistant["id"])
+        posted = await self.post(f"conversations/{self.room}/messages",
+                                 {"operationId": uid(), "content": [self.card()], "mentions": []},
+                                 bot=assistant["id"])
+        self.assertEqual(posted["content"][0]["namespace"], "cindy.task")
+        # The card names the member whose turn it reports, and opens no turn of its own.
+        self.assertEqual(posted["actingFor"],
+                         {"actorId": self.owner["actorId"],
+                          "name": self.db.actor(self.owner["actorId"])["name"]})
+        self.assertEqual([row["id"] for row in await self.executions()], [work["id"]])
+        # Cindy writes cards while she runs a turn, not ordinary chat in her own name.
+        await self.post(f"conversations/{self.room}/messages",
+                        {"operationId": uid(), "content": [{"type": "text", "text": "Mine"}]},
+                        bot=assistant["id"], status=400)
+        # Another member's turn is not this member's to report on.
+        await self.message("Other, hold on", [assistant["id"]], user=self.other)
+        await self.post(f"conversations/{self.room}/messages",
+                        {"operationId": uid(), "content": [self.card()]},
+                        bot=assistant["id"], status=409)
+
+    async def test_a_card_is_edited_at_the_revision_last_seen(self):
+        assistant = await self.assistant()
+        await self.message("Cindy, track this", [assistant["id"]])
+        await self.claim(assistant["id"])
+        posted = await self.post(f"conversations/{self.room}/messages",
+                                 {"operationId": uid(), "content": [self.card()]},
+                                 bot=assistant["id"])
+        path = f"conversations/{self.room}/messages/{posted['id']}"
+        next_card = self.card(state="idle", summary="Done and waiting")
+        # The card moves only from the revision its writer last saw.
+        stale = await self.request("PATCH", path,
+                                   {"operationId": uid(), "expectedRevision": 7,
+                                    "content": [next_card]},
+                                   bot=assistant["id"], status=409)
+        self.assertEqual(stale["error"]["code"], "EDIT_CONFLICT")
+        self.assertEqual(stale["error"]["details"], {"revision": 1})
+        edited = await self.request("PATCH", path,
+                                    {"operationId": uid(), "expectedRevision": 1,
+                                     "content": [next_card]},
+                                    bot=assistant["id"])
+        self.assertEqual(edited, {"revision": 2})
+        stored = self.db.message(self.room, posted["id"])
+        self.assertEqual((stored["revision"], stored["content"][0]["data"]["state"]), (2, "idle"))
+        # Only the card's author edits it, and the card keeps speaking for the same member.
+        self.assertEqual(stored["actingFor"]["actorId"], self.owner["actorId"])
+        await self.request("PATCH", path,
+                           {"operationId": uid(), "expectedRevision": 2,
+                            "content": [next_card]}, status=403)
+        # Another member cannot maintain a card that reports on this member's turn, even
+        # while acting as Cindy.
+        await self.request("PATCH", path,
+                           {"operationId": uid(), "expectedRevision": 2,
+                            "content": [next_card]},
+                           bot=assistant["id"], user=self.other, status=403)
+
+    async def test_a_plain_members_turn_keeps_its_card(self):
+        assistant = await self.assistant()
+        await self.message("Cindy, track this", [assistant["id"]], user=self.other)
+        await self.claim(assistant["id"], user=self.other)
+        posted = await self.post(f"conversations/{self.room}/messages",
+                                 {"operationId": uid(), "content": [self.card()]},
+                                 bot=assistant["id"], user=self.other)
+        self.assertEqual(posted["actingFor"]["actorId"], self.other["actorId"])
+        # A plain member is no manager, but their turn's card is theirs to keep current.
+        path = f"conversations/{self.room}/messages/{posted['id']}"
+        edited = await self.request("PATCH", path,
+                                    {"operationId": uid(), "expectedRevision": 1,
+                                     "content": [self.card(state="idle")]},
+                                    bot=assistant["id"], user=self.other)
+        self.assertEqual(edited, {"revision": 2})
+
+    async def test_assistant_identity_cannot_read_group_messages(self):
+        assistant = await self.assistant()
+        # A member reads the group as themselves.
+        page = await self.request("GET", f"conversations/{self.room}/messages")
+        self.assertIsInstance(page, list)
+        # Acting as Cindy is not a member's own read: the ordinary human membership check
+        # applies to every read route.
+        refused = await self.request("GET", f"conversations/{self.room}/messages",
+                                     bot=assistant["id"], status=403)
+        self.assertEqual(refused["error"]["code"], "ACTOR_NOT_OWNED")
+        # A non-member reads neither as themselves nor as Cindy.
+        stranger = self.db.create_user("Stranger")
+        refused = await self.request("GET", f"conversations/{self.room}/messages",
+                                     user=stranger, status=403)
+        self.assertEqual(refused["error"]["code"], "NOT_MEMBER")
+        refused = await self.request("GET", f"conversations/{self.room}/messages",
+                                     user=stranger, bot=assistant["id"], status=403)
+        self.assertEqual(refused["error"]["code"], "ACTOR_NOT_OWNED")
+
+    async def test_ordinary_message_replay_keeps_idempotency(self):
+        body = {"operationId": "plain-message-1",
+                "content": [{"type": "text", "text": "Hello"}], "mentions": []}
+        first = await self.post(f"conversations/{self.room}/messages", body)
+        again = await self.post(f"conversations/{self.room}/messages", body)
+        self.assertEqual(again["id"], first["id"])
+        self.assertEqual(len([row for row in (await self.snapshot())["messages"]
+                              if row["content"][0].get("text") == "Hello"]), 1)
 
     async def test_turning_the_switch_off_restores_companion_dispatch(self):
         assistant = await self.assistant()
@@ -342,6 +459,143 @@ class GroupAssistantDevice(AssistantFixture):
         claimed = await self.claim(assistant["id"])
         self.assertEqual(claimed["executor"], {"deviceId": "device-a"})
         await self.complete(claimed, "Awake.")
+
+    async def test_only_the_computer_running_the_turn_writes_its_card(self):
+        assistant = await self.assistant()
+        await self.post(f"conversations/{self.room}/assistant-device",
+                        {"operationId": uid(), "deviceId": "device-a"})
+        await self.message("Cindy, track this", [assistant["id"]])
+        claimed = await self.claim(assistant["id"])
+        self.assertEqual(claimed["executor"], {"deviceId": "device-a"})
+        # The same account's other computer does not report on a turn it does not hold.
+        refused = await self.post(f"conversations/{self.room}/messages",
+                                  {"operationId": uid(), "content": [self.card()]},
+                                  bot=assistant["id"], user=self.owner_alt, status=403)
+        self.assertEqual(refused["error"]["code"], "DEVICE_NOT_ASSIGNED")
+        posted = await self.post(f"conversations/{self.room}/messages",
+                                 {"operationId": uid(), "content": [self.card()]},
+                                 bot=assistant["id"])
+        self.assertEqual(posted["actingFor"]["actorId"], self.owner["actorId"])
+        # Another member's computer reports on its own member's turn, not this one's.
+        await self.message("Other, hold on", [assistant["id"]], user=self.other)
+        await self.post(f"conversations/{self.room}/messages",
+                        {"operationId": uid(), "content": [self.card()]},
+                        bot=assistant["id"], user=self.other, status=409)
+
+    async def test_only_the_bound_computer_keeps_the_card_current(self):
+        assistant = await self.assistant()
+        await self.post(f"conversations/{self.room}/assistant-device",
+                        {"operationId": uid(), "deviceId": "device-a"})
+        await self.message("Cindy, track this", [assistant["id"]])
+        claimed = await self.claim(assistant["id"])
+        self.assertEqual(claimed["executor"], {"deviceId": "device-a"})
+        posted = await self.post(f"conversations/{self.room}/messages",
+                                 {"operationId": uid(), "content": [self.card()]},
+                                 bot=assistant["id"])
+        path = f"conversations/{self.room}/messages/{posted['id']}"
+        idle = self.card(state="idle", summary="Waiting for review")
+        # Matching actingFor is not enough: the same account's other computer does not hold
+        # the lease, so it cannot keep the bound executor's card current.
+        refused = await self.request("PATCH", path,
+                                     {"operationId": uid(), "expectedRevision": 1,
+                                      "content": [idle]},
+                                     bot=assistant["id"], user=self.owner_alt, status=403)
+        self.assertEqual(refused["error"]["code"], "DEVICE_NOT_ASSIGNED")
+        # A different account cannot either, even while acting as Cindy.
+        refused = await self.request("PATCH", path,
+                                     {"operationId": uid(), "expectedRevision": 1,
+                                      "content": [idle]},
+                                     bot=assistant["id"], user=self.other, status=403)
+        self.assertEqual(refused["error"]["code"], "FORBIDDEN")
+        # The bound computer finishes the turn and records the documented terminal state.
+        await self.complete(claimed, "Done.")
+        edit = {"operationId": "task-card:" + posted["id"] + ":1",
+                "expectedRevision": 1, "content": [idle]}
+        self.assertEqual(await self.request("PATCH", path, edit, bot=assistant["id"]),
+                         {"revision": 2})
+        # Replaying the same operation returns the stored result without another revision.
+        self.assertEqual(await self.request("PATCH", path, edit, bot=assistant["id"]),
+                         {"revision": 2})
+        stored = self.db.message(self.room, posted["id"])
+        self.assertEqual((stored["revision"], stored["content"][0]["data"]["state"]),
+                         (2, "idle"))
+        # A stale revision is refused with the actual revision for the writer to discard.
+        stale = await self.request("PATCH", path,
+                                   {"operationId": uid(), "expectedRevision": 1,
+                                    "content": [self.card(state="failed")]},
+                                   bot=assistant["id"], status=409)
+        self.assertEqual(stale["error"]["code"], "EDIT_CONFLICT")
+        self.assertEqual(stale["error"]["details"], {"revision": 2})
+        # A different body under the already-applied operation is a conflict, not a new edit.
+        conflict = await self.request("PATCH", path,
+                                      {"operationId": edit["operationId"],
+                                       "expectedRevision": 2,
+                                       "content": [self.card(state="failed")]},
+                                      bot=assistant["id"], status=409)
+        self.assertEqual(conflict["error"]["code"], "OPERATION_CONFLICT")
+        # The same computer can still record the documented terminal failure.
+        failed = await self.request("PATCH", path,
+                                    {"operationId": uid(), "expectedRevision": 2,
+                                     "content": [self.card(state="failed")]},
+                                    bot=assistant["id"])
+        self.assertEqual(failed, {"revision": 3})
+
+    async def test_card_receipt_requires_the_bound_device(self):
+        assistant = await self.assistant()
+        await self.post(f"conversations/{self.room}/assistant-device",
+                        {"operationId": uid(), "deviceId": "device-a"})
+        await self.message("Cindy, track this", [assistant["id"]])
+        claimed = await self.claim(assistant["id"])
+        create = {"operationId": "task-card:" + claimed["id"] + ":task-1",
+                  "content": [self.card()], "mentions": []}
+        posted = await self.post(f"conversations/{self.room}/messages", create,
+                                 bot=assistant["id"])
+        await self.complete(claimed, "Done.")
+        # A stored create receipt is not public: the other computer of the same account is
+        # refused before the card message is disclosed.
+        refused = await self.post(f"conversations/{self.room}/messages", create,
+                                  bot=assistant["id"], user=self.owner_alt, status=403)
+        self.assertEqual(refused["error"]["code"], "DEVICE_NOT_ASSIGNED")
+        # The bound computer recovers the same card after the turn completed.
+        self.assertEqual((await self.post(f"conversations/{self.room}/messages", create,
+                                          bot=assistant["id"]))["id"], posted["id"])
+        # The same holds for an edit receipt at its expected revision.
+        path = f"conversations/{self.room}/messages/{posted['id']}"
+        edit = {"operationId": "task-card:" + posted["id"] + ":1", "expectedRevision": 1,
+                "content": [self.card(state="idle")]}
+        self.assertEqual(await self.request("PATCH", path, edit, bot=assistant["id"]),
+                         {"revision": 2})
+        refused = await self.request("PATCH", path, edit, bot=assistant["id"],
+                                     user=self.owner_alt, status=403)
+        self.assertEqual(refused["error"]["code"], "DEVICE_NOT_ASSIGNED")
+        self.assertEqual(await self.request("PATCH", path, edit, bot=assistant["id"]),
+                         {"revision": 2})
+        # A different member cannot recover it either.
+        refused = await self.request("PATCH", path, edit, bot=assistant["id"],
+                                     user=self.other, status=403)
+        self.assertEqual(refused["error"]["code"], "FORBIDDEN")
+        # Nor can a human who is not in the group.
+        stranger = self.db.create_user("Stranger")
+        stranger_login = self.session(stranger["actorId"], "device-x")
+        refused = await self.request("PATCH", path, edit, bot=assistant["id"],
+                                     user=stranger_login, status=403)
+        self.assertEqual(refused["error"]["code"], "NOT_MEMBER")
+
+    async def test_execution_receipt_replay_from_another_device_is_refused(self):
+        assistant = await self.assistant()
+        await self.post(f"conversations/{self.room}/assistant-device",
+                        {"operationId": uid(), "deviceId": "device-a"})
+        await self.message("Cindy, track this", [assistant["id"]])
+        claimed = await self.claim(assistant["id"])
+        complete = {"operationId": "execution-complete-1", "executorId": "worker",
+                    "epoch": claimed["epoch"], "action": "complete",
+                    "content": [{"type": "text", "text": "Done."}]}
+        route = f"conversations/{self.room}/executions/{claimed['id']}"
+        self.assertEqual(await self.post(route, complete, bot=claimed["bot_id"]), {})
+        refused = await self.post(route, complete, bot=claimed["bot_id"],
+                                  user=self.owner_alt, status=403)
+        self.assertEqual(refused["error"]["code"], "DEVICE_NOT_ASSIGNED")
+        self.assertEqual(await self.post(route, complete, bot=claimed["bot_id"]), {})
 
     async def test_binding_refuses_a_computer_the_account_does_not_have(self):
         await self.post(f"conversations/{self.room}/assistant-device",

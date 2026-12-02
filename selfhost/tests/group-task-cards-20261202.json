@@ -1,0 +1,130 @@
+{
+  "date": "2026-12-02",
+  "sourceCandidate": {
+    "tree": "aindy-integration-20261201",
+    "base": "4ca6d3c663756d03b5a68c4091533856950fcb85",
+    "scopedFiles": 8,
+    "treatment": "read-only review; code and tests ported into the agent worktree, old tree unchanged"
+  },
+  "upstream": {
+    "version": "v0.1.150",
+    "revision": "49da5e4cefdedc7b486e1371c8e8bc5e5dcf2815",
+    "client": "apps/mobile/src/chat/chatServerClient.ts",
+    "clientBlob": "11ed96bd97cb4fd939450dd754ae7922e071bccf"
+  },
+  "card": {
+    "namespace": "cindy.task",
+    "schemaRevision": 2,
+    "fields": [
+      "taskId",
+      "deviceId",
+      "title",
+      "state",
+      "requesterName",
+      "botName",
+      "prUrl?",
+      "summary?"
+    ],
+    "states": [
+      "running",
+      "waiting",
+      "idle",
+      "failed"
+    ],
+    "writeRoutes": [
+      "POST /conversations/:room/messages (assistant, while a turn runs)",
+      "PATCH /conversations/:room/messages/:messageId (bound device, at expectedRevision)"
+    ]
+  },
+  "defensiveFixes": [
+    {
+      "id": "assistant-route-narrowed",
+      "summary": "the public assistant route exception was not method-gated, so any authenticated account could read group messages with X-Chat-Actor set to Cindy",
+      "fix": "assistant_write now allows only POST /executions/claim, POST /conversations/:room/executions/:id, POST /conversations/:room/messages and PATCH /conversations/:room/messages/:id; every read falls back to ordinary human group membership",
+      "regression": [
+        "member reads group as themselves -> 200",
+        "read as Cindy -> 403 ACTOR_NOT_OWNED",
+        "non-member read -> 403 NOT_MEMBER",
+        "non-member read as Cindy -> 403 ACTOR_NOT_OWNED"
+      ]
+    },
+    {
+      "id": "card-receipt-authorized-before-disclosure",
+      "summary": "card create/edit idempotency receipts were disclosed before actingFor/device/card authorization",
+      "fix": "authorize_card_receipt runs before a stored card receipt is returned: human group membership, assistant identity, card author, actingFor, device binding and single cindy.task card shape",
+      "regression": [
+        "same account, other device replays create/edit -> 403 DEVICE_NOT_ASSIGNED",
+        "different member replays edit -> 403 FORBIDDEN",
+        "non-member replays edit -> 403 NOT_MEMBER",
+        "bound device replays create/edit after completion -> same card and revision",
+        "ordinary human message replay still returns the stored message (idempotency preserved)",
+        "execution completion receipt replay from another device -> 403 DEVICE_NOT_ASSIGNED (authorize_assistant_execution already ran before disclosure)"
+      ]
+    }
+  ],
+  "tests": {
+    "pythonBounded": {
+      "module": "test_group_assistant",
+      "tests": 9,
+      "passed": 9,
+      "failed": 0,
+      "seconds": 97.181,
+      "environment": "fixture-managed, no AINDY_GROUP_ASSISTANT* process env",
+      "names": [
+        "GroupAssistant.test_a_card_reports_on_the_running_turn",
+        "GroupAssistant.test_a_card_is_edited_at_the_revision_last_seen",
+        "GroupAssistant.test_a_plain_members_turn_keeps_its_card",
+        "GroupAssistant.test_assistant_identity_cannot_read_group_messages",
+        "GroupAssistant.test_ordinary_message_replay_keeps_idempotency",
+        "GroupAssistantDevice.test_only_the_computer_running_the_turn_writes_its_card",
+        "GroupAssistantDevice.test_only_the_bound_computer_keeps_the_card_current",
+        "GroupAssistantDevice.test_card_receipt_requires_the_bound_device",
+        "GroupAssistantDevice.test_execution_receipt_replay_from_another_device_is_refused"
+      ]
+    },
+    "affectedModulesSmoke": {
+      "modules": [
+        "test_assistant_device_review",
+        "test_contract"
+      ],
+      "tests": 10,
+      "passed": 10,
+      "failed": 0,
+      "seconds": 136.964,
+      "environment": "no AINDY_GROUP_ASSISTANT* process env"
+    },
+    "upstreamFixedClient": {
+      "script": "selfhost/tests/upstream_group_assistant_device.mjs",
+      "result": "PASS",
+      "httpRequests": 79,
+      "accounts": 2,
+      "companions": 1,
+      "checks": [
+        "/me declares groupAssistantDevice and the device of this session",
+        "snapshot lists exactly this account's computers and no bound one",
+        "a request before binding is held for its requester with the unbound notice",
+        "another member sees neither the wait nor the notice and cannot claim it",
+        "the native assistantDevice action binds the chosen computer and releases the turn",
+        "only the bound computer claims; the execution names it",
+        "the answer projects as Cindy",
+        "the reply names the member it spoke for through actingFor",
+        "a quiet chosen computer is reported offline once",
+        "the computer holding the turn writes and edits its card; no other does",
+        "matching actingFor alone cannot edit the bound executor's card"
+      ]
+    }
+  },
+  "notRun": [
+    "full 32-module backend regression",
+    "shared docs/VERIFICATION.zh-CN.md update"
+  ],
+  "boundary": "the server keeps cindy.task data as sent and does not parse it; revisions are per message with no cross-device merge, so a stale edit is refused with 409; the device binding is the posting session device, not an independent device credential; a recorded null device preserves non-device mode; edits and receipt replays require a binding row; only cindy.task cards use the new routes; no card attachments, card-thread messages, real task execution, GUI, phone, model, or human acceptance",
+  "controllerIntegration": {
+    "backendModule": "test_group_assistant",
+    "passedTests": 23,
+    "nativeClientRevision": "v0.1.150",
+    "nativeHttpsRequests": 79,
+    "nativeClientResult": "PASS",
+    "scope": "Loopback HTTPS, SQLite and two synthetic server-issued device sessions."
+  }
+}

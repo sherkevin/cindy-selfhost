@@ -164,6 +164,10 @@ CREATE TABLE IF NOT EXISTS receipts (
     actor TEXT NOT NULL,path TEXT NOT NULL,op TEXT NOT NULL,hash TEXT NOT NULL,result TEXT NOT NULL,
     PRIMARY KEY(actor,path,op)
 );
+CREATE TABLE IF NOT EXISTS message_card_devices (
+    message TEXT PRIMARY KEY REFERENCES messages(id), room TEXT NOT NULL REFERENCES rooms(id),
+    actor TEXT NOT NULL REFERENCES actors(id), device TEXT
+);
 """
 
 
@@ -962,6 +966,10 @@ class Store:
             if block.get("type") == "media":
                 self.media.attach(room, actor, block)
                 continue
+            if block.get("type") == "card" and block.get("namespace") == "cindy.task":
+                # §9: only the group's Cindy writes its live task card, on a running turn.
+                self.check_card(room, actor, block)
+                continue
             # The stock host retries without its optional work-record locator on INVALID_PARAMS.
             check(isinstance(block, dict) and set(block) == {"type","text"} and block["type"] == "text",
                   "INVALID_PARAMS", 400)
@@ -1006,6 +1014,10 @@ class Store:
             self.db.execute("UPDATE messages SET body=? WHERE room=? AND id=?", (encode(original),room,root))
             self.emit("conversation:"+room, "message.updated", root, {"message": original})
         self.emit("conversation:"+room, "message.created", mid, {"message": result})
+        if any(block.get("type") == "card" and block.get("namespace") == "cindy.task"
+               for block in blocks):
+            # A card reports on work already running: it never opens a turn or a round (§9).
+            return result
         if historical_at is not None:
             return result
         if quiet:
@@ -1049,6 +1061,125 @@ class Store:
             if mask_attribution is None:
                 self.mask.offer(room, result)
         return result
+
+    def check_card(self, room, actor, block):
+        """The group Cindy's live task card: she reports, and the server keeps it as sent."""
+        check(self.is_assistant(room, actor), "ASSISTANT_REQUIRED", 403)
+        check(block.get("type") == "card", "INVALID_PARAMS", 400)
+        check(set(block) <= {"type", "namespace", "schemaRevision", "data", "fallback"},
+              "UNSUPPORTED_CAPABILITY", 400)
+        check(isinstance(block.get("namespace"), str) and 0 < len(block["namespace"]) <= 120,
+              "INVALID_PARAMS", 400)
+        check(type(block.get("schemaRevision")) is int and block["schemaRevision"] > 0,
+              "INVALID_PARAMS", 400)
+        check(isinstance(block.get("data"), dict), "INVALID_PARAMS", 400)
+        check(len(encode(block)) <= 16000, "PAYLOAD_TOO_LARGE", 413)
+
+    def post_as_assistant(self, room, bot, user, device, body):
+        """A group's Cindy posts while running one of this member's turns (§9 cards)."""
+        # Cindy's membership is not the requester's: the human whose turn this reports must
+        # still be in the group before the assistant identity writes in their name.
+        self.role(room, user)
+        check(self.is_assistant(room, bot), "ASSISTANT_REQUIRED", 403)
+        row = self.work.live_turn(room, bot, user, device)
+        check(row is not None, "NO_ACTIVE_EXECUTION", 409)
+        # The cards the desktop reports with carry no request of their own: no deferral, no
+        # planner hint, nothing but the live task card and where it goes.
+        check(set(body) <= {"operationId", "content", "mentions", "threadRootId"},
+              "UNSUPPORTED_CAPABILITY", 400)
+        blocks = body.get("content")
+        check(isinstance(blocks, list) and len(blocks) == 1
+              and isinstance(blocks[0], dict) and blocks[0].get("type") == "card"
+              and blocks[0].get("namespace") == "cindy.task", "INVALID_PARAMS", 400)
+        result = self.post(room, bot, body, acting_for=row["requested_by"])
+        # Bind the card to the computer that ran this turn. A matching actingFor is not enough
+        # to keep it current: another computer of the same account must not edit it (§9).
+        self.db.execute(
+            "INSERT OR REPLACE INTO message_card_devices(message,room,actor,device) VALUES(?,?,?,?)",
+            (result["id"], room, user, device))
+        return result
+
+    def _card_edit(self, room, user, actor, message_id, device):
+        """Authorize keeping one live task card current; shared with its receipt replay."""
+        # The human whose turn the card reports must still be in the group. Cindy's own
+        # membership is not the requester's membership.
+        self.role(room, user)
+        check(self.is_assistant(room, actor), "ASSISTANT_REQUIRED", 403)
+        current = self.message(room, message_id)
+        check(not current["deleted"], "MESSAGE_NOT_FOUND", 404)
+        check(current["authorId"] == actor, "FORBIDDEN", 403)
+        # The card reports on one member's turn: only that member's account keeps it current,
+        # even though the message itself is written in Cindy's name.
+        check((current.get("actingFor") or {}).get("actorId") == user, "FORBIDDEN", 403)
+        # The account alone is not enough: a card is bound to the computer that posted it while
+        # holding the turn, so another computer of the same account is refused (§9). Cards posted
+        # without a device (non-device deployments) keep their actingFor-only compatibility.
+        binding = self.db.execute(
+            "SELECT device FROM message_card_devices WHERE message=? AND room=? AND actor=?",
+            (message_id, room, user)).fetchone()
+        check(binding is not None, "DEVICE_NOT_ASSIGNED", 403)
+        if binding["device"] is not None:
+            check(device is not None and device == binding["device"],
+                  "DEVICE_NOT_ASSIGNED", 403)
+        # Only the live task card is edited in place: an ordinary reply stays what its turn said.
+        check(isinstance(current["content"], list) and len(current["content"]) == 1
+              and current["content"][0].get("type") == "card"
+              and current["content"][0].get("namespace") == "cindy.task",
+              "INVALID_PARAMS", 400)
+        return current
+
+    def authorize_card_receipt(self, room, user, actor, parts, device, stored):
+        """Authorize a card write before its idempotency receipt is disclosed.
+
+        A stored receipt names the card message and the revision it reached. Returning it must
+        not bypass the same group/actor/device/card checks a fresh write performs, including
+        legitimate post-completion retries from the bound computer.
+        """
+        check(len(parts) >= 3 and parts[0] == "conversations" and parts[2] == "messages",
+              "INVALID_PARAMS", 400)
+        if len(parts) == 4:
+            self._card_edit(room, user, actor, parts[3], device)
+            return
+        # Create: the stored result is the card message. A replay after the turn completed
+        # still has its device binding, so the same requester/computer recovers the card.
+        self.role(room, user)
+        check(self.is_assistant(room, actor), "ASSISTANT_REQUIRED", 403)
+        check(isinstance(stored, dict) and isinstance(stored.get("id"), str),
+              "INVALID_PARAMS", 400)
+        current = self.message(room, stored["id"])
+        check(current["authorId"] == actor, "FORBIDDEN", 403)
+        check((current.get("actingFor") or {}).get("actorId") == user, "FORBIDDEN", 403)
+        binding = self.db.execute(
+            "SELECT device FROM message_card_devices WHERE message=? AND room=? AND actor=?",
+            (stored["id"], room, user)).fetchone()
+        check(binding is not None, "DEVICE_NOT_ASSIGNED", 403)
+        if binding["device"] is not None:
+            check(device is not None and device == binding["device"],
+                  "DEVICE_NOT_ASSIGNED", 403)
+        check(isinstance(current["content"], list) and len(current["content"]) == 1
+              and current["content"][0].get("type") == "card"
+              and current["content"][0].get("namespace") == "cindy.task",
+              "INVALID_PARAMS", 400)
+
+    def edit_message(self, room, user, actor, message_id, body, device=None):
+        """Edit a card its author posted, at the revision the client last saw (§9)."""
+        check(set(body) == {"operationId", "expectedRevision", "content"},
+              "UNSUPPORTED_CAPABILITY", 400)
+        check(type(body["expectedRevision"]) is int, "INVALID_PARAMS", 400)
+        current = self._card_edit(room, user, actor, message_id, device)
+        check(current["revision"] == body["expectedRevision"], "EDIT_CONFLICT", 409,
+              {"revision": current["revision"]})
+        blocks = body["content"]
+        check(isinstance(blocks, list) and len(blocks) == 1
+              and isinstance(blocks[0], dict) and blocks[0].get("namespace") == "cindy.task",
+              "INVALID_PARAMS", 400)
+        self.check_card(room, actor, blocks[0])
+        current["content"] = blocks
+        current["revision"] += 1
+        self.db.execute("UPDATE messages SET body=? WHERE room=? AND id=?",
+                        (encode(current), room, message_id))
+        self.emit("conversation:"+room, "message.updated", message_id, {"message": current})
+        return {"revision": current["revision"]}
 
     def continue_message(self, room, user, actor, message_id, body):
         """Release a request the sender held for an arrangement, exactly once.

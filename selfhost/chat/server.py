@@ -118,8 +118,15 @@ def route(store, user, actor, method, parts, query, body, device=None, desktop=F
             return store.reactions(room, tail[0], actor, method, query if method == "GET" else body)
         if method == "GET" and len(tail) == 1:
             return store.message(room,tail[0],actor)
+        if method == "PATCH" and len(tail) == 1:
+            return store.edit_message(room, user, actor, tail[0], body, device)
         if not tail:
-            return store.page(room, query, actor) if method == "GET" else store.post(room, actor, body)
+            if method == "GET":
+                return store.page(room, query, actor)
+            if actor != user and store.is_assistant_actor(actor):
+                # §9: the group's Cindy writes job cards as it runs a member's turn.
+                return store.post_as_assistant(room, actor, user, device, body)
+            return store.post(room, actor, body)
     if not tail:
         if resource == "import" and method == "POST":
             check(actor == user,"FORBIDDEN",403)
@@ -198,16 +205,26 @@ def build_app(path, *, delivery=None, region=None, objects=None, share_config=No
         # turn on their own computer, so they may move executions as it - and nothing else.
         # Ordinary companions keep the strict owner check.
         assistant_act = actor_row["owner"] != user and store.is_assistant_actor(actor)
-        check(actor_row["owner"] == user or assistant_act, "ACTOR_NOT_OWNED", 403)
-        if assistant_act:
-            check(parts == ["executions","claim"]
-                  or (len(parts) == 4 and parts[0] == "conversations" and parts[2] == "executions"),
-                  "ACTOR_NOT_OWNED", 403)
+        # §9: the public Cindy may act only for the write operations that run or report one of
+        # this member's turns. A read as Cindy is not a member's own read, so every read route
+        # falls through to the ordinary human group membership check below.
+        assistant_write = assistant_act and (
+            (request.method == "POST" and parts == ["executions","claim"])
+            or (request.method == "POST" and len(parts) == 4 and parts[0] == "conversations"
+                and parts[2] == "executions")
+            or (request.method == "POST" and len(parts) == 3 and parts[0] == "conversations"
+                and parts[2] == "messages")
+            or (request.method == "PATCH" and len(parts) == 4 and parts[0] == "conversations"
+                and parts[2] == "messages")
+        )
+        check(actor_row["owner"] == user or assistant_write, "ACTOR_NOT_OWNED", 403)
         # A retired companion stops writing, even from a client that still holds its actor id.
         if request.method in ("POST", "PATCH"):
             check(not actor_row["disabled"], "ACTOR_DISABLED", 403)
         if request.method == "PATCH":
-            check(len(parts)==2 and parts[0] in ("conversations","actors"), "METHOD_NOT_ALLOWED", 405)
+            check((len(parts)==2 and parts[0] in ("conversations","actors"))
+                  or (len(parts)==4 and parts[0]=="conversations" and parts[2]=="messages"),
+                  "METHOD_NOT_ALLOWED", 405)
         write = request.method in ("POST", "PATCH")
         private_state = parts == ["conversation-list-state"] or (len(parts)==3 and parts[0]=="conversations" and parts[2] in ("list-state","dissolve","mask","mentions"))
         response_headers = {"Cache-Control":"no-store"} if request.method == "PATCH" or private_state else None
@@ -243,12 +260,15 @@ def build_app(path, *, delivery=None, region=None, objects=None, share_config=No
                 else:
                     role = store.participant(parts[1], actor, parts)
                     if request.method == "PATCH":
-                        check(not store.direct_room(parts[1]), "FIXED_DIRECT_ROOM", 403)
-                        check(role in ("owner", "admin"), "FORBIDDEN", 403)
                         check(not store.dissolution(parts[1]),"CONVERSATION_DISSOLVED",409)
+                        if len(parts) == 2:
+                            # Room settings are a manager's compare-and-set; a message edit
+                            # belongs to its author and is checked where it is applied.
+                            check(not store.direct_room(parts[1]), "FIXED_DIRECT_ROOM", 403)
+                            check(role in ("owner", "admin"), "FORBIDDEN", 403)
                     if request.method == "POST" and len(parts)==3 and parts[2]=="dissolve":
                         check(role=="owner","OWNER_REQUIRED",403)
-            if assistant_act and write and len(parts) == 4 and parts[2] == "executions":
+            if assistant_write and write and len(parts) == 4 and parts[2] == "executions":
                 # §9: a replay of an already-claimed turn must come from the same requester and
                 # the same bound computer, even when it returns the stored receipt.
                 store.work.authorize_assistant_execution(parts[1], actor, parts[3], user, device)
@@ -256,8 +276,14 @@ def build_app(path, *, delivery=None, region=None, objects=None, share_config=No
                 key = (actor,request.path,operation)
                 previous = store.db.execute("SELECT hash,result FROM receipts WHERE actor=? AND path=? AND op=?",key).fetchone()
                 if previous:
+                    stored = json.loads(previous[1])
+                    # A stored card receipt names a card and the revision it reached. Authorize
+                    # the caller exactly as a fresh card write before disclosing it, so a
+                    # receipt is never a way around the group/actor/device/card checks.
+                    if assistant_write and len(parts) >= 3 and parts[0] == "conversations" and parts[2] == "messages":
+                        store.authorize_card_receipt(parts[1], user, actor, parts, device, stored)
                     check(previous[0] == fingerprint, "OPERATION_CONFLICT", 409)
-                    return web.json_response(json.loads(previous[1]),headers=response_headers)
+                    return web.json_response(stored,headers=response_headers)
             result = route(store,user,actor,request.method,parts,request.query,body,device,desktop)
             if receipt:
                 store.db.execute("INSERT INTO receipts VALUES(?,?,?,?,?)",(*key,fingerprint,encode(result)))

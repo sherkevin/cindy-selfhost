@@ -1,0 +1,154 @@
+# 共享供应商授权、成员预算与模型选择入口（M05/N09）
+
+本模块是 Cindy v0.1.150 provider-sharing / member-budget 规则在 selfhost
+模型子系统的冻结子集：
+
+- 分享者显式配置 provider、允许的模型、成员和成员预算；
+- 成员只得到无凭证的 route 描述，看不到 provider 密钥、凭证环境变量值、
+  endpoint 或其他成员的用量；
+- 成员每次完成请求用同一种执行回执入账；输入+输出 token 在 SQLite 事务中
+  原子扣减，达到上限后下一次请求拒绝；
+- 撤销、暂停、到期和失败回执都有明确结果，失败不会错误扣费，重启后保留。
+
+## 1. 上游依据与实际复用
+
+| 上游 | 复用内容 | 本席差异 |
+| --- | --- | --- |
+| `docs/product-rules/provider-sharing.md` | 分享者/成员/申请/模型授权/撤销/用量归属的产品语义 | 只交付 selfhost JSON/CLI；不接入 Desktop 申请审批、relay、账号池或远程执行 |
+| `docs/product-rules/provider-sharing-direct-execution.md` | 授权代次、显式成员、撤销/到期和远端 route 的边界 | 不实现 device-link/WebRTC/远程主机，只返回 route 描述 |
+| `docs/provider-share-member-budget.md` | 成员预算按已记录输入+输出 token、缓存排除、窗口、失败不补账 | 采用**显式绝对预算**（token 或 USD/CNY）而不是上游百分比规则；窗口按 UTC 自然日（自托管简化），见 §7 |
+| `apps/desktop/src/shared/providerShareBudget.ts`、`providerShareBudgetCalculation.ts`、`providerShareBudgetService.ts` | 预算 basis、阈值、空账本、不可用账本和首次请求语义 | 代码为 Python 标准库投影，不复制 Electron/TypeScript 运行时代码 |
+| `selfhost/models/model_groups.py` | 显式模型 allowlist、模型/引擎字段、无默认回退 | 供应商分享直接按 share 的模型 allowlist 校验，不复用 group 的自动切换 |
+| `selfhost/models/usage_ledger.py` | 回执字段归一化、token/cost/去重和脱敏 | 分享账本只保留 share/member 所需的账本字段，独立 SQLite 文件 |
+
+`provider-sharing.example.json` 是完整配置示例；其中只有凭证环境变量**名字**，
+没有密钥值、endpoint 或私有路径。
+
+## 2. 配置
+
+```json
+{
+  "schemaVersion": 1,
+  "providers": {
+    "provider-a": {
+      "label": "Synthetic shared provider",
+      "engine": "claude-code",
+      "credentialEnv": "SYNTHETIC_PROVIDER_KEY"
+    }
+  },
+  "shares": [{
+    "shareId": "share-a",
+    "ownerAccountId": "owner-a",
+    "providerId": "provider-a",
+    "models": ["model-a", "model-b"],
+    "status": "active",
+    "expiresAt": null,
+    "members": [{
+      "memberId": "member-a",
+      "status": "active",
+      "expiresAt": null,
+      "grantedAt": "2026-12-02T00:00:00Z",
+      "budget": {"unit": "tokens", "limit": 1000, "windowDays": 7}
+    }]
+  }]
+}
+```
+
+- 只读/只写 allowlist 字段；未知字段（包括 `apiKey`、`token`、`baseUrl`）
+  被 `SHARE_CONFIG_INVALID` 拒绝，避免把密钥或私有位置写入配置。
+- `credentialEnv` 只是环境变量名，不会读取或解析它的值；分享成员的选择输出
+  不包含这个字段。
+- `models` 是分享的显式 allowlist；没有默认模型、目录扩展或跨分享回退。
+- 成员 `status` 为 `active` / `paused` / `revoked`；`expiresAt` 到期即拒绝新的
+  select/record（失败审计仍可按 §5 记录，但不扣预算）。
+- `budget.unit` 为 `tokens` 或 `USD`/`CNY`，`limit` 是非负整数/金额，
+  `windowDays` 1–31；兼容 `limitTokens`/`limitUsd`/`limitCny` 别名。
+- 所有者自身用 `--account <owner>` 可走 owner route；owner 不受成员预算限制。
+
+## 3. CLI
+
+```sh
+# 所有者建立一个分享（只写 credentialEnv 名称，不写密钥）
+python selfhost/models/provider_sharing_cli.py share-set \
+  --config /data3/.../provider-sharing.json --share share-a --owner owner-a \
+  --provider provider-a --label 'Synthetic shared provider' --engine claude-code \
+  --credential-env SYNTHETIC_PROVIDER_KEY --models model-a,model-b \
+  --expires-at 2026-12-31T00:00:00Z
+
+# 显式授权的成员预算
+python selfhost/models/provider_sharing_cli.py member-set \
+  --config /data3/.../provider-sharing.json --share share-a --member member-a \
+  --unit tokens --limit 1000 --window-days 7
+
+# 成员模型选择：route 无密钥；额度在 authorization 中可核对
+python selfhost/models/provider_sharing_cli.py select \
+  --config /data3/.../provider-sharing.json --state /data3/.../share.sqlite \
+  --share share-a --member member-a --model model-a --now 2026-12-03T12:00:00Z
+
+# 完成回执入账（原生 usage ledger 形状或直接 token 参数）
+python selfhost/models/provider_sharing_cli.py record \
+  --config /data3/.../provider-sharing.json --state /data3/.../share.sqlite \
+  --share share-a --member member-a --receipt /data3/.../native-result.json \
+  --now 2026-12-03T12:00:00Z
+python selfhost/models/provider_sharing_cli.py record \
+  --config /data3/.../provider-sharing.json --state /data3/.../share.sqlite \
+  --share share-a --member member-a --receipt-id r-1 --model model-a \
+  --input-tokens 60 --output-tokens 10 --now 2026-12-03T12:00:00Z
+
+# 状态 / 用量 / 撤销
+python selfhost/models/provider_sharing_cli.py status \
+  --config /data3/.../provider-sharing.json --state /data3/.../share.sqlite \
+  --share share-a --member member-a --now 2026-12-03T12:00:00Z
+python selfhost/models/provider_sharing_cli.py usage \
+  --config /data3/.../provider-sharing.json --state /data3/.../share.sqlite --share share-a
+python selfhost/models/provider_sharing_cli.py revoke \
+  --config /data3/.../provider-sharing.json --share share-a --member member-a \
+  --now 2026-12-03T12:00:00Z
+```
+
+所有命令输出稳定 JSON；`select` 返回 provider label/engine/model、credential
+source 和 authorization，不返回 provider key 或 endpoint。预算拒绝退出码 2，
+并返回 `MEMBER_BUDGET_EXCEEDED`/`BUDGET_UNAVAILABLE` 及已用量/限额。
+
+## 4. 预算口径
+
+- `tokens`：只计算已入账、状态为 `billed` 的 receipt 的
+  `inputTokens + outputTokens`；缓存读取/写入不参与（沿用上游 member-budget）。
+- `USD`/`CNY`：只计算 receipt 的 **reported actual cost**，且币种必须一致；
+  估算值、缺失成本或未知币种不会当成零，也无法证明时返回
+  `COST_REQUIRED`/`COST_CURRENCY_MISMATCH`/`BUDGET_UNAVAILABLE`。
+- 窗口按 `windowDays` 个 UTC 自然日（今天及之前 N-1 天），`windowStart`/
+  `windowEnd` 随结果返回；上游桌面使用本地时区，本席是自托管替代口径。
+- 无记录时 used=0，允许首次请求；记录后 used 达到或超过 limit 时，下一次
+  select/record 拒绝；100% 不是本绝对预算的特殊值（上限 0 才拒绝）。
+- 已发出的请求完成后才入账；并发请求可能都在阈值前开始，不能承诺严格零超支；
+  但 `record` 的检查和插入在同一 `BEGIN IMMEDIATE` 事务中，不会静默超过预算。
+- 失败回执（`status=failed` 或回执 `status/ok/success` 表示失败）只保存审计行，
+  `billed=false`，不计入预算；重复失败回执幂等。
+
+## 5. 回执、幂等与失败
+
+- `record` 接受 `usage_ledger.py` 的原生结果/usage 字段；也可用直接参数。
+- `receiptId` 是幂等键；同一 ID + 相同 facts 再导入返回 `duplicate=true`，
+  不重复扣预算；同一 ID 不同 facts 返回 `RECEIPT_CONFLICT`。
+- 有 `roundId` 时，同一分享/成员/模型/轮次的相同 facts 也去重；不同 facts
+  冲突。
+- 失败回执：只保存 `failed` 审计，不增加 used；撤销/到期后仍可记录失败审计，
+  但 billed 回执被拒绝。
+- SQLite 账本 `0600`，事务写入；重启后 `status`/`usage` 从同一文件恢复。
+- 只保存 receipt ID、share/member/provider/model/engine、四类 token、成本、
+  时间和状态；不保存密钥、消息、prompt、endpoint 或私有路径。
+
+## 6. 安全边界与未验项
+
+- **未验证真实跨主机推理、device-link/WebRTC、远端执行、真实供应商网关、
+  GUI/renderer、Desktop 申请审批和跨账号网络路径**。本席只验证 selfhost
+  CLI/JSON 的授权、预算、回执和本地持久化。
+- 分享 route 是凭证无关的描述；调用方必须在本进程/适配层用 owner-local
+  凭证执行，本模块不提供远端凭据转移或网络服务。
+- 上游的百分比 member-budget（`basis: member-input-output-7d` + rules）和
+  Desktop 的实时准入 hook 未在本席实现；本席用显式绝对预算和 CLI 的
+  select/record 边界表达同一安全目标。若共享核心聊天接口需要 profile/share
+  路由，须另行提交明确契约，不改其他席文件。
+- 不新增第三方依赖；复用 Python 标准库、现有 `usage_ledger` 字段和
+  `model_groups`/`model_config` 的模型身份/路由约定。

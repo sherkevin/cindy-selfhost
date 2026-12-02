@@ -114,3 +114,5 @@ try{
   ev.passed=Boolean(ev.openedRoomA&&ev.showsPlanA&&ev.roomNoticeExcluded&&ev.openedRoomB);
 }catch(e){ev.error=String(e); try{ev.body=(await browser.contexts()[0]?.pages()[0]?.locator('body').innerText())?.slice(0,1500);}catch{} ev.passed=false;}
 finally{ev.finishedAt=new Date().toISOString(); fs.writeFileSync(path.join(EVIDENCE,'inbox-detail-journey.json'),JSON.stringify(ev,null,2)); console.log('S09-EVIDENCE',JSON.stringify(ev).slice(0,4500)); await browser.close();}
+
+if (!ev.passed) process.exitCode = 1;

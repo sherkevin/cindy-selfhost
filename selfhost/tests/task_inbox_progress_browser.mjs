@@ -193,3 +193,5 @@ try{
   ev.passed=Boolean(ev.aHasNote&&!ev.bHasNote&&ev.neitherHasAnnouncement&&ev.openedA&&ev.openedB&&ev.dOpenedWithoutMessage&&ev.states?.a&&ev.states?.b&&ev.states?.d==='archived'&&ev.bTasks.length===0&&ev.bBlocked&&ev.afterRestart?.aPinned&&ev.afterRestart?.bSnoozed&&ev.afterRestart?.dArchived&&ev.afterRestart?.aNote&&ev.sourceAfterRestart&&ev.workUnchanged);
 }catch(e){ev.error=String(e); try{ev.body=(await browser.contexts()[0]?.pages()[0]?.locator('body').innerText())?.slice(0,1400);}catch{} ev.passed=false;}
 finally{ev.finishedAt=new Date().toISOString(); fs.writeFileSync(path.join(EVIDENCE,'t13b-journey.json'),JSON.stringify(ev,null,2)); console.log('T13B-EVIDENCE',JSON.stringify(ev).slice(0,5500)); await browser.close();}
+
+if (!ev.passed) process.exitCode = 1;

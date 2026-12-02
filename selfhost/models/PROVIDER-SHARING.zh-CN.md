@@ -131,8 +131,8 @@ source 和 authorization，不返回 provider key 或 endpoint。预算拒绝退
 - `tokens` 绝对预算：只计算已入账、状态为 `billed` 的 receipt 的
   `inputTokens + outputTokens`；缓存读取/写入不参与（沿用上游 member-budget）。
 - `USD`/`CNY` 绝对预算：只计算 receipt 的 **reported actual cost**，且币种必须一致；
-  估算值、缺失成本或未知币种不会当成零，也无法证明时返回
-  `COST_REQUIRED`/`COST_CURRENCY_MISMATCH`/`BUDGET_UNAVAILABLE`。
+  估算值、缺失成本或未知币种不会当成零。已完成回执仍会入账（保存实际 token），
+  但 `budget.available=false`；下一次 `select` 返回 `BUDGET_UNAVAILABLE`，不猜测成本。
 - 上游 `ratio` 规则：按同一成员、同一分享、同一模型在窗口内的
   input+output token 占该成员全部模型 input+output 的百分比判断；达到或超过
   `maxPercent` 时阻止该模型的 **下一次 select**，已完成请求仍可 record（后付费），

@@ -1225,11 +1225,6 @@ def record(
     if billed:
         if not isinstance(input_tokens, int) or not isinstance(output_tokens, int) or input_tokens < 0 or output_tokens < 0:
             raise ShareError("TOKENS_REQUIRED", "billed receipt must contain input and output token counts", category="config_invalid")
-        if budget.get("kind") != "ratio" and budget["unit"] != "tokens":
-            if claimed_cost is None:
-                raise ShareError("COST_REQUIRED", "cost budget requires a reported actual cost in its currency", category="config_invalid")
-            if claimed_cost["currency"] != budget["unit"]:
-                raise ShareError("COST_CURRENCY_MISMATCH", "reported cost currency does not match the member budget", category="config_invalid")
     logical_key = normalized.get("logicalKey")
     connection = _open_state(state_path, create=True)
     assert connection is not None

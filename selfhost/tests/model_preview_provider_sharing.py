@@ -366,11 +366,16 @@ class BudgetTests(ShareBase):
         over = self.record("usd-2", cost=(0.007, "USD"))
         self.assertTrue(over["overBudget"])
         self.assertEqual(over["budget"]["used"], 0.011)
-        missing = self.record("usd-3", cost=None, expect=2)
-        self.assertEqual(missing["code"], "COST_REQUIRED")
-        mismatch = self.record("usd-4", cost=(0.001, "CNY"), expect=2)
-        self.assertEqual(mismatch["code"], "COST_CURRENCY_MISMATCH")
-        self.assertEqual(self.status()["budget"]["used"], 0.011)
+        # A completed receipt with unknown/mismatched cost is still recorded;
+        # the budget becomes unavailable and the next admission fails closed.
+        missing = self.record("usd-3", cost=None)
+        self.assertTrue(missing["billed"])
+        self.assertFalse(missing["budget"]["available"])
+        self.assertEqual(self.select_error()["code"], "BUDGET_UNAVAILABLE")
+        mismatch = self.record("usd-4", cost=(0.001, "CNY"))
+        self.assertTrue(mismatch["billed"])
+        self.assertFalse(mismatch["budget"]["available"])
+        self.assertEqual(len(self.usage()["receipts"]), 4)
 
 
 class IsolationAndLifecycleTests(ShareBase):

@@ -442,7 +442,7 @@ class PreviewPackageTest(unittest.TestCase):
             "16a75684bd2d87c1bae74c19b77d827a90111ce6f12523c42ae208a09dd424d6")
         source = self.base / "official source"
         source.mkdir()
-        with tarfile.open(OFFICIAL, "r:gz") as archive:
+        with tarfile.open(official, "r:gz") as archive:
             archive.extractall(source, filter="data")
         package_source = source / "aindy-browser-preview-0.1.0-preview.1"
         self.assertTrue((package_source / "selfhost/deploy/preview-release.py").is_file())
@@ -478,18 +478,17 @@ class PreviewPackageTest(unittest.TestCase):
         self.assertTrue(check["messagesPresent"], check)
         self.preview("stop")
         self.started = False
-        official_profile = OFFICIAL.parent / "verify" / "profile"
-        adopted_result = None
-        if (official_profile / "config.json").is_file() and not (official_profile / "run.json").exists():
-            adopted = self.base / "adopted official profile"
-            adopted_result = self.package("adopt-profile",
-                                          "--source-profile", str(official_profile),
-                                          "--data-dir", str(adopted))
-            self.assertTrue(adopted_result["ok"], adopted_result)
-            adopted_config = json.loads((adopted / "config.json").read_text())
-            self.assertEqual(adopted_config["profile"], str(adopted.resolve()))
-            self.assertTrue((adopted / "account.json").is_file())
-            self.assertTrue((adopted / "data" / "preview.sqlite").is_file())
+        adopted = self.base / "adopted official profile"
+        adopted_result = self.package("adopt-profile",
+                                      "--source-profile", str(self.profile),
+                                      "--data-dir", str(adopted))
+        self.assertTrue(adopted_result["ok"], adopted_result)
+        adopted_config = json.loads((adopted / "config.json").read_text())
+        self.assertEqual(Path(adopted_config["database"]), adopted / "data" / "preview.sqlite")
+        original_account = json.loads((self.profile / "account.json").read_text())
+        adopted_account = json.loads((adopted / "account.json").read_text())
+        self.assertEqual(adopted_account["actorId"], original_account["actorId"])
+        self.assertTrue((adopted / "data" / "preview.sqlite").is_file())
         self.evidence.append({
             "name": "official-preview1-migration",
             "result": "PASS",

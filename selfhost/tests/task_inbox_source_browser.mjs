@@ -78,14 +78,14 @@ try{
   ev.showsPlanA=ev.bodyA.includes('同名步骤')||ev.bodyA.includes('安排好了');
   await page.screenshot({path:path.join(EVIDENCE,'s09-01-open-source-a.png'),fullPage:true});
   await page.goBack({waitUntil:'domcontentloaded'}).catch(()=>{}); await page.waitForTimeout(2000); await dismiss(page);
-  // A new progress message in A only; refresh must update A's preview, not B's.
-  await send(page,groups[0].groupId,'PROGRESS-A-'+Date.now()); await page.waitForTimeout(800);
+  // This is an ordinary room announcement. Neither task should pick it up as progress.
+  await send(page,groups[0].groupId,'ROOM-NOTICE-A-'+Date.now()); await page.waitForTimeout(800);
   await page.reload({waitUntil:'domcontentloaded'}); await page.waitForTimeout(4500); await dismiss(page);
   const after=(await list(page)).filter(r=>r.title==='同名任务');
   ev.afterProgress=after.map(r=>({id:r.id,roomId:r.roomId,preview:r.preview,updatedAt:r.updatedAt}));
   const a2=after.find(r=>r.roomId===groups[0].groupId), b2=after.find(r=>r.roomId===groups[1].groupId);
-  ev.aShowsProgress=/PROGRESS-A/.test(a2?.preview||''); ev.bUnchanged=!/PROGRESS-A/.test(b2?.preview||'');
-  await page.screenshot({path:path.join(EVIDENCE,'s09-02-progress-in-correct-task.png'),fullPage:true});
+  ev.roomNoticeExcluded=Boolean(a2 && b2) && ![a2,b2].some(row=>/ROOM-NOTICE-A/.test(row.preview||''));
+  await page.screenshot({path:path.join(EVIDENCE,'s09-02-tasks-after-room-notice.png'),fullPage:true});
   // Second window with the same session opens B's source group.
   const storage=await ctx.storageState();
   const ctx2=await browser.newContext({storageState:storage,viewport:{width:1400,height:900}});
@@ -111,6 +111,6 @@ try{
     ev.secondGroupBlocked=/不是成员|非成员|无法|NOT_MEMBER|失败|错误|no longer|not a member/i.test(ev.secondBody);
     await page3.screenshot({path:path.join(EVIDENCE,'s09-04-second-account-blocked.png'),fullPage:true});
   }
-  ev.passed=Boolean(ev.openedRoomA&&ev.showsPlanA&&ev.aShowsProgress&&ev.bUnchanged&&ev.openedRoomB);
+  ev.passed=Boolean(ev.openedRoomA&&ev.showsPlanA&&ev.roomNoticeExcluded&&ev.openedRoomB);
 }catch(e){ev.error=String(e); try{ev.body=(await browser.contexts()[0]?.pages()[0]?.locator('body').innerText())?.slice(0,1500);}catch{} ev.passed=false;}
 finally{ev.finishedAt=new Date().toISOString(); fs.writeFileSync(path.join(EVIDENCE,'inbox-detail-journey.json'),JSON.stringify(ev,null,2)); console.log('S09-EVIDENCE',JSON.stringify(ev).slice(0,4500)); await browser.close();}

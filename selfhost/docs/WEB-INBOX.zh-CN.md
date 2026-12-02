@@ -93,5 +93,4 @@ BACKEND_REPO=... SMTP_PORT=... node selfhost/tests/task_inbox_progress_browser.m
 A 置顶、B 稍后一小时、D 归档均通过可见控件完成；第二窗口看到相同任务；
 同一浏览器清除 A 的配对会话后 B 登录为空且打开该群得到“无法加载这个群聊”；
 整套入口重启并 A 重新登录后，A 的置顶、真实补充与来源、B 的稍后、D 的归档全部保留。
-执行前后 `group_work` 行数均为 0（没有隐式 Agent 任务或模型调用）。证据目录：
-`/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/controller-review-03/followups-20261202/oss-full-modules-94NL0A9N/task-ui/` 下的 `t13b-journey.json` 和 `t13b-*.png`。
+执行前后 `group_work` 行数均为 0（没有隐式 Agent 任务或模型调用）。运行上面的浏览器验收后，可在指定的证据目录查看测试记录和截图。

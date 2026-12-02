@@ -1,0 +1,10 @@
+{
+  "gatewayUrl": "http://127.0.0.1:3020",
+  "tokenFile": "/absolute/path/on/data/disk/aindy-preview/worker-alpha-phone.token",
+  "deviceId": "alpha-phone",
+  "deviceName": "Alpha phone",
+  "platform": "linux",
+  "stateDir": "/absolute/path/on/data/disk/aindy-preview/workers/alpha-phone",
+  "remoteControlEnabled": true,
+  "agentNet": true
+}

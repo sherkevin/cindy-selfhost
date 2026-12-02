@@ -504,7 +504,23 @@ export async function startGateway(config) {
       return;
     }
 
-    const account = await ensureAccount(me);
+    // Do not provision an account just because a token was used in an attempt.
+    // Authorization, revocation and directory reads only apply to accounts that
+    // already registered a device, so a second account cannot cause a relay to be
+    // created (and cannot learn whether another account's device exists).
+    let account = state.accounts[me.actorId];
+    if (!account) {
+      if (req.method === 'GET' && url.pathname === '/v1/device/pending') {
+        sendJson(res, 200, { pending: [] });
+        return;
+      }
+      if (req.method === 'GET' && url.pathname === '/v1/device/devices') {
+        sendJson(res, 200, { account: null, devices: [] });
+        return;
+      }
+      fail(404, 'DEVICE_NOT_REGISTERED');
+    }
+    account = await ensureAccount(me);
     const entry = runtime.get(account.actorId);
 
     if (req.method === 'GET' && url.pathname === '/v1/device/pending') {
@@ -668,6 +684,13 @@ export async function startGateway(config) {
     }
 
     fail(404, 'NOT_FOUND');
+  }
+
+  // Start relays for every persisted account now.  A restarted gateway must accept
+  // reconnecting devices even before an authenticated API request arrives; otherwise
+  // their saved relay URLs would stay closed until someone calls the gateway.
+  for (const account of Object.values(state.accounts)) {
+    await startAccount(account);
   }
 
   const server = createServer((req, res) => {

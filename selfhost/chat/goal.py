@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 
 from milestones import Milestones
-from store import Store
+from store import ApiError, Store
 from supervisor import Supervisor
 
 
@@ -34,13 +34,24 @@ def main():
     token = args.token_file.read_text(encoding="ascii").strip()
     store = Store(args.db)
     try:
+        control = Supervisor(store)
         service = Milestones(store)
-        who = Supervisor(store).identity(args.project, token)
+        who = control.identity(args.project, token)
+        # Validate the room/project binding before any read or change.
+        control.room(args.project, args.room)
         with store.transaction(args.action != "status"):
             if args.action == "status":
-                result = service.status(args.room)
+                result = service.status(args.room, project=args.project)
             else:
-                result = service.command(args.room, who, args.action, args.operation_id)
+                result = service.command(
+                    args.room, who, args.action, args.operation_id, project=args.project
+                )
+    except ApiError as error:
+        print(json.dumps({"error": {"code": error.code}}))
+        raise SystemExit(1)
+    except (OSError, ValueError):
+        print(json.dumps({"error": {"code": "GOAL_UNAVAILABLE"}}))
+        raise SystemExit(1)
     finally:
         store.db.close()
     print(json.dumps(result, ensure_ascii=False))

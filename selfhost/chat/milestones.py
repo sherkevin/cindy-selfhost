@@ -366,7 +366,9 @@ class Milestones:
         )
         self.open_step(self.get(plan["room"]))
 
-    def status(self, room):
+    def status(self, room, *, project=None):
+        if project is not None:
+            self.control.room(project, room)
         p = self.get(room)
         steps = json.loads(p["recipe"])["stages"]
         attempts = self.db.execute(
@@ -395,7 +397,9 @@ class Milestones:
             "attempts": rows,
         }
 
-    def command(self, room, who, action, operation):
+    def command(self, room, who, action, operation, *, project=None):
+        if project is not None:
+            self.control.room(project, room)
         check(who["role"] == "manager", "NOT_AUTHORIZED", 403)
         signature = digest(encode([who["id"], action]))
         row = self.db.execute(
@@ -462,7 +466,7 @@ class Milestones:
             self.stop(p, "cancelled", "cancelled by manager")
         else:
             check(False, "INVALID_STAGE_ACTION")
-        result = self.status(room)
+        result = self.status(room, project=project)
         self.db.execute(
             "INSERT INTO milestone_commands VALUES(?,?,?,?)",
             (room, operation, signature, encode(result)),
@@ -501,9 +505,9 @@ def install(app, service):
             service.control.room(pid, room)
             service.sweep()
             result = (
-                service.command(room, who, request.match_info["action"], operation)
+                service.command(room, who, request.match_info["action"], operation, project=pid)
                 if write
-                else service.status(room)
+                else service.status(room, project=pid)
             )
         return web.json_response(result, headers={"Cache-Control": "no-store"})
 

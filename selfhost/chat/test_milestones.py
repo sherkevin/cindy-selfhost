@@ -1,7 +1,11 @@
 """Real queue, HTTP, scoped credentials, file bytes and durable stage decisions."""
 
 import asyncio
+import json
 import os
+from pathlib import Path
+import subprocess
+import sys
 import unittest
 
 from aiohttp.test_utils import TestClient, TestServer
@@ -279,8 +283,10 @@ class StageTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(result["attempts"][0]["evidence"])
 
     async def test_usage_limit_waits_then_resumes_the_same_task(self):
-        await self.cmd("start")
+        started = await self.cmd("start")
+        origin = started["attempts"][0]["origin"]
         lead = await self.claim(self.lead_token)
+        fail_op = uid()
         # A recognizable quota interruption through the real runner entry; no model call.
         await self.api(
             self.lead_token,
@@ -288,7 +294,7 @@ class StageTests(unittest.IsolatedAsyncioTestCase):
             {
                 "executorId": "worker",
                 "epoch": lead["epoch"],
-                "operationId": uid(),
+                "operationId": fail_op,
                 "action": "fail",
                 "failure": "usage_limit",
             },
@@ -307,9 +313,20 @@ class StageTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resumed["state"], "active")
         # Replaying the same operation is idempotent and resumes only once.
         self.assertEqual(await self.cmd("resume", op="goal-resume-1"), resumed)
-        # The same task identity is claimed again on the same worktree.
+        # The same attempt/task identity is kept on the same worktree.
+        after_resume = await self.api(self.reader, self.route)
+        self.assertEqual(len(after_resume["attempts"]), 1)
+        self.assertEqual(after_resume["attempts"][0]["origin"], origin)
         lead2 = await self.claim(self.lead_token)
         self.assertEqual(lead2["id"], lead["id"])
+        charged = await self.api(self.reader, self.route)
+        self.assertEqual((charged["chargedStarts"], charged["maxStarts"]), (2, 15))
+        # The native runner receipt for the interrupted turn is preserved.
+        self.assertIsNotNone(
+            self.store.db.execute(
+                "SELECT 1 FROM runner_operations WHERE op=?", (fail_op,)
+            ).fetchone()
+        )
         await self.do_recruit(self.lead_token, lead2, ["engineering", "review"])
         eng, ej = await self.role("engineering")
         rev, rj = await self.role("review")
@@ -366,3 +383,69 @@ class StageTests(unittest.IsolatedAsyncioTestCase):
                 (self.project, granted["grantId"]),
             )
         await self.cmd("resume", token=secret, status=401)
+
+    async def test_goal_cli_checks_project_room_binding(self):
+        chat = Path(__file__).resolve().parent
+
+        def secret_file(secret):
+            path = self.path.parent / ("goal-cli-" + uid() + ".token")
+            path.write_text(secret, encoding="ascii")
+            path.chmod(0o600)
+            return path
+
+        def cli(project, room, secret, *args):
+            command = [
+                sys.executable,
+                str(chat / "goal.py"),
+                "--db",
+                str(self.path),
+                "--project",
+                project,
+                "--room",
+                room,
+                "--token-file",
+                str(secret_file(secret)),
+                *args,
+            ]
+            return subprocess.run(command, capture_output=True, text=True)
+
+        # Same-project positive: status and every normal control action.
+        result = cli(self.project, self.room, self.manager, "status")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout)["state"], "configured")
+        result = cli(self.project, self.room, self.manager, "start", "--operation-id", "cli-start")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout)["state"], "active")
+        result = cli(self.project, self.room, self.manager, "pause", "--operation-id", "cli-pause")
+        self.assertEqual(json.loads(result.stdout)["state"], "paused")
+        result = cli(self.project, self.room, self.manager, "resume", "--operation-id", "cli-resume")
+        self.assertEqual(json.loads(result.stdout)["state"], "active")
+        result = cli(self.project, self.room, self.manager, "cancel", "--operation-id", "cli-cancel")
+        self.assertEqual(json.loads(result.stdout)["state"], "cancelled")
+        # A room in another project is refused before read or change.
+        result = cli(self.other, self.room, self.other_manager, "status")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(json.loads(result.stdout)["error"]["code"], "ROOM_NOT_FOUND")
+        result = cli(self.other, self.room, self.other_manager, "start", "--operation-id", "cross")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(json.loads(result.stdout)["error"]["code"], "ROOM_NOT_FOUND")
+        # Revoked and expired grants are refused.
+        with self.store.transaction(True):
+            revoked, revoked_secret = self.ctl.grant(
+                self.project, "revoked manager", "manager", 1
+            )
+            expired, expired_secret = self.ctl.grant(
+                self.project, "expired manager", "manager", 1
+            )
+            self.store.db.execute(
+                "UPDATE control_grants SET token_hash=NULL WHERE id=?", (revoked["grantId"],)
+            )
+            self.store.db.execute(
+                "UPDATE control_grants SET expires=0 WHERE id=?", (expired["grantId"],)
+            )
+        result = cli(self.project, self.room, revoked_secret, "status")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(json.loads(result.stdout)["error"]["code"], "INVALID_CREDENTIAL")
+        result = cli(self.project, self.room, expired_secret, "status")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(json.loads(result.stdout)["error"]["code"], "INVALID_CREDENTIAL")

@@ -39,11 +39,13 @@ python selfhost/chat/goal.py --db DB --project PROJECT --room ROOM \
 
 同一组操作也可通过现有 HTTP 入口（`/selfhost/v1/projects/{project}/rooms/{room}/milestones` 与 `.../{start|pause|resume|cancel}`）用项目 grant 调用。`status` 返回 `state`、`step`、`chargedStarts`、`resumes`、`stopAt`、`reason`、`resumeAt`、`failure` 和每次尝试的 `result`/`evidence`。
 
+**先校验绑定。** CLI 与 HTTP 入口在任何读取或变更之前都先核对 `Supervisor.room(project, room)`：房间必须属于该 grant 所在的项目。跨项目传入另一项目的房间会在读取状态或执行 start/pause/resume/cancel 之前返回 `ROOM_NOT_FOUND`；已撤权（`token_hash` 为空）或已过期的 grant 返回 `INVALID_CREDENTIAL`。同项目的 manager 对 status 与四个变更操作均正常。
+
 ## 中断与续跑
 
 1. 运行器在原生回合遇到可识别的额度/限流错误时，以 `action:"fail", failure:"usage_limit"` 提交；断线类中断提交 `failure:"disconnected"`。其它错误仍只提交普通 `fail`。
 2. 目标从 `active` 进入 `usage_limited`，保留同一个 attempt/origin、任务和工作树，并记录 `resumeAt = 失败时刻 + 等待窗口`。额度/断线路径保留该 lane 的原生会话；其它错误仍丢弃会话，避免复用可疑上下文。
-3. `resume` 必须由该项目的 manager 凭据发起，且 `now >= resumeAt`、`resumes < maxResumes`、`chargedStarts < maxStarts`、`now < stopAt`。它把**同一个** `group_work` 重新排队（不新建派单），下一次领取返回相同的任务 id/源消息；运行器在同一工作树上继续。
+3. `resume` 必须由该项目的 manager 凭据发起，且 `now >= resumeAt`、`resumes < maxResumes`、`chargedStarts < maxStarts`、`now < stopAt`。它把**同一个** `group_work` 重新排队（不新建派单），下一次领取返回相同的任务 id/源消息；运行器在同一工作树上继续。`milestone_attempts.origin`（任务 identity）保持不变，`chargedStarts` 只按新的领取累加、预算不被重置；中断回合的 runner 回执（`runner_operations`）保留。
 4. 相同 `operationId` 的重放返回原回执；同 ID 不同参数返回 `OPERATION_CONFLICT`。`pause`/`cancel`、撤销 manager、已终态或非本项目/非 manager 的调用都会被拒绝（`QUOTA_WAIT`、`STAGE_BUDGET_OR_STATE`、`NOT_AUTHORIZED`、`PROJECT_NOT_FOUND`、`INVALID_CREDENTIAL`）。
 5. 刚过领取代数的重复任务按原租约语义结算；已终态不会因迟到事件自动恢复。
 

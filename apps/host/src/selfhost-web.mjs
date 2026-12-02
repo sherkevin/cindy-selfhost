@@ -196,10 +196,17 @@ export function createSelfhostWeb(
         options.headers.authorization = 'Bearer ' + s.pair.accessToken;
         res = await fetchImpl(new URL(path, base), options);
       }
-      if (!res.ok)
-        throw Object.assign(new Error('Chat action failed'), {
+      if (!res.ok) {
+        // The Chat Server answers `{error:{code,details?}}`; keep the stable code so the
+        // renderer's ChatServerResult failure path can localize it instead of a generic error.
+        const body = await res.json().catch(() => null);
+        const error = Object.assign(new Error('Chat action failed'), {
           status: res.status,
+          code: typeof body?.error?.code === 'string' ? body.error.code : null,
         });
+        if (body?.error?.details !== undefined) error.details = body.error.details;
+        throw error;
+      }
       return res.json();
     }
     return groupAction(action, args, s.pair.membership, request);

@@ -31,6 +31,7 @@ import os
 import re
 import sqlite3
 import time
+import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -62,7 +63,7 @@ FORBIDDEN_CONFIG_FIELDS = frozenset({
     "apiKey", "api_key", "token", "secret", "credential", "password",
     "baseUrl", "base_url", "endpoint", "url",
 })
-PROVIDER_FIELDS = frozenset({"label", "engine", "credentialEnv"})
+PROVIDER_FIELDS = frozenset({"label", "engine", "credentialEnv", "ownerProfileId", "ownerProviderId"})
 SHARE_FIELDS = frozenset({"shareId", "ownerAccountId", "providerId", "models", "status", "expiresAt", "members"})
 MEMBER_FIELDS = frozenset({"memberId", "status", "expiresAt", "revokedAt", "grantedAt", "budget"})
 BUDGET_FIELDS = frozenset({"kind", "unit", "limit", "windowDays"})
@@ -393,7 +394,14 @@ def _validate_config(document: Any) -> dict[str, Any]:
         credential_env = raw.get("credentialEnv")
         if credential_env is not None and (not isinstance(credential_env, str) or not ENV_NAME_RE.fullmatch(credential_env)):
             raise ShareError("SHARE_CONFIG_INVALID", "provider credentialEnv must be an environment variable name")
-        normalized_providers[pid] = {"label": label, "engine": engine, "credentialEnv": credential_env}
+        owner_profile = raw.get("ownerProfileId")
+        owner_provider = raw.get("ownerProviderId")
+        if owner_profile is not None and (not isinstance(owner_profile, str) or not ID_RE.fullmatch(owner_profile)):
+            raise ShareError("SHARE_CONFIG_INVALID", "provider ownerProfileId is invalid")
+        if owner_provider is not None and (not isinstance(owner_provider, str) or not ID_RE.fullmatch(owner_provider)):
+            raise ShareError("SHARE_CONFIG_INVALID", "provider ownerProviderId is invalid")
+        normalized_providers[pid] = {"label": label, "engine": engine, "credentialEnv": credential_env,
+                                     "ownerProfileId": owner_profile, "ownerProviderId": owner_provider}
     raw_shares = document.get("shares")
     if not isinstance(raw_shares, list) or len(raw_shares) > 64:
         raise ShareError("SHARE_CONFIG_INVALID", "provider-share config shares are invalid")
@@ -473,6 +481,8 @@ def share_set(
     credential_env: str,
     models: Sequence[str],
     expires_at: Any = None,
+    owner_profile_id: str | None = None,
+    owner_provider_id: str | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     share_id = _safe_id(share_id, "share id", required=True)  # type: ignore[assignment]
@@ -492,10 +502,17 @@ def share_set(
             document = _read_config(target)
         else:
             document = _base_config()
+        existing_provider = document["providers"].get(provider_id, {})
+        if owner_profile_id is None:
+            owner_profile_id = existing_provider.get("ownerProfileId")
+        if owner_provider_id is None:
+            owner_provider_id = existing_provider.get("ownerProviderId")
         document["providers"][provider_id] = {
             "label": _text(label, "provider label", 80),
             "engine": engine,
             "credentialEnv": credential_env,
+            "ownerProfileId": owner_profile_id,
+            "ownerProviderId": owner_provider_id,
         }
         share = next((item for item in document["shares"] if item["shareId"] == share_id), None)
         if share is None:
@@ -654,6 +671,21 @@ def _open_state(path: str | os.PathLike[str], *, create: bool) -> sqlite3.Connec
                     outcome TEXT NOT NULL,
                     code TEXT,
                     at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS share_admissions(
+                    ticket_id TEXT PRIMARY KEY,
+                    task_id TEXT NOT NULL UNIQUE,
+                    receipt_id TEXT NOT NULL UNIQUE,
+                    share_id TEXT NOT NULL,
+                    member_id TEXT NOT NULL,
+                    provider_id TEXT NOT NULL,
+                    model TEXT NOT NULL,
+                    profile_id TEXT NOT NULL,
+                    owner_provider_id TEXT NOT NULL,
+                    state TEXT NOT NULL,
+                    claimed_at TEXT NOT NULL,
+                    completed_at TEXT,
+                    error_code TEXT
                 );
                 CREATE INDEX IF NOT EXISTS share_receipts_budget_idx
                     ON share_receipts(share_id, member_id, status, at);
@@ -961,6 +993,14 @@ def authorize_execution(
     model = _model_id(claims["model"])
     if model not in share["models"]:
         raise ShareError("MODEL_NOT_SHARED", "execution ticket model is not in the share allowlist", category="selection_invalid")
+    ticket_id = _safe_id(claims.get("ticketId"), "ticket id", required=True)
+    task_id = _safe_id(claims.get("taskId"), "task id", required=True)
+    owner_profile = provider.get("ownerProfileId")
+    owner_provider = provider.get("ownerProviderId")
+    if not owner_profile or not owner_provider:
+        raise ShareError("OWNER_PROFILE_UNBOUND", "share provider has no owner-local profile binding", category="selection_invalid")
+    if claims.get("ownerProfileId") not in {None, owner_profile} or claims.get("ownerProviderId") not in {None, owner_provider}:
+        raise ShareError("AUTHENTICATION_MISMATCH", "execution ticket owner binding does not match the share", category="selection_invalid")
     connection = _open_state(state_path, create=False)
     try:
         budget = _budget_status(share, member, connection, now)
@@ -985,8 +1025,103 @@ def authorize_execution(
         "engine": provider["engine"],
         "model": model,
         "budget": budget,
+        "ticketId": ticket_id,
+        "taskId": task_id,
+        "ownerProfileId": owner_profile,
+        "ownerProviderId": owner_provider,
         "claims": {"admittedAt": claims.get("admittedAt"), "expiresAt": claims.get("expiresAt")},
     }
+
+
+def claim_execution(
+    config_path: str | os.PathLike[str],
+    state_path: str | os.PathLike[str],
+    auth_key_path: str | os.PathLike[str],
+    execution_ticket: str,
+    *,
+    receipt_id: str,
+    profile_id: str,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Atomically bind one ticket/task/receipt/profile to one execution.
+
+    The claim is written before the model starts.  A second runner (including
+    another process) sees TICKET_ALREADY_USED or RECEIPT_ALREADY_BOUND and must
+    not construct a model service.  Budget and revocation are rechecked inside
+    the same BEGIN IMMEDIATE transaction as the claim.
+    """
+    now = now or _utcnow()
+    admission = authorize_execution(config_path, state_path, auth_key_path, execution_ticket, now=now)
+    rid = _safe_id(receipt_id, "receipt id", required=True)
+    profile = _safe_id(profile_id, "profile id", required=True)
+    assert rid is not None and profile is not None
+    if profile != admission["ownerProfileId"]:
+        raise ShareError("OWNER_PROFILE_MISMATCH", "runner profile does not match the owner-local binding", category="selection_invalid")
+    document = _read_config(config_path)
+    share = _find_share(document, admission["shareId"])
+    member = _find_member(share, admission["memberId"])
+    connection = _open_state(state_path, create=True)
+    assert connection is not None
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        for column, value, code in (
+            ("ticket_id", admission["ticketId"], "TICKET_ALREADY_USED"),
+            ("task_id", admission["taskId"], "TASK_ALREADY_BOUND"),
+            ("receipt_id", rid, "RECEIPT_ALREADY_BOUND"),
+        ):
+            existing = connection.execute(f"SELECT * FROM share_admissions WHERE {column}=?", (value,)).fetchone()
+            if existing is not None:
+                raise ShareError(code, "execution ticket/task/receipt is already bound", category="selection_invalid")
+        if connection.execute("SELECT 1 FROM share_receipts WHERE receipt_id=?", (rid,)).fetchone() is not None:
+            raise ShareError("RECEIPT_ALREADY_RECORDED", "receipt id has already been settled", category="selection_invalid")
+        current = _budget_status(share, member, connection, now)
+        if not current["available"]:
+            raise ShareError("BUDGET_UNAVAILABLE", "member budget cannot be determined", category="selection_invalid")
+        if current.get("kind") == "ratio":
+            rule = next((item for item in current["rules"] if admission["model"] in item["models"]), None)
+            blocked = bool(rule and rule["blocked"])
+        else:
+            blocked = bool(current["blocked"])
+        if blocked:
+            raise ShareError("MEMBER_BUDGET_EXCEEDED", "member model budget is exhausted", category="selection_invalid")
+        connection.execute(
+            "INSERT INTO share_admissions(ticket_id,task_id,receipt_id,share_id,member_id,provider_id,model,profile_id,owner_provider_id,state,claimed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (admission["ticketId"], admission["taskId"], rid, admission["shareId"], admission["memberId"],
+             admission["providerId"], admission["model"], profile, admission["ownerProviderId"], "claimed", _iso(now)),
+        )
+        connection.execute("COMMIT")
+    except ShareError:
+        connection.execute("ROLLBACK")
+        raise
+    except sqlite3.Error:
+        connection.execute("ROLLBACK")
+        raise ShareError("SHARE_STATE_INVALID", "admission transaction failed", category="state_invalid") from None
+    finally:
+        connection.close()
+    return {**admission, "receiptId": rid, "profileId": profile, "state": "claimed"}
+
+
+def complete_admission(
+    state_path: str | os.PathLike[str],
+    ticket_id: str,
+    receipt_id: str,
+    *,
+    failed: bool = False,
+    error_code: str | None = None,
+    now: datetime | None = None,
+) -> None:
+    connection = _open_state(state_path, create=False)
+    if connection is None:
+        return
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        connection.execute(
+            "UPDATE share_admissions SET state=?, completed_at=?, error_code=? WHERE ticket_id=? AND receipt_id=? AND state='claimed'",
+            ("failed" if failed else "completed", _iso(now or _utcnow()), error_code, ticket_id, receipt_id),
+        )
+        connection.execute("COMMIT")
+    finally:
+        connection.close()
 
 
 def status(
@@ -1059,6 +1194,7 @@ def select(
     account_id: str | None = None,
     principal_token: str | None = None,
     auth_key_path: str | os.PathLike[str] | None = None,
+    task_id: str | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     now = now or _utcnow()
@@ -1123,13 +1259,20 @@ def select(
         if member is not None:
             assert key is not None
             ticket_expiry = _iso(now + timedelta(minutes=5))
+            ticket_id = uuid.uuid4().hex
+            claim_task_id = _safe_id(task_id, "task id", required=False) or ticket_id
             ticket = _sign_token(key, {
-                "version": 1, "kind": "execution", "shareId": share["shareId"],
+                "version": 1, "kind": "execution", "ticketId": ticket_id,
+                "taskId": claim_task_id, "shareId": share["shareId"],
                 "memberId": member["memberId"], "accountId": member["memberId"],
                 "providerId": share["providerId"], "model": model,
+                "ownerProfileId": provider.get("ownerProfileId"),
+                "ownerProviderId": provider.get("ownerProviderId"),
                 "admittedAt": _iso(now), "expiresAt": ticket_expiry,
             })
             authorization["ticketExpiresAt"] = ticket_expiry
+            authorization["ticketId"] = ticket_id
+            authorization["taskId"] = claim_task_id
         return {
             "schemaVersion": SHARE_SCHEMA_VERSION,
             "interfaceVersion": SHARE_INTERFACE_VERSION,
@@ -1228,6 +1371,7 @@ def record(
 ) -> dict[str, Any]:
     now = now or _utcnow()
     claims: Mapping[str, Any] | None = None
+    ticket_id: str | None = None
     if execution_ticket is not None:
         if auth_key_path is None:
             raise ShareError("AUTH_KEY_REQUIRED", "execution ticket requires --auth-key", category="config_invalid")
@@ -1236,6 +1380,7 @@ def record(
             raise ShareError("AUTHENTICATION_MISMATCH", "execution ticket share does not match", category="selection_invalid")
         member_id = _safe_id(claims["memberId"], "member id", required=True)
         model = _model_id(claims["model"])
+        ticket_id = claims.get("ticketId") if isinstance(claims.get("ticketId"), str) else None
     elif principal_token is not None:
         if auth_key_path is None:
             raise ShareError("AUTH_KEY_REQUIRED", "principal requires --auth-key", category="config_invalid")
@@ -1327,6 +1472,17 @@ def record(
                         "budget": _budget_status(share, member, connection, now),
                     }
                 raise ShareError("RECEIPT_CONFLICT", "a different receipt for this task round already exists", category="config_invalid")
+        if ticket_id:
+            admission_row = connection.execute(
+                "SELECT * FROM share_admissions WHERE ticket_id=?", (ticket_id,)
+            ).fetchone()
+            if admission_row is not None and admission_row["receipt_id"] != rid:
+                raise ShareError("RECEIPT_BINDING_MISMATCH", "receipt does not match the claimed execution", category="selection_invalid")
+        bound = connection.execute(
+            "SELECT * FROM share_admissions WHERE receipt_id=?", (rid,)
+        ).fetchone()
+        if bound is not None and ticket_id and bound["ticket_id"] != ticket_id:
+            raise ShareError("RECEIPT_ALREADY_BOUND", "receipt is bound to another execution ticket", category="selection_invalid")
         connection.execute(
             """INSERT INTO share_receipts(
                 receipt_id, logical_key, content_hash, share_id, owner_account_id,

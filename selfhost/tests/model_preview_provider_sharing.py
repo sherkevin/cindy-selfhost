@@ -69,7 +69,8 @@ class ShareBase(unittest.TestCase):
         self._ok(self._cli(
             "share-set", "--config", str(self.config), "--share", share, "--owner", owner,
             "--provider", "prov-a", "--label", "Synthetic provider", "--engine", "claude-code",
-            "--credential-env", ENV_NAME, "--models", ",".join(models),
+            "--credential-env", ENV_NAME, "--owner-profile", "shared-owner",
+            "--owner-provider", "provider-a", "--models", ",".join(models),
         ))
         for member, limit, unit in members:
             self._ok(self._cli(
@@ -326,7 +327,8 @@ class BudgetTests(ShareBase):
         document = {
             "schemaVersion": 1,
             "providers": {"prov-a": {"label": "Synthetic provider", "engine": "claude-code",
-                                     "credentialEnv": ENV_NAME}},
+                                     "credentialEnv": ENV_NAME, "ownerProfileId": "shared-owner",
+                                     "ownerProviderId": "provider-a"}},
             "shares": [{
                 "shareId": "share-a", "ownerAccountId": "owner-a", "providerId": "prov-a",
                 "models": ["model-a", "model-b"],
@@ -487,11 +489,13 @@ class ConcurrencyTests(ShareBase):
 class RunnerAdapterTests(ShareBase):
     class FakeModelService:
         constructed = 0
+        started = 0
         def __init__(self, profile_dir, *, timeout=None, budget=None):
             type(self).constructed += 1
         def resolve(self, profile_id, model=None):
-            return {"selection": {"model": model}}
+            return {"selection": {"model": model, "providerId": "provider-a"}}
         def start(self, profile_id, prompt, *, state_dir, workspace=None, model=None, timeout=None, budget=None, **kwargs):
+            type(self).started += 1
             return {"result": {
                 "sessionId": "fake-shared-session", "text": "SHARED_OK", "numTurns": 1,
                 "usage": {"inputTokens": 20, "outputTokens": 5,
@@ -523,6 +527,65 @@ class RunnerAdapterTests(ShareBase):
         self.assertEqual(result["receipt"]["budget"]["used"], 25)
         self.assertEqual(self.status()["budget"]["used"], 25)
         self.assertNotIn(ENV_NAME, json.dumps(result))
+
+    def test_same_ticket_and_receipt_executes_only_once(self) -> None:
+        self.make_share()
+        ticket = self.select("member-a")["executionTicket"]
+        self.FakeModelService.constructed = 0
+        self.FakeModelService.started = 0
+        first = self._run(ticket)
+        self.assertEqual(first["receipt"]["receiptId"], "runner-test-1")
+        with self.assertRaises(ps.ShareError) as caught:
+            self._run(ticket)
+        self.assertEqual(caught.exception.code, "TICKET_ALREADY_USED")
+        self.assertEqual(self.FakeModelService.constructed, 1)
+        self.assertEqual(self.FakeModelService.started, 1)
+        self.assertEqual(self.status()["budget"]["used"], 25)
+
+    def test_same_receipt_with_new_ticket_is_rejected_before_model(self) -> None:
+        self.make_share()
+        first_ticket = self.select("member-a")["executionTicket"]
+        self._run(first_ticket)
+        second_ticket = self.select("member-a")["executionTicket"]
+        class Never:
+            def __init__(self, *a, **k):
+                raise AssertionError("model service must not be constructed for a bound receipt")
+        with self.assertRaises(ps.ShareError) as caught:
+            self._run(second_ticket, fake=Never)
+        self.assertEqual(caught.exception.code, "RECEIPT_ALREADY_BOUND")
+        self.assertEqual(self.status()["budget"]["used"], 25)
+
+    def test_concurrent_runner_same_ticket_starts_once(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+        self.make_share()
+        ticket = self.select("member-a")["executionTicket"]
+        self.FakeModelService.constructed = 0
+        self.FakeModelService.started = 0
+        def invoke(_):
+            try:
+                return ("ok", self._run(ticket))
+            except Exception as exc:
+                return ("error", exc)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(invoke, range(2)))
+        self.assertEqual(sum(1 for kind, _ in results if kind == "ok"), 1)
+        self.assertTrue(any(kind == "error" and getattr(value, "code", "") in {"TICKET_ALREADY_USED", "TASK_ALREADY_BOUND"} for kind, value in results))
+        self.assertEqual(self.FakeModelService.constructed, 1)
+        self.assertEqual(self.FakeModelService.started, 1)
+
+    def test_wrong_profile_provider_is_rejected(self) -> None:
+        self.make_share()
+        ticket = self.select("member-a")["executionTicket"]
+        class WrongProvider:
+            def __init__(self, *a, **k):
+                pass
+            def resolve(self, profile_id, model=None):
+                return {"selection": {"model": model, "providerId": "wrong-provider"}}
+            def start(self, *a, **k):
+                raise AssertionError("must not start")
+        with self.assertRaises(psr.RunnerError) as caught:
+            self._run(ticket, fake=WrongProvider)
+        self.assertEqual(caught.exception.code, "PROVIDER_MISMATCH")
 
     def test_revoked_ticket_never_constructs_runner(self) -> None:
         self.make_share()

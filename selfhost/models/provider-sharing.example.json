@@ -4,7 +4,9 @@
     "provider-a": {
       "label": "Synthetic shared provider",
       "engine": "claude-code",
-      "credentialEnv": "SYNTHETIC_PROVIDER_KEY"
+      "credentialEnv": "SYNTHETIC_PROVIDER_KEY",
+      "ownerProfileId": "shared-owner",
+      "ownerProviderId": "provider-a"
     }
   },
   "shares": [

@@ -113,6 +113,8 @@ def _parser() -> argparse.ArgumentParser:
     share.add_argument("--label", required=True)
     share.add_argument("--engine", default="claude-code", choices=("claude-code", "codex", "pi"))
     share.add_argument("--credential-env", required=True)
+    share.add_argument("--owner-profile", default=None)
+    share.add_argument("--owner-provider", default=None)
     share.add_argument("--model", action="append", default=[])
     share.add_argument("--models", default=None, help="comma-separated model ids")
     share.add_argument("--expires-at", default=None)
@@ -152,6 +154,7 @@ def _parser() -> argparse.ArgumentParser:
     sel.add_argument("--model", required=True)
     sel.add_argument("--principal", default=None)
     sel.add_argument("--auth-key", type=Path, default=None)
+    sel.add_argument("--task-id", default=None)
     sel.add_argument("--now", default=None)
 
     rec = sub.add_parser("record", help="record an idempotent receipt and charge a member budget atomically")
@@ -239,6 +242,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.config, share_id=args.share, owner_account_id=args.owner,
                 provider_id=args.provider, label=args.label, engine=args.engine,
                 credential_env=args.credential_env, models=models, expires_at=args.expires_at,
+                owner_profile_id=args.owner_profile, owner_provider_id=args.owner_provider,
             ))
             return 0
         if args.command == "member-set":
@@ -273,7 +277,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.config, args.state, share_id=args.share, model=args.model,
                 member_id=args.member, account_id=args.account,
                 principal_token=args.principal, auth_key_path=args.auth_key,
-                now=_now(args.now),
+                task_id=args.task_id, now=_now(args.now),
             ))
             return 0
         if args.command == "record":

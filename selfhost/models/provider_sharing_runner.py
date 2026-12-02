@@ -17,12 +17,12 @@ from typing import Any, Mapping
 try:  # package import and direct script import
     from .model_config import ConfigError
     from .native_claude import EngineError
-    from .provider_sharing import ShareError, authorize_execution, record
+    from .provider_sharing import ShareError, claim_execution, complete_admission, record
     from .service import ModelService
 except ImportError:  # pragma: no cover - direct script execution
     from model_config import ConfigError  # type: ignore[no-redef]
     from native_claude import EngineError  # type: ignore[no-redef]
-    from provider_sharing import ShareError, authorize_execution, record  # type: ignore[no-redef]
+    from provider_sharing import ShareError, claim_execution, complete_admission, record  # type: ignore[no-redef]
     from service import ModelService  # type: ignore[no-redef]
 
 MAX_PROMPT_CHARS = 16_000
@@ -66,19 +66,29 @@ def run_shared_task(
     max_budget_usd: float | None = None,
     now: Any = None,
 ) -> dict[str, Any]:
-    admission = authorize_execution(config_path, state_path, auth_key_path, execution_ticket, now=now)
-    # Refuse to run a profile whose pinned model differs from the ticket.  The
-    # profile's credential reference is resolved only inside this owner process.
+    prompt = _read_prompt(prompt_file)
+    rid = receipt_id or ("shared-run-" + uuid.uuid4().hex)
+    # The atomic claim is the one and only execution slot for this ticket,
+    # task and receipt.  A concurrent or restarted runner stops here before
+    # constructing a model service.
+    admission = claim_execution(
+        config_path, state_path, auth_key_path, execution_ticket,
+        receipt_id=rid, profile_id=profile_id, now=now,
+    )
     service = ModelService(profile_dir, timeout=timeout, budget=max_budget_usd)
     try:
         selection = service.resolve(profile_id, model=admission["model"])
     except (ConfigError, EngineError) as exc:
+        complete_admission(state_path, admission["ticketId"], rid, failed=True, error_code="PROFILE_INVALID", now=now)
         raise RunnerError(getattr(exc, "code", "PROFILE_INVALID"), "owner-local profile is not usable") from None
-    selected_model = (selection.get("selection") or {}).get("model")
+    selection_data = selection.get("selection") or {}
+    selected_model = selection_data.get("model")
     if selected_model != admission["model"]:
+        complete_admission(state_path, admission["ticketId"], rid, failed=True, error_code="MODEL_MISMATCH", now=now)
         raise RunnerError("MODEL_MISMATCH", "owner-local profile does not match the execution ticket")
-    prompt = _read_prompt(prompt_file)
-    rid = receipt_id or ("shared-run-" + uuid.uuid4().hex)
+    if selection_data.get("providerId") != admission["ownerProviderId"]:
+        complete_admission(state_path, admission["ticketId"], rid, failed=True, error_code="PROVIDER_MISMATCH", now=now)
+        raise RunnerError("PROVIDER_MISMATCH", "owner-local profile provider does not match the share binding")
     try:
         payload = service.start(
             profile_id, prompt, state_dir=state_dir, workspace=workspace,
@@ -87,6 +97,7 @@ def run_shared_task(
     except (ConfigError, EngineError) as exc:
         # A failed execution is still an auditable receipt, but it never
         # consumes the member budget.
+        complete_admission(state_path, admission["ticketId"], rid, failed=True, error_code=getattr(exc, "code", "ENGINE_FAILED"), now=now)
         try:
             failed = record(
                 config_path, state_path, share_id=admission["shareId"],
@@ -113,11 +124,16 @@ def run_shared_task(
         "engine": admission["engine"],
         "status": "completed",
     }
-    recorded = record(
-        config_path, state_path, share_id=admission["shareId"],
-        member_id=admission["memberId"], receipt=receipt_payload,
-        execution_ticket=execution_ticket, auth_key_path=auth_key_path, now=now,
-    )
+    try:
+        recorded = record(
+            config_path, state_path, share_id=admission["shareId"],
+            member_id=admission["memberId"], receipt=receipt_payload,
+            execution_ticket=execution_ticket, auth_key_path=auth_key_path, now=now,
+        )
+    except ShareError as exc:
+        complete_admission(state_path, admission["ticketId"], rid, failed=True, error_code=exc.code, now=now)
+        raise RunnerError(exc.code, "completed execution receipt could not be settled") from None
+    complete_admission(state_path, admission["ticketId"], rid, now=now)
     text = str(result.get("text") or "")[:FINAL_TEXT_LIMIT]
     return {
         "schemaVersion": 1,

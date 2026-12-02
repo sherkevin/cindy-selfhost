@@ -33,7 +33,9 @@
     "provider-a": {
       "label": "Synthetic shared provider",
       "engine": "claude-code",
-      "credentialEnv": "SYNTHETIC_PROVIDER_KEY"
+      "credentialEnv": "SYNTHETIC_PROVIDER_KEY",
+      "ownerProfileId": "shared-owner",
+      "ownerProviderId": "provider-a"
     }
   },
   "shares": [{
@@ -58,6 +60,9 @@
   被 `SHARE_CONFIG_INVALID` 拒绝，避免把密钥或私有位置写入配置。
 - `credentialEnv` 只是环境变量名，不会读取或解析它的值；分享成员的选择输出
   不包含这个字段。
+- `ownerProfileId`/`ownerProviderId` 绑定 owner-local Runner 可接受的本机 profile
+  与 profile 内 provider 身份；`run` 在启动模型前必须精确匹配，否则拒绝
+  （`OWNER_PROFILE_UNBOUND`/`OWNER_PROFILE_MISMATCH`/`PROVIDER_MISMATCH`）。
 - `models` 是分享的显式 allowlist；没有默认模型、目录扩展或跨分享回退。
 - 成员 `status` 为 `active` / `paused` / `revoked`；`expiresAt` 到期即拒绝新的
   select/record（失败审计仍可按 §5 记录，但不扣预算）。
@@ -77,7 +82,8 @@
 python selfhost/models/provider_sharing_cli.py share-set \
   --config /data3/.../provider-sharing.json --share share-a --owner owner-a \
   --provider provider-a --label 'Synthetic shared provider' --engine claude-code \
-  --credential-env SYNTHETIC_PROVIDER_KEY --models model-a,model-b \
+  --credential-env SYNTHETIC_PROVIDER_KEY \
+  --owner-profile shared-owner --owner-provider provider-a --models model-a,model-b \
   --expires-at 2026-12-31T00:00:00Z
 
 # 显式授权的成员预算
@@ -134,8 +140,9 @@ python selfhost/models/provider_sharing_cli.py revoke \
 source 和 authorization，不返回 provider key 或 endpoint。预算拒绝退出码 2，
 并返回 `MEMBER_BUDGET_EXCEEDED`/`BUDGET_UNAVAILABLE` 及已用量/限额。
 
-`run` 是 owner-local 适配器：先验证 execution ticket、当前成员/分享和预算，
-再用显式 `--profile-dir/--profile` 的私有 profile 启动原生引擎；profile 中只
+`run` 是 owner-local 适配器：先验证 execution ticket、当前成员/分享和预算，并在
+SQLite 中原子 claim 唯一 ticket/task/receipt；再用显式 `--profile-dir/--profile`
+匹配 ownerProfileId/ownerProviderId 后启动原生引擎；profile 中只
 放 `${ANTHROPIC_AUTH_TOKEN}` 引用（或其它显式引用），凭据值只在本进程环境。
 成功后自动把真实 usage 回执写入分享账本；失败只写 `failed` 审计、不扣预算。
 `run` 输出只含 model、session、文本、usage 和 receipt，不返回 profile 路径、

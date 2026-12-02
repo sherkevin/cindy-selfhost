@@ -1,0 +1,117 @@
+# 模型配置与原生引擎（P09 / M01–M04）
+
+本目录把"用自己的 API Key 配置一个模型，并让原生 Claude Code 真正跑起来"做成可复用的自托管模块。它不新建模型面板，也不复制一份模型注册表：
+
+- 供应商地址和模型编号来自原版 `packages/model-providers/catalog/providers.json` 的预设（例如 `deepseek` → `deepseek-flash`，Claude Code 端点为 `https://api.deepseek.com/anthropic`）。
+- 凭证和端点使用 Claude Code 自己的环境契约：`ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`/`ANTHROPIC_API_KEY`、模型编号，以及原版 `env-builder.ts` 同样使用的 `CLAUDE_CODE_MAX_CONTEXT_TOKENS`。
+- 调用使用 Claude Code 官方无头接口 `claude -p --output-format stream-json`，续聊使用 `--resume <session-id>`。没有另造协议或包装器。
+
+## 文件
+
+| 文件 | 用途 |
+| --- | --- |
+| `model_config.py` | 配置读取/校验、隔离环境、模型身份比对、错误分类、凭证脱敏。 |
+| `verify_model.py` | 操作员可直接运行的验证工具。默认做健康检查、真实工具动作、同会话续聊、本地错误路径和引擎检查。 |
+| `config.example.json` | 原生 Claude Code settings 模板；凭证只写 `${DEEPSEEK_API_KEY}` 引用，不含任何真实密钥。 |
+| `../tests/model_preview_config.py` | 无网络的聚焦单元测试（33 项）。 |
+| `../tests/model_preview_live.py` | 一次完整的真实模型集成测试；无配置时自动跳过。 |
+| `../tests/model_preview_live_20261202.json` | 本次 Linux 实跑生成的脱敏回执。 |
+
+## 快速开始
+
+所有临时文件、缓存和报告都放在 data3 的工作目录；不要把密钥写进仓库。
+
+### 1. 已授权的环境变量（本机实测路径）
+
+```sh
+export ANTHROPIC_BASE_URL='https://<已授权端点>/...'
+export ANTHROPIC_AUTH_TOKEN='...'          # 或 ANTHROPIC_API_KEY
+export CINDY_MODEL_PREVIEW_TMP=/data3/.../tmp
+
+python selfhost/models/verify_model.py \
+  --from-env \
+  --model 'tencent-cloud/deepseek-v4.1-flash-1017[1m]' \
+  --report /data3/.../model-preview.json
+```
+
+工具只读取 `ANTHROPIC_BASE_URL` 和两个凭证变量之一；`CLAUDECODE`、`CLAUDE_CONFIG_DIR`、代理变量和调用方其他环境都不会传进子进程。
+
+### 2. 私有 settings 文件（推荐给操作员）
+
+把 `config.example.json` 复制到仓库外（例如 `~/.config/cindy/models/deepseek.json`），保持 `chmod 600`，然后：
+
+```sh
+export DEEPSEEK_API_KEY='...'
+python selfhost/models/verify_model.py \
+  --settings ~/.config/cindy/models/deepseek.json \
+  --report /data3/.../model-preview.json
+```
+
+settings 文件是原生 Claude Code 形状：`model` 加 `env`。本模块额外支持 `"${DEEPSEEK_API_KEY}"` 引用，让版本库里的模板永远不含密钥；也支持 `providerId`/`providerName` 两个可选元数据。文件里有字面密钥时，工具会拒绝权限宽于 `0600` 的文件。工具只读取 `model`/`env`，**不会**把该文件交给 CLI，因此原文件里的 hooks、permissions、plugins 不会执行。
+
+### 3. 原版预设目录
+
+```sh
+export DEEPSEEK_API_KEY='...'
+python selfhost/models/verify_model.py \
+  --preset deepseek --preset-model deepseek-flash \
+  --report /data3/.../model-preview.json
+```
+
+预设的模型列表、上下文窗口和 Claude Code 端点直接读原版目录；默认凭证变量是 `<PRESET>_API_KEY`，可用 `--token-env` 改名。本次环境没有 `DEEPSEEK_API_KEY`，所以这条路径只做了目录/配置单元测试，未向 DeepSeek 发真实请求。
+
+## 默认验证内容
+
+| 检查 | 做法 | 通过条件 |
+| --- | --- | --- |
+| `health` | `claude -p`，关闭工具，固定答复 | 返回 `MODEL_HEALTHY`，`modelUsage` 与配置模型一致 |
+| `toolAction` | 只开放 `Write`，要求写 `note.txt` | 真实 `tool_use`、文件内容等于随机串、无权限拒绝、模型一致 |
+| `resume` | `--resume <session-id>`，关闭工具 | 返回同一会话编号并复述随机串 |
+| `transcript` | 读取隔离 `CLAUDE_CONFIG_DIR` 下的 JSONL | 会话文件存在、含随机串和 `Write` 工具记录，输出 SHA-256 |
+| `providerError:unreachableEndpoints` | 关闭的回环端口，`CLAUDE_CODE_MAX_RETRIES=0` | 分类 `unavailable`，不误报成功 |
+| `providerError:providerUnavailable` | 本地回环 503 | 分类 `provider_unavailable`，HTTP 503 |
+| `providerError:credentialRejected` | 本地回环 401 | 分类 `auth`，HTTP 401 |
+| `providerError:modelUnavailable` | 本地回环 404 | 分类 `model_unavailable`，并保留原生 `--model` 重选提示 |
+| `engineInspection` | 只读探测 claude/codex/pi 与上游适配器 | 不调用模型 |
+| `credentialLeakage` | 对全部原始输出和报告扫描凭证的各种编码 | 出现次数必须为 0 |
+
+错误探针全部在本机回环完成，不消耗真实供应商额度；它们使用固定的假凭证，真实凭证不会传给这些子进程。`CLAUDE_CODE_MAX_RETRIES=0` 是原生 CLI 的环境开关，避免 401/5xx 重试拖住验证。
+
+退出码：`0` 通过，`1` 验证失败，`2` 配置错误。
+
+## 安全边界
+
+- 子进程从空环境开始，固定 `PATH`；每次运行新建 `HOME`、`CLAUDE_CONFIG_DIR`、缓存、临时目录和 workspace，权限均为 `0700`。
+- 不传 `--dangerously-skip-permissions`；工具动作只用 `--tools Write --allowedTools Write --permission-mode dontAsk`，且检查写入目标必须是本次临时 workspace 内的 `note.txt`。
+- `--setting-sources ""`、`--strict-mcp-config --mcp-config '{"mcpServers":{}}'`、`--settings '{"disableAllHooks":true}'`、`--disable-slash-commands`：不加载用户/项目设置、hooks、插件或 MCP。
+- `ANTHROPIC_SMALL_FAST_MODEL`、`ANTHROPIC_DEFAULT_{HAIKU,SONNET,OPUS}_MODEL` 全部钉到所选模型，禁止隐式落到 Anthropic 默认模型或付费回退模型。
+- 报告里不出现凭证、原始输出或端点主机名；端点只保留 `kind` 和 `originSha256`。报告文件以 `0600` 写入。
+- 每条 CLI 输出在进入报告前先做凭证/端点脱敏；最后再对全部原始字节做一次独立泄漏扫描。
+
+## 本次实测（2026-12-02，Linux）
+
+- 原生 Claude Code `2.1.312`，模型 `tencent-cloud/deepseek-v4.1-flash-1017[1m]`，真实 BYOK 环境。
+- 健康调用返回 `MODEL_HEALTHY`；`modelUsage` 精确报告同一模型。
+- 真实 `Write` 工具调用一次，`note.txt` 内容与随机串一致；随后 `--resume` 使用同一会话编号复核随机串。
+- 原生会话 JSONL：`fca40dc4697e36e5502ac6841514156396fbc3135fade0ead336fe865dc55eb6`（单次运行；证据文件里另有一次运行的值）。
+- 四个本地错误路径均得到预期分类；凭证泄漏扫描 0 次。详见 `../tests/model_preview_live_20261202.json`。
+- 原生 Codex `codex-cli 0.171.0` 用仓库原有 `../tests/harness/codex_loopback.py` 和本地确定性 Responses 模拟模型跑通两组会话的创建与续聊（4 次请求、无工具调用、无付费模型）。PATH 上的 `codex` 是共享账号包装器，不是原生 ELF；本次显式使用 `codex-cockpit` 的原生 ELF 并隔离 `CODEX_HOME`。
+- Pi：本机没有 `pi` 可执行文件，也没有已配置的 Pi 模型；按"不下载大型依赖栈"的要求只做适配器静态检查，未运行模型。
+
+## 与上游源码的对应
+
+| 能力 | 上游依据 |
+| --- | --- |
+| Claude Code 环境/凭证/端点 | `packages/maker-core/src/agents/claude-code/env-builder.ts`（`ANTHROPIC_BASE_URL`、鉴权环境、`CLAUDE_CODE_MAX_CONTEXT_TOKENS`、敏感变量剥离） |
+| Claude Code 会话/续聊 | `packages/maker-core/src/agents/claude-code/index.ts`（SDK/原生 CLI、`resume`） |
+| 供应商/模型选择 | `packages/model-providers/catalog/providers.json`、`provider-models.json`；`src/types.ts` 的 provider/runtime/model 形状 |
+| Codex 配置与续聊 | `packages/maker-core/src/agents/codex/index.ts`（`codex app-server`、`thread/start`、`thread/resume`、`CODEX_HOME`） |
+| Pi 配置与续聊 | `packages/maker-core/src/agents/pi/index.ts`（`pi --mode rpc`、隔离 configHome 中的 `models.json`、API key 环境插值、`switch_session`） |
+
+## 范围与未验项
+
+- M01：Claude Code 的真实工具调用、续聊、模型身份已完成；Codex 仅完成本地模拟模型的创建/续聊，Pi 未运行。
+- M02：支持按模型编号切换和上游预设选型；**没有**实现多来源路由、余额耗尽切换、思考强度联动和计费核对。
+- M03：支持 BYOK/API Key 的隔离配置与验证；**没有**实现订阅账号池、登录验证、单独禁用和配额读取。
+- M04：健康检查与"模型不可用"的原生错误分类/重选提示已覆盖；**没有**实现本地模型发现列表或 GUI 选择器。
+- 未验证 Windows/Android/完整安装包、真实 DeepSeek 官方端点（本机无 `DEEPSEEK_API_KEY`）以及 Codex/Pi 的真实付费/订阅模型。模型身份是 CLI 的 `modelUsage` 自报，不是供应商侧证明。

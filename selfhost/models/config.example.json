@@ -1,0 +1,10 @@
+{
+  "providerId": "deepseek",
+  "providerName": "DeepSeek (BYOK, Anthropic-compatible endpoint)",
+  "model": "deepseek-flash",
+  "env": {
+    "ANTHROPIC_BASE_URL": "https://api.deepseek.com/anthropic",
+    "ANTHROPIC_AUTH_TOKEN": "${DEEPSEEK_API_KEY}",
+    "CLAUDE_CODE_MAX_CONTEXT_TOKENS": "1048576"
+  }
+}

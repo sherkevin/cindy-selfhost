@@ -81,5 +81,12 @@ assert.equal(running.executor.deviceId,'device-a');
 await finish(owner.devices.a,running,'All systems are up.');
 const answered=await view(first,owner.actorId);
 assert.ok(answered.messages.some(message=>message.authorBotId===assistant.id&&message.authorName==='Cindy'));
+// §9: on the wire the reply names the member it spoke for, while the author stays Cindy.
+const wire=(await bare(path+'/snapshot')).messages;
+const reply=wire.find(message=>message.authorId===assistant.id&&message.content[0]?.text==='All systems are up.');
+assert.equal(reply.actingFor.actorId,owner.actorId);
+assert.equal(typeof reply.actingFor.name,'string');
+assert.ok(reply.actingFor.name.length>0);
+assert.equal(reply.author.name,'Cindy');
 
-console.log(JSON.stringify({result:'PASS',upstream:'v0.1.150',httpRequests:requests,accounts:2,companions:1,checks:['/me declares groupAssistantDevice and the device of this session','snapshot lists exactly this account\'s computers and no bound one','a request before binding is held for its requester with the unbound notice','another member sees neither the wait nor the notice and cannot claim it','the native assistantDevice action binds the chosen computer and releases the turn','only the bound computer claims; the execution names it','the answer projects as Cindy'],scope:'unmodified mobile client and view projection over real loopback HTTPS/SQLite, synthetic worker; device sessions issued server-side, no GUI or model'}));
+console.log(JSON.stringify({result:'PASS',upstream:'v0.1.150',httpRequests:requests,accounts:2,companions:1,checks:['/me declares groupAssistantDevice and the device of this session','snapshot lists exactly this account\'s computers and no bound one','a request before binding is held for its requester with the unbound notice','another member sees neither the wait nor the notice and cannot claim it','the native assistantDevice action binds the chosen computer and releases the turn','only the bound computer claims; the execution names it','the answer projects as Cindy','the reply names the member it spoke for through actingFor'],scope:'unmodified mobile client and view projection over real loopback HTTPS/SQLite, synthetic worker; device sessions issued server-side, no GUI or model'}));

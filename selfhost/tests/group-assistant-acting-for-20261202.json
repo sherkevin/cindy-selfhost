@@ -1,0 +1,48 @@
+{
+  "date": "2026-12-02",
+  "base": "f4818b3fc73d9214f5bb4fab0752c0e066685206",
+  "upstream": "v0.1.150",
+  "client": {
+    "file": "apps/mobile/src/chat/chatServerClient.ts",
+    "blob": "11ed96bd97cb4fd939450dd754ae7922e071bccf"
+  },
+  "native": {
+    "script": "selfhost/tests/upstream_group_assistant_device.mjs",
+    "result": "PASS",
+    "httpRequests": 46,
+    "accounts": 2,
+    "companions": 1,
+    "checks": [
+      "/me declares groupAssistantDevice and the device of this session",
+      "snapshot lists exactly this account's computers and no bound one",
+      "a request before binding is held for its requester with the unbound notice",
+      "another member sees neither the wait nor the notice and cannot claim it",
+      "the native assistantDevice action binds the chosen computer and releases the turn",
+      "only the bound computer claims; the execution names it",
+      "the answer projects as Cindy",
+      "the reply names the member it spoke for through actingFor"
+    ]
+  },
+  "moduleTests": {
+    "modules": ["test_group_assistant", "test_assistant_device_review"],
+    "tests": 15,
+    "passed": 15,
+    "seconds": 68.357
+  },
+  "fullBackendRegression": {
+    "modules": 32,
+    "tests": 256,
+    "passed": 256,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 1144.513
+  },
+  "parity": {
+    "features": 80,
+    "areas": 11,
+    "productRuleFiles": 60,
+    "sourceAdapters": 16,
+    "acceptanceRows": {"verified": 10, "partial": 13, "unverified": 57}
+  },
+  "boundary": "actingFor covers Cindy's own replies and the unbound notice only; task cards, card-thread messages and attachment uploads are still missing; no real GUI, phone, model, or human acceptance"
+}

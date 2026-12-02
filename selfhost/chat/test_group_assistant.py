@@ -139,6 +139,23 @@ class GroupAssistant(AssistantFixture):
         self.assertIsNone(answer[0]["threadRootId"])
         self.assertIn(sent["id"], {row["id"] for row in page})
 
+    async def test_cindys_answer_names_the_member_it_spoke_for(self):
+        await self.message("Who is this answer for?")
+        work = await self.executions()
+        await self.complete(await self.claim(work[0]["bot_id"]), "For you.")
+        cindy = (await self.assistant())["id"]
+        answer = [row for row in self.db.page(self.room, {}) if row["authorId"] == cindy][0]
+        # §9: the reply records which request it answers; the author still shows as Cindy.
+        self.assertEqual(answer["actingFor"],
+                         {"actorId": self.owner["actorId"],
+                          "name": self.db.actor(self.owner["actorId"])["name"]})
+        self.assertEqual(answer["author"]["name"], "Cindy")
+        # An ordinary companion's answer is its own and carries no request attribution.
+        await self.message("Helper, take this one", [self.bots[0]])
+        await self.complete(await self.claim(self.bots[0]), "Mine.")
+        reply = [row for row in self.db.page(self.room, {}) if row["authorId"] == self.bots[0]][0]
+        self.assertNotIn("actingFor", reply)
+
     async def test_mentioning_cindy_creates_one_turn_for_the_requester(self):
         assistant = await self.assistant()
         await self.message("Cindy, take this", [assistant["id"]])
@@ -278,6 +295,10 @@ class GroupAssistantDevice(AssistantFixture):
         self.assertEqual(cards[0]["data"], {"type": "executor_unavailable",
                                             "requesterId": self.owner["actorId"],
                                             "reason": "unbound"})
+        # §9: the notice speaks for the member whose turn is waiting, like any Cindy reply.
+        notice = [row for row in page["messages"] if row["authorId"] == assistant["id"]][0]
+        self.assertEqual(notice["actingFor"], {"actorId": self.owner["actorId"],
+                                               "name": self.db.actor(self.owner["actorId"])["name"]})
         # Another member choosing a computer does not stand in for the person who asked.
         await self.post(f"conversations/{self.room}/assistant-device",
                         {"operationId": uid(), "deviceId": "device-c"}, user=self.other)

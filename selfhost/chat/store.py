@@ -331,6 +331,8 @@ class Store:
         seq = self.db.execute("SELECT seq FROM rooms WHERE id=?", (room,)).fetchone()[0]
         body = {"id": mid, "seq": str(seq), "authorId": actor,
                 "author": {"kind": "bot", "name": self.actor(actor)["name"]},
+                # §9: the notice speaks for the member whose turn waits, like any Cindy reply.
+                "actingFor": {"actorId": member, "name": self.actor(member)["name"]},
                 "content": [{"type": "card", "namespace": "cindy.group-assistant", "schemaRevision": 1,
                              "fallback": "Cindy needs a computer to answer this",
                              "data": {"type": "executor_unavailable", "requesterId": member,
@@ -916,7 +918,7 @@ class Store:
         return {}
 
     def post(self, room, actor, body, *, depth=0, origin=None, historical_at=None,
-             mask_attribution=None, quiet=False, source_round=""):
+             mask_attribution=None, quiet=False, source_round="", acting_for=None):
         self.require_active_room(room)
         allowed = {"operationId", "content", "mentions", "threadRootId", "deferExecution",
                    "namedMentions", "mentionAudience", "mentionsAll", "planningMode"}
@@ -976,6 +978,12 @@ class Store:
             result["mentionsAll"] = True
         if mask_attribution:
             result["maskAttribution"] = mask_attribution
+        if acting_for:
+            # §9: a message the group's Cindy writes names the member it spoke for. Readers
+            # use it to judge whose work the answer belongs to; the author stays plain Cindy.
+            check(self.is_assistant(room, actor), "ASSISTANT_REQUIRED", 403)
+            result["actingFor"] = {"actorId": acting_for,
+                                   "name": self.actor(acting_for)["name"]}
         self.db.execute("INSERT INTO messages VALUES(?,?,?,?,?)", (room,mid,seq,root,encode(result)))
         if root:
             original["replyCount"] += 1

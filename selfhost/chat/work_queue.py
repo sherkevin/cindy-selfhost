@@ -840,7 +840,9 @@ class GroupWork:
             # stands for; the pairing is what the person's mention inbox shows beside the question.
             attribution = self.mask.attribution(row["mask_owner"], bot) if row["mask_owner"] else None
             posted = self.store.post(room, bot, message, depth=row["depth"]+1, origin=origin,
-                                     mask_attribution=attribution, source_round=row["round"])
+                                     mask_attribution=attribution, source_round=row["round"],
+                                     acting_for=(row["requested_by"]
+                                                 if self.store.is_assistant(room, bot) else None))
             posted_id = posted["id"]
             if attribution:
                 self.mask.answer(room, row["source"], row["mask_owner"], posted["id"])

@@ -293,7 +293,7 @@ A05 由「未验」升为「局部」，矩阵 **10 已验 / 13 局部 / 57 未�
 
 验证（最终代码）：专项 `test_group_assistant` 6/6（公共身份与能力位、未点名只派 Cindy、@Cindy 单回合且仅请求人可停、开关关闭恢复伙伴派发并可再开、助手不能按普通成员移除、升级前已有的群保持关闭而升级后新建的群默认开启）；受影响后端 10 模块 99/99（合同、计划、单发言、跳过、回复模式、通知、生命周期、工作队列、运行控制、runner API，425.9 秒）；固定 v0.1.150 未修改移动客户端在真实回环 HTTPS/SQLite 上 56 次请求 PASS（能力与同一身份、未点名只派 Cindy、请求人领取完成并投影为 Cindy、`mentioned` 未点名安静、非请求人停止 403、原生设置关闭恢复伙伴、重开还原身份）；随后完整后端 **30 模块 / 228 项全部通过，0 失败、0 跳过（1065.262 秒）**。执行器为合成 worker。[群里的 Cindy](../chat/GROUP-ASSISTANT.zh-CN.md) · [机器可读结果](../tests/group-assistant-backend-20261202.json)
 
-边界：本片不声明 `groupAssistantDevice`，没有 `assistantComputers`、`/assistant-device`、设备选择与等待提示；固定桌面在该能力缺失时不会领取公共 Cindy 的回合，故部署开关默认关闭，开启时需由受控执行器领取。未实现任务卡、`actingFor` 与以 Cindy 身份发任务卡/附件消息；回复 Cindy 消息的隐式点名依赖客户端显式提交 mentions，未单独扩展。真实桌面/手机图形界面、真实模型与人工验收未做；矩阵维持 **10 已验 / 13 局部 / 57 未验**，C07 仍为局部。
+边界：本片不声明 `groupAssistantDevice`，没有 `assistantComputers`、`/assistant-device`、设备选择与等待提示；固定桌面在该能力缺失时不会领取公共 Cindy 的回合，故部署开关默认关闭，开启时需由受控执行器领取。未实现任务卡与以 Cindy 身份发任务卡/附件消息（`actingFor` 已由同日后续小节补齐）；回复 Cindy 消息的隐式点名依赖客户端显式提交 mentions，未单独扩展。真实桌面/手机图形界面、真实模型与人工验收未做；矩阵维持 **10 已验 / 13 局部 / 57 未验**，C07 仍为局部。
 
 复跑：在仓库根执行 `python selfhost/tests/upstream_group_assistant.py --upstream <固定 v0.1.150 checkout> --node <node> --esbuild <esbuild>`；在 `selfhost/chat` 执行 `AINDY_GROUP_ASSISTANT=1 python -m unittest -v test_group_assistant`。
 
@@ -316,3 +316,13 @@ A05 由「未验」升为「局部」，矩阵 **10 已验 / 13 局部 / 57 未�
 边界：未实现 `reason: 'offline'`（服务端没有独立在线状态目录，只以哪台电脑来领取为信号）；等待中的 `needs_input` 没有超时，上游也把 `unclaimed_timeout` 限定在 `queued`，属已知服务端遗留。真实桌面/手机图形界面的电脑选择与卡片、真机、真实模型与人工验收未做；矩阵维持 **10 已验 / 13 局部 / 57 未验**。
 
 复跑：在仓库根执行 `python selfhost/tests/upstream_group_assistant_device.py --upstream <固定 v0.1.150 checkout> --node <node> --esbuild <esbuild>`；在 `selfhost/chat` 执行 `AINDY_GROUP_ASSISTANT=1 AINDY_GROUP_ASSISTANT_DEVICE=1 python -m unittest -v test_group_assistant.GroupAssistantDevice`。
+
+## 2026-12-02 群里的 Cindy：回答归属 actingFor（§9 第三片）
+
+固定 v0.1.150 的产品规则（`docs/product-rules/bot-group-chat.md:930`）规定：公共 Cindy 的消息带 `actingFor`——它替谁说话，用于判断这条回答里的任务能否被打开，不是个人 AI 代答身份；作者仍显示朴素 Cindy。桌面端字段见 `apps/desktop/src/main/maker-ipc/chatServer.ts:99-100`（`{actorId, name}`），可打开性判断在 `:1955-1956`。
+
+实现：`store.post` 新增可选 `acting_for`，只有群里的公共 Cindy 能写（否则 `ASSISTANT_REQUIRED` 403），落库为消息体 `actingFor: {actorId, name}`；执行完成的回帖按 `requested_by` 传入；未绑定电脑的 `executor_unavailable` 提示同样带该字段。普通伙伴与真人的消息不受影响，也没有新增能力位——字段只出现在 Cindy 的回复上，旧客户端按未知字段忽略。
+
+验证（最终代码）：`test_group_assistant` 13/13，连同复核模块 15/15（68.357 秒）；固定 v0.1.150 未修改移动客户端在真实回环 HTTPS/SQLite 上 46 次请求 PASS（新增断言：回帖在原始消息体里带 `actingFor`，作者仍是 Cindy）；完整后端 **32 模块 / 256 项全部通过，0 失败、0 跳过（1144.513 秒）**。
+
+边界：`actingFor` 只覆盖 Cindy 自己写的回复与提示；任务卡与卡片话题里的消息、附件上传仍未实现；`name` 取写入时的账号显示名，之后改名不回溯旧消息。真实桌面/手机图形界面、真机、真实模型与人工验收未做；矩阵维持 **10 已验 / 13 局部 / 57 未验**。

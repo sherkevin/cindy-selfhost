@@ -136,6 +136,19 @@ python selfhost/models/model_cli.py catalog \
 
 优先级从低到高：preset 回退 → 固定 provider 目录 → 供应商观察 → 带 reason 的强制修正 → 用户 `baseModels` → 用户 provider patch → `perAgent`。每行输出 context/maxOutput/status/price 等字段的来源；缺字段为 `null`/`unknown`。健康状态只接受调用方观测（`available`/`unavailable`/`unknown`）；没有观测就是 `unknown`，不伪造时间或成功。停用是独立轴，不覆盖已观测健康值。同名供应商/模型按 `providerId:modelId` 分开，不按显示名合并。详见 [METADATA.zh-CN.md](METADATA.zh-CN.md)。
 
+## 任务用量与成本账本（S08）
+
+原生 `model_cli` 结果或执行端回执可通过同一产品 CLI 落到本地 SQLite 账本，按账号、伙伴、项目、任务、模型、引擎和原始币种核对：
+
+```sh
+python selfhost/models/usage_ledger_cli.py import   --ledger /data3/.../usage-ledger.sqlite   --receipt /data3/.../usage-receipt.json --price /data3/.../prices.json
+python selfhost/models/usage_ledger_cli.py list --ledger /data3/.../usage-ledger.sqlite   --account acct-a --task task-1 --model deepseek-flash
+python selfhost/models/usage_ledger_cli.py summary --ledger /data3/.../usage-ledger.sqlite
+python selfhost/models/usage_ledger_cli.py prices --ledger /data3/.../usage-ledger.sqlite
+```
+
+缺失价格、缺失 token、订阅/赠送和不同币种分别显示，未知值不写 0；同一回执 ID/轮次重复导入只记一次。格式、幂等、价格快照、许可与边界见 [USAGE-LEDGER.zh-CN.md](USAGE-LEDGER.zh-CN.md)。
+
 ## 本地模型发现与选择（M04）
 
 只针对显式配置的 loopback 本机服务，不扫描局域网或端口、不读取凭证、不访问第三方端点：

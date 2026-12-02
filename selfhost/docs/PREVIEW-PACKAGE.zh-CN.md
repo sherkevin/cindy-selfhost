@@ -214,7 +214,16 @@ Host/Web 适配器和 SQLite 数据格式保持不变。包内只增加版本/�
 
 ## 8. 本次合成验收结果
 
-验收从合成账号建立项目、群和任务，先后检查升级、回退和原预览包迁移。可以在拥有 Python、Node 和前述依赖的机器上执行。将 `AINDY_PREVIEW1_ARCHIVE` 指向已下载的原版预览归档。省略时只跳过该历史归档的专门测试；其余安装和升级检查仍会运行。
+本次已在 data3 合成环境运行 3 项验收：构建时缺失
+`selfhost/device/file-cli.mjs` 被拒绝；只读官方 preview.1 归档完成 legacy
+构建、升级、回退和 profile adopt；当前候选完成重复安装、缺失 UI 修复、本地
+编辑拒绝、同版本升级、升级源/回退目标落盘校验，以及安装后模型用量 CLI、
+Git worktree CLI、设备文件 CLI 语法和 Web 任务 inbox 导入检查。候选归档的
+最终 SHA-256 和字节数见同目录 `verification.json`/`build.json`。
+
+可以在拥有 Python、Node 和前述依赖的机器上执行。将 `AINDY_PREVIEW1_ARCHIVE`
+指向已下载的原版预览归档；省略时只跳过该历史归档的专门测试，其余安装和升级
+检查仍会运行。
 
 ```sh
 AINDY_PREVIEW1_ARCHIVE=/path/to/aindy-browser-preview-0.1.0-preview.1.tar.gz \

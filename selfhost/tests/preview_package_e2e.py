@@ -5,6 +5,7 @@ real user data, 3018/3019 service, cloud model or Claude binary is touched.
 """
 import hashlib
 import http.cookiejar
+import io
 import json
 import os
 from pathlib import Path
@@ -489,8 +490,21 @@ class PreviewPackageTest(unittest.TestCase):
                               "--source", str(package_source), expect=2)
         self.assertFalse(result["ok"])
         self.assertIn("selfhost/device/file-cli.mjs", result["error"])
+        good = self.base / "good-for-archive.tar.gz"
+        built = self.package("build", "--version", "0.1.0-preview.2",
+                             "--output", str(good), "--source", str(ROOT))
+        self.assertTrue(built["ok"], built)
+        broken = self.base / "missing-member.tar.gz"
+        with tarfile.open(good, "r:gz") as source_tar, tarfile.open(broken, "w:gz") as target_tar:
+            for member in source_tar.getmembers():
+                if member.name.endswith("/selfhost/device/file-cli.mjs"):
+                    continue
+                stream = source_tar.extractfile(member)
+                target_tar.addfile(member, io.BytesIO(stream.read()) if stream else None)
+        missing_member = self.package("verify", "--archive", str(broken), expect=2)
+        self.assertFalse(missing_member["ok"])
         self.evidence.append({
-            "name": "missing-required-build-rejected",
+            "name": "missing-required-build-and-archive-rejected",
             "result": "PASS",
             "missing": "selfhost/device/file-cli.mjs",
         })

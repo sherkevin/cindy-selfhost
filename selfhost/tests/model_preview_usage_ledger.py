@@ -374,7 +374,9 @@ class PriceAndMissingDataTests(LedgerBase):
         # original price and not create a second charge.
         duplicate = self.import_file([self.receipt("usd-1", round_id="usd-round")])
         self.assertEqual(duplicate["duplicates"], 1)
-        self.assertEqual(rows["usd-1"]["pricing"], usd_price)
+        reread = {row["receiptId"]: row for row in self.list()["receipts"]}
+        self.assertEqual(reread["usd-1"]["pricing"], usd_price)
+        self.assertEqual(len(self._ok(self._cli("prices", "--ledger", str(self.ledger)))["prices"]), 2)
 
     def test_receipt_embedded_price_is_used_without_price_file(self) -> None:
         receipt = self.receipt(

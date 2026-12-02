@@ -50,12 +50,31 @@
   ],
   "evidence": {
     "worktreeLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/worktree-delivery-turn14b.log",
-    "oldDeliveryLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/worktree-old-delivery-turn14.log"
+    "oldDeliveryLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/worktree-old-delivery-turn14.log",
+    "operatorJourneyReceipt": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/worktree-operator-journey/receipt.json"
   },
   "notRun": [
     "remote Git push or fetch",
     "real desktop or phone UI",
     "real model acceptance of the new Git worktree flow (the flow is a local fixed CLI)"
   ],
-  "boundary": "local synthetic Git repositories and loopback SQLite only; fixed server-side Git operations, no shell, arbitrary Git arguments or model-generated commands; merge updates the checked-out main only when that branch is checked out, otherwise it updates the ref and reports checkedOut=false; no remote, no credentials, no real user data, no other worktree or shared service touched"
+  "boundary": "local synthetic Git repositories and loopback SQLite only; fixed server-side Git operations, no shell, arbitrary Git arguments or model-generated commands; merge updates the checked-out main only when that branch is checked out, otherwise it updates the ref and reports checkedOut=false; no remote, no credentials, no real user data, no other worktree or shared service touched",
+  "operatorJourney": {
+    "script": "selfhost/tests/harness/worktree_operator_journey.py",
+    "result": "PASS",
+    "mergeCode": 0,
+    "mainCommitContainsAcceptedRevision": true,
+    "mainCheckoutContainsAcceptedRevision": true,
+    "localNotesStillPresent": true,
+    "statusAfterMerge": [
+      "?? .cindy-worktrees/",
+      "?? local-notes.txt"
+    ],
+    "reviewerNameFromGrant": "Reviewer Journey",
+    "abandonCode": 1,
+    "abandonError": "WORKTREE_DIRTY",
+    "draftSurvived": true,
+    "discardState": "abandoned",
+    "discardRemovedWorktree": true
+  }
 }

@@ -8,8 +8,13 @@
 
 ```sh
 python chat/runner_api.py --db PATH grant PROJECT_ID BOT_ID --days 7 --token-file TOKEN_FILE
+python chat/runner_api.py --db PATH grant PROJECT_ID BOT_ID --room ROOM_ID --days 7 --token-file TOKEN_FILE
 python chat/runner_api.py --db PATH revoke PROJECT_ID GRANT_ID
 ```
+
+省略 `--room` 时凭据仍覆盖整个项目，与旧版本相同。指定 `--room` 时，签发会校验该群属于此项目、伙伴是该群当前有效成员且未被封禁；凭据之后只能领取该群的任务，只能读取该群的话题历史与执行结果，不能用其它群的执行编号读写。项目级凭据、既有数据库和招募主机签发的群级凭据保持原行为：旧数据库在启动时补上可空的 `room` 列，招募凭据继续使用招募槽记录的房间。
+
+每一次领取（含重试）、读上下文、续租、结算、文件工具与招募操作，都会先经过同一个群授权门。伙伴通过正常退群或被封禁的接口离开所选群后，该凭据返回 `403 ROOM_NOT_AUTHORIZED`，不区分是退群还是封禁；同一伙伴在其它授权房间的凭据仍可工作。项目级凭据与招募槽凭据不经过这道手动群授权门，保持原有语义。
 
 工作机只需要自己的 `rnr_` 凭据，HTTP 请求通过 `Authorization: Bearer <token>` 传递。每次请求复核令牌有效期、撤销状态及伙伴的项目授权。群成员权限随任务读取和结算复查。SQLite 只存令牌摘要。过期或撤销不取消已经产生的项目任务，队列租约期满后可由其他有效运行器接管。
 

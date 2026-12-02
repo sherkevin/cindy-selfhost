@@ -391,7 +391,7 @@ class Recruitment:
         expires = min(now + TTL, host["expires"])
         secret = self.slot_key(host_token, slot)
         self.db.execute(
-            "INSERT INTO runner_grants VALUES(?,?,?,?,?)",
+            "INSERT INTO runner_grants(id,project,bot,token_hash,expires) VALUES(?,?,?,?,?)",
             (gid, host["project"], template["bot"], digest(secret), expires),
         )
         self.db.execute(

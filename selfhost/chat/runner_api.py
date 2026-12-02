@@ -14,7 +14,8 @@ from store import ApiError, Store, check, digest, encode, natural, string, uid
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS runner_grants (
     id TEXT PRIMARY KEY, project TEXT NOT NULL REFERENCES control_projects(id),
-    bot TEXT NOT NULL REFERENCES actors(id), token_hash TEXT UNIQUE, expires INTEGER NOT NULL
+    bot TEXT NOT NULL REFERENCES actors(id), token_hash TEXT UNIQUE, expires INTEGER NOT NULL,
+    room TEXT REFERENCES control_rooms(room)
 );
 CREATE TABLE IF NOT EXISTS runner_leases (
     work TEXT PRIMARY KEY REFERENCES group_work(id), epoch INTEGER NOT NULL,
@@ -36,6 +37,16 @@ class RunnerAPI:
         self.store = store
         self.db = store.db
         self.db.executescript(SCHEMA)
+        # Databases created before room-scoped grants need the nullable column added in place.
+        columns = {row[1] for row in self.db.execute("PRAGMA table_info(runner_grants)")}
+        if "room" not in columns:
+            try:
+                self.db.execute(
+                    "ALTER TABLE runner_grants ADD COLUMN room TEXT REFERENCES control_rooms(room)"
+                )
+            except sqlite3.OperationalError as error:
+                if "duplicate column name" not in str(error).lower():
+                    raise
         from recruitment import SCHEMA as recruitment_schema
         self.db.executescript(recruitment_schema)
         self.store.work.host_managed = self.is_host_managed
@@ -43,15 +54,34 @@ class RunnerAPI:
     def is_host_managed(self, bot):
         return self.db.execute("SELECT 1 FROM recruit_templates WHERE bot=?", (bot,)).fetchone() is not None
 
-    def grant(self, project, bot, days=7):
+    def grant(self, project, bot, days=7, room=None):
         check(not self.is_host_managed(bot), "TEMPLATE_HOST_REQUIRED", 403)
         approved = self.db.execute("""SELECT 1 FROM control_bots c JOIN actors b ON b.id=c.bot
             WHERE c.project=? AND c.bot=? AND b.kind='bot'""", (project, bot)).fetchone()
         check(approved, "BOT_NOT_APPROVED", 403)
         check(type(days) is int and 1 <= days <= 90)
+        if room is not None:
+            # A selected-room grant names one project room and requires the bot to be an
+            # active member there at issuance; use is re-checked through the lease join.
+            check(isinstance(room, str) and 0 < len(room) <= 100, "INVALID_PARAMS", 400)
+            mapped = self.db.execute(
+                "SELECT 1 FROM control_rooms WHERE project=? AND room=?", (project, room)
+            ).fetchone()
+            check(mapped, "ROOM_NOT_FOUND", 404)
+            check(
+                self.db.execute(
+                    "SELECT 1 FROM members WHERE room=? AND actor=?", (room, bot)
+                ).fetchone(),
+                "BOT_NOT_IN_ROOM",
+                403,
+            )
+            check(not self.store.banned(room, bot), "BOT_NOT_IN_ROOM", 403)
         gid, secret, expires = uid(), "rnr_" + secrets.token_urlsafe(48), int(time.time()) + days * 86400
-        self.db.execute("INSERT INTO runner_grants VALUES(?,?,?,?,?)", (gid, project, bot, digest(secret), expires))
-        return {"grantId":gid, "projectId":project, "botId":bot, "expiresAt":expires}, secret
+        self.db.execute(
+            "INSERT INTO runner_grants(id,project,bot,token_hash,expires,room) VALUES(?,?,?,?,?,?)",
+            (gid, project, bot, digest(secret), expires, room),
+        )
+        return {"grantId":gid, "projectId":project, "botId":bot, "roomId":room, "expiresAt":expires}, secret
 
     def revoke(self, project, gid):
         changed = self.db.execute("""UPDATE runner_grants SET token_hash=NULL
@@ -62,11 +92,37 @@ class RunnerAPI:
     def identify(self, token):
         check(isinstance(token,str) and token.startswith("rnr_") and len(token) <= 128 and token.isascii(),
               "INVALID_RUNNER_TOKEN", 401)
-        grant = self.db.execute("""SELECT g.*,s.room FROM runner_grants g LEFT JOIN recruit_slots s ON s.grant_id=g.id
+        # A host slot's room takes precedence for recruitment grants; a manual grant carries
+        # its own selected room, and a project-wide grant leaves both empty.
+        grant = self.db.execute("""SELECT g.id,g.project,g.bot,g.token_hash,g.expires,
+                g.room AS manual_room, s.room AS slot_room,
+                COALESCE(s.room,g.room) AS room
+            FROM runner_grants g LEFT JOIN recruit_slots s ON s.grant_id=g.id
             JOIN control_bots b ON b.project=g.project AND b.bot=g.bot
             WHERE g.token_hash=? AND g.expires>?""", (digest(token), int(time.time()))).fetchone()
         check(grant, "INVALID_RUNNER_TOKEN", 401)
         return grant
+
+    def authorize(self, grant):
+        """Gate every manual selected-room action on current active, unbanned membership.
+
+        Project-wide manual grants and recruitment slot grants keep their existing lifecycle
+        (the lease join already checks membership for their executions). A manual room grant is
+        re-checked here before claim, retry, context, update, file tools or recruitment, so a
+        token cannot act in a room after the bot leaves or is banned.
+        """
+        room = grant["manual_room"]
+        if room is None:
+            return
+        mapping = self.db.execute(
+            "SELECT 1 FROM control_rooms WHERE project=? AND room=?", (grant["project"], room)
+        ).fetchone()
+        member = self.db.execute(
+            "SELECT 1 FROM members WHERE room=? AND actor=?", (room, grant["bot"])
+        ).fetchone()
+        # One opaque refusal for both a missing membership and a ban: never disclose which.
+        check(mapping is not None and member is not None, "ROOM_NOT_AUTHORIZED", 403)
+        check(not self.store.banned(room, grant["bot"]), "ROOM_NOT_AUTHORIZED", 403)
 
     def lease(self, grant, work, executor, epoch, *, live=True):
         row = self.db.execute("""SELECT w.*,l.grant_id,l.executor AS worker,l.nonce,l.epoch AS issued_epoch
@@ -189,6 +245,9 @@ def install_runner(app, store):
             if write:
                 milestones.sweep()
             grant = api.identify(token)
+            # Every runner action passes this gate before it can claim, retry, read, write,
+            # use file tools or recruit. It denies a manual room token after leave/ban.
+            api.authorize(grant)
             work = request.match_info.get("execution")
             if not write:
                 result = api.context(grant, work, request.query)
@@ -221,6 +280,7 @@ def main():
     grant.add_argument("project")
     grant.add_argument("bot")
     grant.add_argument("--days", type=int, default=7)
+    grant.add_argument("--room", help="Optional project room; the grant then sees only its work")
     grant.add_argument("--token-file", type=Path, required=True)
     revoke = commands.add_parser("revoke")
     revoke.add_argument("project")
@@ -237,7 +297,7 @@ def main():
         api = RunnerAPI(store)
         with store.transaction(True):
             if args.action == "grant":
-                result, secret = api.grant(args.project, args.bot, args.days)
+                result, secret = api.grant(args.project, args.bot, args.days, room=args.room)
                 with args.token_file.open("x", encoding="ascii") as output:
                     created = True
                     output.write(secret + "\n")

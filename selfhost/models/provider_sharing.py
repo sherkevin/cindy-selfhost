@@ -930,6 +930,65 @@ def issue_principal(
     }
 
 
+def authorize_execution(
+    config_path: str | os.PathLike[str],
+    state_path: str | os.PathLike[str],
+    auth_key_path: str | os.PathLike[str],
+    execution_ticket: str,
+    *,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Verify an execution ticket and its current share/member admission.
+
+    The runner calls this before starting a native model.  It returns only
+    credential-free provider/model/budget facts; the ticket never contains a
+    credential or endpoint.
+    """
+    now = now or _utcnow()
+    claims = _verify_token(_load_auth_key(auth_key_path), execution_ticket, kind="execution", now=now)
+    document = _read_config(config_path)
+    share = _find_share(document, str(claims["shareId"]))
+    provider = document["providers"][share["providerId"]]
+    if claims.get("providerId") != share["providerId"]:
+        raise ShareError("AUTHENTICATION_MISMATCH", "execution ticket provider does not match the share", category="selection_invalid")
+    member = _find_member(share, _safe_id(claims["memberId"], "member id", required=True) or "")
+    reason = _share_usable(share, now)
+    if reason:
+        raise ShareError(reason, "provider share is not usable", category="selection_invalid")
+    reason = _member_usable(member, now)
+    if reason:
+        raise ShareError(reason, "share member is not usable", category="selection_invalid")
+    model = _model_id(claims["model"])
+    if model not in share["models"]:
+        raise ShareError("MODEL_NOT_SHARED", "execution ticket model is not in the share allowlist", category="selection_invalid")
+    connection = _open_state(state_path, create=False)
+    try:
+        budget = _budget_status(share, member, connection, now)
+    finally:
+        if connection is not None:
+            connection.close()
+    if not budget["available"]:
+        raise ShareError("BUDGET_UNAVAILABLE", "member budget cannot be determined", category="selection_invalid")
+    if budget.get("kind") == "ratio":
+        rule = next((item for item in budget["rules"] if model in item["models"]), None)
+        blocked = bool(rule and rule["blocked"])
+    else:
+        blocked = bool(budget["blocked"])
+    if blocked:
+        raise ShareError("MEMBER_BUDGET_EXCEEDED", "member model budget is exhausted", category="selection_invalid")
+    return {
+        "shareId": share["shareId"],
+        "ownerAccountId": share["ownerAccountId"],
+        "memberId": member["memberId"],
+        "providerId": share["providerId"],
+        "providerLabel": provider["label"],
+        "engine": provider["engine"],
+        "model": model,
+        "budget": budget,
+        "claims": {"admittedAt": claims.get("admittedAt"), "expiresAt": claims.get("expiresAt")},
+    }
+
+
 def status(
     config_path: str | os.PathLike[str],
     state_path: str | os.PathLike[str],
@@ -1176,7 +1235,7 @@ def record(
         if claims["shareId"] != share_id:
             raise ShareError("AUTHENTICATION_MISMATCH", "execution ticket share does not match", category="selection_invalid")
         member_id = _safe_id(claims["memberId"], "member id", required=True)
-        model = _safe_id(claims["model"], "model", required=True)
+        model = _model_id(claims["model"])
     elif principal_token is not None:
         if auth_key_path is None:
             raise ShareError("AUTH_KEY_REQUIRED", "principal requires --auth-key", category="config_invalid")

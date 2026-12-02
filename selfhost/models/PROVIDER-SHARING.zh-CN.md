@@ -110,6 +110,14 @@ python selfhost/models/provider_sharing_cli.py record \
   --receipt-id r-1 --model model-a --input-tokens 60 --output-tokens 10 \
   --now 2026-12-03T12:00:00Z
 
+# owner-local runner：验证 ticket、用本机私有 profile 执行，并自动入账
+python selfhost/models/provider_sharing_cli.py run \
+  --config /data3/.../provider-sharing.json --state /data3/.../share.sqlite \
+  --share share-a --execution-ticket "$TICKET" --auth-key /data3/.../auth.key \
+  --profile-dir /data3/.../private-profiles --profile shared-owner \
+  --state-dir /data3/.../runner-state --prompt-file /data3/.../short-prompt.txt \
+  --receipt-id real-short-1 --max-budget-usd 0.2 --now 2026-12-03T12:00:00Z
+
 # 状态 / 用量 / 撤销
 python selfhost/models/provider_sharing_cli.py status \
   --config /data3/.../provider-sharing.json --state /data3/.../share.sqlite \
@@ -125,6 +133,13 @@ python selfhost/models/provider_sharing_cli.py revoke \
 所有命令输出稳定 JSON；`select` 返回 provider label/engine/model、credential
 source 和 authorization，不返回 provider key 或 endpoint。预算拒绝退出码 2，
 并返回 `MEMBER_BUDGET_EXCEEDED`/`BUDGET_UNAVAILABLE` 及已用量/限额。
+
+`run` 是 owner-local 适配器：先验证 execution ticket、当前成员/分享和预算，
+再用显式 `--profile-dir/--profile` 的私有 profile 启动原生引擎；profile 中只
+放 `${ANTHROPIC_AUTH_TOKEN}` 引用（或其它显式引用），凭据值只在本进程环境。
+成功后自动把真实 usage 回执写入分享账本；失败只写 `failed` 审计、不扣预算。
+`run` 输出只含 model、session、文本、usage 和 receipt，不返回 profile 路径、
+endpoint、credentialEnv 或凭据。
 
 ## 4. 预算口径
 
@@ -172,11 +187,13 @@ source 和 authorization，不返回 provider key 或 endpoint。预算拒绝退
 
 ## 6. 安全边界与未验项
 
-- **未验证真实跨主机推理、device-link/WebRTC、远端执行、真实供应商网关、
-  GUI/renderer、Desktop 申请审批和跨账号网络路径**。本席只验证 selfhost
-  CLI/JSON 的合成认证器、授权 ticket、预算、回执和本地持久化；真实部署必须
-  把 `principal-issue` 换成已认证账户服务，并实现 ticket → owner-local 执行器
-  的凭据隔离。
+- 本席已实际使用本机回环的已授权 DeepSeek 网关完成一次短合成任务
+  （`run` → 原生 Claude Code），取得真实 usage 并写入分享账本；证据只保留
+  脱敏 usage、模型、ticket 路由和哈希，不保留凭据/端点私有内容。
+- **未验证真实跨主机推理、device-link/WebRTC、跨账号网络路径、Desktop 申请
+  审批/GUI 和正式认证服务**。`principal-issue` 是合成认证器，真实部署必须替换
+  为登录/认证服务；`run` 只证明 owner-local profile → 原生引擎 → 分享账本的
+  本地闭环，不代表远端主机执行。
 - 分享 route 是凭证无关的描述；调用方必须在本进程/适配层用 owner-local
   凭证执行，本模块不提供远端凭据转移或网络服务。
 - 上游的 Desktop 实时准入 hook 未在本席实现；本席用 CLI 的 select/record

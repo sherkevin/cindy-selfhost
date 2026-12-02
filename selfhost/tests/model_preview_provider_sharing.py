@@ -13,10 +13,12 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from selfhost.models import provider_sharing as ps  # noqa: E402
+from selfhost.models import provider_sharing_runner as psr  # noqa: E402
 
 CLI = ROOT / "selfhost" / "models" / "provider_sharing_cli.py"
 NOW = "2026-12-03T12:00:00Z"
@@ -480,6 +482,86 @@ class ConcurrencyTests(ShareBase):
         self.assertEqual(sum(1 for item in parsed if not item["duplicate"]), 1)
         self.assertEqual(sum(1 for item in parsed if item["duplicate"]), 3)
         self.assertEqual(self.status()["budget"]["used"], 15)
+
+
+class RunnerAdapterTests(ShareBase):
+    class FakeModelService:
+        constructed = 0
+        def __init__(self, profile_dir, *, timeout=None, budget=None):
+            type(self).constructed += 1
+        def resolve(self, profile_id, model=None):
+            return {"selection": {"model": model}}
+        def start(self, profile_id, prompt, *, state_dir, workspace=None, model=None, timeout=None, budget=None, **kwargs):
+            return {"result": {
+                "sessionId": "fake-shared-session", "text": "SHARED_OK", "numTurns": 1,
+                "usage": {"inputTokens": 20, "outputTokens": 5,
+                          "cacheReadTokens": 0, "cacheCreateTokens": 0},
+            }}
+
+    def _run(self, ticket: str, *, fake=None):
+        profile = self.root / "profiles"
+        profile.mkdir(mode=0o700, exist_ok=True)
+        prompt = self.root / "prompt.txt"
+        prompt.write_text("Reply with exactly SHARED_OK")
+        service = fake or self.FakeModelService
+        with mock.patch.object(psr, "ModelService", service):
+            return psr.run_shared_task(
+                config_path=self.config, state_path=self.state, auth_key_path=self.auth_key,
+                execution_ticket=ticket, profile_dir=profile, profile_id="shared-owner",
+                state_dir=self.root / "runner-state", prompt_file=prompt,
+                receipt_id="runner-test-1", now=__import__("datetime").datetime(
+                    2026, 12, 3, 12, 0, tzinfo=__import__("datetime").timezone.utc),
+            )
+
+    def test_fake_owner_local_runner_records_usage_and_hides_key(self) -> None:
+        self.make_share()
+        ticket = self.select("member-a")["executionTicket"]
+        result = self._run(ticket)
+        self.assertEqual(result["text"], "SHARED_OK")
+        self.assertEqual(result["usage"]["inputTokens"], 20)
+        self.assertFalse(result["credential"]["providerKeyExposed"])
+        self.assertEqual(result["receipt"]["budget"]["used"], 25)
+        self.assertEqual(self.status()["budget"]["used"], 25)
+        self.assertNotIn(ENV_NAME, json.dumps(result))
+
+    def test_revoked_ticket_never_constructs_runner(self) -> None:
+        self.make_share()
+        ticket = self.select("member-a")["executionTicket"]
+        self._ok(self._cli(
+            "revoke", "--config", str(self.config), "--share", "share-a", "--member", "member-a",
+            "--now", NOW,
+        ))
+        class Never:
+            def __init__(self, *a, **k):
+                raise AssertionError("model service must not be constructed after revocation")
+        with self.assertRaises(ps.ShareError) as caught:
+            self._run(ticket, fake=Never)
+        self.assertEqual(caught.exception.code, "MEMBER_REVOKED")
+
+    def test_exhausted_budget_ticket_never_constructs_runner(self) -> None:
+        self.make_share()
+        ticket = self.select("member-a")["executionTicket"]
+        self.record("fill", input_tokens=100, output_tokens=0)
+        class Never:
+            def __init__(self, *a, **k):
+                raise AssertionError("model service must not be constructed after budget exhaustion")
+        with self.assertRaises(ps.ShareError) as caught:
+            self._run(ticket, fake=Never)
+        self.assertEqual(caught.exception.code, "MEMBER_BUDGET_EXCEEDED")
+
+    def test_profile_model_mismatch_is_rejected_before_execution(self) -> None:
+        self.make_share()
+        ticket = self.select("member-a")["executionTicket"]
+        class Wrong:
+            def __init__(self, *a, **k):
+                pass
+            def resolve(self, profile_id, model=None):
+                return {"selection": {"model": "different-model"}}
+            def start(self, *a, **k):
+                raise AssertionError("must not start")
+        with self.assertRaises(psr.RunnerError) as caught:
+            self._run(ticket, fake=Wrong)
+        self.assertEqual(caught.exception.code, "MODEL_MISMATCH")
 
 
 class ReceiptShapeTests(ShareBase):

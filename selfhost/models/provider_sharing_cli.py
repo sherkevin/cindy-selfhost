@@ -174,6 +174,22 @@ def _parser() -> argparse.ArgumentParser:
     rec.add_argument("--cost-currency", default=None, choices=("USD", "CNY"))
     rec.add_argument("--now", default=None)
 
+    run = sub.add_parser("run", help="owner-local runner: verify execution ticket and execute one shared task")
+    run.add_argument("--config", type=Path, required=True)
+    run.add_argument("--state", type=Path, required=True)
+    run.add_argument("--share", required=True)
+    run.add_argument("--execution-ticket", required=True)
+    run.add_argument("--auth-key", type=Path, required=True)
+    run.add_argument("--profile-dir", type=Path, required=True)
+    run.add_argument("--profile", required=True)
+    run.add_argument("--state-dir", type=Path, required=True)
+    run.add_argument("--prompt-file", type=Path, required=True)
+    run.add_argument("--workspace", type=Path, default=None)
+    run.add_argument("--receipt-id", default=None)
+    run.add_argument("--timeout", type=float, default=None)
+    run.add_argument("--max-budget-usd", type=float, default=None)
+    run.add_argument("--now", default=None)
+
     use = sub.add_parser("usage", help="list recorded share receipts")
     use.add_argument("--config", type=Path, required=True)
     use.add_argument("--state", type=Path, required=True)
@@ -270,6 +286,26 @@ def main(argv: Sequence[str] | None = None) -> int:
                 execution_ticket=args.execution_ticket, auth_key_path=args.auth_key,
                 now=_now(args.now),
             ))
+            return 0
+        if args.command == "run":
+            from selfhost.models.provider_sharing_runner import RunnerError, run_shared_task
+            try:
+                _emit(run_shared_task(
+                    config_path=args.config, state_path=args.state, auth_key_path=args.auth_key,
+                    execution_ticket=args.execution_ticket, profile_dir=args.profile_dir,
+                    profile_id=args.profile, state_dir=args.state_dir,
+                    prompt_file=args.prompt_file, workspace=args.workspace,
+                    receipt_id=args.receipt_id, timeout=args.timeout,
+                    max_budget_usd=args.max_budget_usd, now=_now(args.now),
+                ))
+            except RunnerError as exc:
+                _emit_error({
+                    "schemaVersion": SHARE_SCHEMA_VERSION,
+                    "interfaceVersion": SHARE_INTERFACE_VERSION,
+                    "ok": False,
+                    "error": exc.as_dict(),
+                })
+                return 2
             return 0
         if args.command == "usage":
             _emit(usage(

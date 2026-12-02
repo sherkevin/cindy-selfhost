@@ -53,18 +53,55 @@ def trusted_config_file(path):
     return path
 
 
+ENVIRONMENT_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
+
+
+def _environment_route(config):
+    """Resolve operator-provided process environment names without touching a file."""
+    spec = config["model_env"]
+    if spec is True:
+        url_name = "ANTHROPIC_BASE_URL"
+        token_names = ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY")
+    elif isinstance(spec, dict) and set(spec) == {"base_url", "token"}:
+        url_name, token_name = spec["base_url"], spec["token"]
+        if not (
+            isinstance(url_name, str)
+            and ENVIRONMENT_NAME.fullmatch(url_name)
+            and isinstance(token_name, str)
+            and ENVIRONMENT_NAME.fullmatch(token_name)
+        ):
+            raise ValueError("Invalid operator model environment reference")
+        token_names = (token_name,)
+    else:
+        raise ValueError("Invalid operator model environment reference")
+    url = os.environ.get(url_name)
+    token_name = next((name for name in token_names if os.environ.get(name)), None)
+    if not url or not token_name:
+        raise ValueError("Missing operator model environment")
+    # Map the operator's name to the variable the native client reads. Never echo the value.
+    child_name = "ANTHROPIC_API_KEY" if token_name == "ANTHROPIC_API_KEY" else "ANTHROPIC_AUTH_TOKEN"
+    return url, {child_name: os.environ[token_name]}
+
+
 def approved_route(config):
-    settings = json.loads(trusted_config_file(config["settings_file"]).read_text())
-    if settings.get("model") != config["model"]:
-        raise ValueError("Selected model differs from authorized model configuration")
-    route = settings["env"]
-    url = custom_url(route["ANTHROPIC_BASE_URL"])
+    environment = config.get("model_env")
+    if environment is not None and config.get("settings_file") is not None:
+        raise ValueError("Select exactly one model configuration")
+    if environment is not None:
+        url, secrets = _environment_route(config)
+    else:
+        settings = json.loads(trusted_config_file(config["settings_file"]).read_text())
+        if settings.get("model") != config["model"]:
+            raise ValueError("Selected model differs from authorized model configuration")
+        route = settings["env"]
+        url = route["ANTHROPIC_BASE_URL"]
+        secrets = {name:route[name] for name in ("ANTHROPIC_API_KEY","ANTHROPIC_AUTH_TOKEN") if route.get(name)}
+        if not secrets:
+            raise ValueError("No approved custom model credentials")
+    url = custom_url(url)
     hostname = urlsplit(url).hostname.lower()
     if hostname == "api.anthropic.com" or hostname.endswith(".makecindy.com") or hostname == "makecindy.com":
         raise ValueError("Expected the operator's custom model endpoint")
-    secrets = {name:route[name] for name in ("ANTHROPIC_API_KEY","ANTHROPIC_AUTH_TOKEN") if route.get(name)}
-    if not secrets:
-        raise ValueError("No approved custom model credentials")
     return url, secrets
 
 

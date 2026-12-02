@@ -1,6 +1,6 @@
 """Native worker for one project-scoped runner credential. Group text cannot supply commands."""
 import argparse
-from contextlib import nullcontext
+from contextlib import nullcontext, suppress
 import hashlib
 import http.client
 import json
@@ -25,6 +25,10 @@ class ApiError(Exception):
         self.status = status
         self.code = code
         super().__init__(f"runner API HTTP {status}")
+
+
+class _Stopped(Exception):
+    """The lease was stopped or taken over; no further model work is allowed."""
 
 
 class Api:
@@ -124,7 +128,21 @@ class Worker:
         beats = 0
         def heartbeat():
             nonlocal beats
-            update("heartbeat")
+            try:
+                update("heartbeat")
+            except ApiError as error:
+                if error.status != 409:
+                    raise
+                # A group stop or a takeover removed this lease. End the run
+                # locally without starting a paid model turn.
+                with suppress(ApiError, OSError):
+                    update("cancel")
+                with self.db:
+                    self.db.execute("DELETE FROM sessions WHERE lane=?", (lane,))
+                    self.db.execute("UPDATE jobs SET status='cancelled' WHERE id=?", (job_id,))
+                self.report(status="cancelled", jobId=job_id, roomId=room,
+                            reason=error.code or "lease_lost")
+                raise _Stopped()
             beats += 1
         if prior and prior["status"] != "ready":
             # A former worker may have submitted a paid model turn before it died.
@@ -180,7 +198,7 @@ class Worker:
                 elif scoped["harness"] == "codex":
                     access_key = secrets.token_urlsafe(32)
                     scoped["_guard_key"] = access_key
-                    if "settings_file" in scoped:
+                    if "settings_file" in scoped or "model_env" in scoped:
                         if "codex_base_url" in scoped:
                             raise ValueError("Select exactly one Codex model route")
                         url, keys = approved_route(scoped)
@@ -208,6 +226,8 @@ class Worker:
                     self.db.execute("INSERT OR REPLACE INTO sessions VALUES(?,?)", (lane,native))
                     self.db.execute("UPDATE jobs SET status='ready',native=?,result=?,mentions=?,recruit=?,native_seconds=? WHERE id=?",
                                     (native,obj["text"].strip(),json.dumps(mentions),json.dumps(decision) if decision else None,native_seconds,job_id))
+            except _Stopped:
+                return True
             except ApiError:
                 raise
             except Exception as error:

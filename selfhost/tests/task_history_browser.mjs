@@ -1,14 +1,14 @@
 // Browser acceptance for the original-Web task history, search and portable package.
-// Uses the original search box, export dialog and share-import wizard; no model call.
+// Search/export are limited to plan-owned messages (source, note_message_ids, step
+// results, plan cards). Import shows an explicit target-group picker; the Host validates
+// the target, writes in a transaction and compensates on plan failure; duplicate content
+// is rejected. No model call.
 // Prerequisites: running original-Web launcher on a provisioned profile and synthetic
-// accounts. AUTH_COOKIE_A/AUTH_COOKIE_B are the Host cookie values created through the
-// normal session+email RPC (the test also supports a normal UI login when omitted).
-// Environment: REAL_E2E_ROOT, CINDY_WORKTREE, HOST_ORIGIN, PROFILE_DIR, ACCOUNT_EMAIL,
-// SECOND_EMAIL, MAIL_FILE, CHROME_BIN, AUTH_COOKIE_A, AUTH_COOKIE_B. It searches a real
-// plan note, exports and validates the portable JSON, imports it through Settings ->
-// Task import, rejects an unsupported format, and checks refresh and the second account.
-// Supported package: cindy.web-task/1 JSON. Binary/encrypted .cshare and unknown JSON
-// schemas are rejected; the Web entry marks these as unsupported.
+// accounts. AUTH_COOKIE_A/B are Host cookie values created through the normal
+// session+email RPC (normal UI login also works when omitted). Environment:
+// REAL_E2E_ROOT, CINDY_WORKTREE, HOST_ORIGIN, PROFILE_DIR, ACCOUNT_EMAIL, SECOND_EMAIL,
+// MAIL_FILE, CHROME_BIN, AUTH_COOKIE_A, AUTH_COOKIE_B. Supported package:
+// cindy.web-task/1 JSON; binary/encrypted .cshare and unknown schemas are rejected.
 import fs from 'node:fs'; import path from 'node:path';
 const ROOT=process.env.REAL_E2E_ROOT, WT=process.env.CINDY_WORKTREE, HOST=process.env.HOST_ORIGIN,
   PROFILE=process.env.PROFILE_DIR, EMAIL=process.env.ACCOUNT_EMAIL, SECOND=process.env.SECOND_EMAIL,
@@ -81,6 +81,7 @@ try{
   ev.noteTask=noteTask?.id||null;
   if(!noteTask) throw new Error('no note task');
   // 2) Export from the original row menu and dialog.
+  await dismiss(page); await page.keyboard.press('Escape').catch(()=>{}); await page.waitForTimeout(400); await dismiss(page);
   await page.locator('[data-session-id="'+exportTask.id+'"][role="button"]').first().click({button:'right'}); await page.waitForTimeout(400);
   const exportItem=page.getByRole('menuitem').filter({hasText:/导出任务/}).first(); ev.exportItem=await exportItem.count();
   if(await exportItem.count()) await exportItem.click();
@@ -118,6 +119,14 @@ try{
     ev.importPreviewBody=(await page.locator('body').innerText()).slice(0,1400);
     const importButton=page.getByRole('button',{name:/^导入$/}).first(); ev.importButton=await importButton.count();
     if(await importButton.count()) await importButton.click();
+    await page.waitForTimeout(900);
+    const picker=page.locator('[data-web-import-target]');
+    ev.picker=await picker.count();
+    if(await picker.count()){
+      ev.targetOptions=await page.locator('[data-web-import-target-select] option').allTextContents();
+      await page.selectOption('[data-web-import-target-select]',{index:0});
+      await page.click('[data-web-import-target-confirm]');
+    }
     await page.waitForTimeout(2500);
     ev.importDoneBody=(await page.locator('body').innerText()).slice(0,1000);
     await page.screenshot({path:path.join(EVIDENCE,'t14-02-import-result.png'),fullPage:true});
@@ -126,6 +135,24 @@ try{
   const after=await rows(page);
   ev.importedTask=after.filter(r=>r.title==='同群同名任务').length>before.filter(r=>r.title==='同群同名任务').length;
   ev.afterCount=after.length;
+  // Re-import the same package: the Host must reject the duplicate without a new task.
+  await page.goto(HOST+'/#/settings?tab=import',{waitUntil:'domcontentloaded'}); await page.waitForTimeout(2500); await dismiss(page);
+  const entryDup=page.getByRole('button',{name:/从 \.cshare 文件导入/}).first();
+  if(await entryDup.count()&&ev.exportFile){
+    const chooserDupP=page.waitForEvent('filechooser',{timeout:15000}).catch(()=>null);
+    await entryDup.click(); const chooserDup=await chooserDupP; if(chooserDup) await chooserDup.setFiles(ev.exportFile);
+    await page.waitForTimeout(1800);
+    const importDup=page.getByRole('button',{name:/^导入$/}).first(); if(await importDup.count()) await importDup.click();
+    await page.waitForTimeout(800);
+    if(await page.locator('[data-web-import-target]').count()){
+      await page.selectOption('[data-web-import-target-select]',{index:0});
+      await page.click('[data-web-import-target-confirm]');
+    }
+    await page.waitForTimeout(2200);
+    ev.duplicateBody=(await page.locator('body').innerText()).slice(0,700);
+  }
+  await page.goto(HOST+'/',{waitUntil:'domcontentloaded'}); await page.waitForTimeout(3500); await dismiss(page);
+  ev.afterDuplicate=(await rows(page)).length; ev.duplicateSafe=ev.afterDuplicate===ev.afterCount;
   // 4) Unsupported/corrupt import must fail without adding a task.
   const bad=path.join(EVIDENCE,'t14-unsupported-import.json'); fs.writeFileSync(bad,JSON.stringify({schema:'other.format',version:9}));
   await page.goto(HOST+'/#/settings?tab=import',{waitUntil:'domcontentloaded'}); await page.waitForTimeout(2500); await dismiss(page);

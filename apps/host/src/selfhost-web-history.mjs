@@ -31,7 +31,23 @@ function matchIndices(haystack, needle) {
   return indices;
 }
 
-function summary(row, group) {
+/** Only messages a plan can prove it owns: its source, real notes, step results,
+ * and messages carrying a plan card for that exact plan id. */
+export function attributedMessages(group, plan) {
+  if (!group || !plan) return [];
+  const ids = new Set();
+  if (typeof plan.sourceMessageId === 'string' && plan.sourceMessageId) ids.add(plan.sourceMessageId);
+  for (const id of Array.isArray(plan.noteMessageIds) ? plan.noteMessageIds : []) ids.add(id);
+  for (const step of Array.isArray(plan.steps) ? plan.steps : []) {
+    if (typeof step.resultMessageId === 'string' && step.resultMessageId) ids.add(step.resultMessageId);
+  }
+  return (Array.isArray(group.messages) ? group.messages : []).filter((message) => {
+    if (message.id && ids.has(message.id)) return true;
+    return message.planId === plan.id;
+  });
+}
+
+function summary(row, count) {
   return {
     id: row.id,
     title: row.title,
@@ -46,7 +62,7 @@ function summary(row, group) {
     userSendAt: null,
     updatedAt: row.updatedAt,
     createdAt: row.createdAt,
-    _count: { messages: Array.isArray(group.messages) ? group.messages.length : 0 },
+    _count: { messages: Number(count) || 0 },
   };
 }
 
@@ -58,30 +74,32 @@ export function buildSearchResponse({ groups, rows, query, filters = {}, limit =
   for (const group of Array.isArray(groups) ? groups : []) {
     const groupRows = (Array.isArray(rows) ? rows : []).filter((row) => row.roomId === group.id);
     if (groupRows.length === 0) continue;
-    const hits = [];
-    for (const message of Array.isArray(group.messages) ? group.messages : []) {
-      const text = textOf(message);
-      if (!text || !text.toLowerCase().includes(needle.toLowerCase())) continue;
-      hits.push({
-        messageId: message.id,
-        messageClientId: '',
-        role: message.authorKind === 'bot' ? 'assistant' : 'user',
-        createdAt: new Date(message.sequence ? group.updatedAt ?? Date.now() : Date.now()).toISOString(),
-        snippet: text.slice(0, 240),
-        preview: text.slice(0, 240),
-        score: 1,
-        ftsRank: null,
-        vectorRank: null,
-      });
-    }
     for (const row of groupRows) {
       if (wantedStatus !== 'all' && (row.status === 'archived' ? 'archived' : 'active') !== wantedStatus) continue;
+      const plan = (Array.isArray(group.plans) ? group.plans : []).find((item) => item.id === row.planId) || null;
+      const owned = attributedMessages(group, plan);
+      const hits = [];
+      for (const message of owned) {
+        const text = textOf(message);
+        if (!text || !text.toLowerCase().includes(needle.toLowerCase())) continue;
+        hits.push({
+          messageId: message.id,
+          messageClientId: '',
+          role: message.authorKind === 'bot' ? 'assistant' : 'user',
+          createdAt: new Date(message.sequence ? group.updatedAt ?? Date.now() : Date.now()).toISOString(),
+          snippet: text.slice(0, 240),
+          preview: text.slice(0, 240),
+          score: 1,
+          ftsRank: null,
+          vectorRank: null,
+        });
+      }
       const wantedKind = messageKind(row.title, needle);
       const titleHit = row.title.toLowerCase().includes(needle.toLowerCase());
       const contentHits = hits.slice(0, 3);
       if (!titleHit && contentHits.length === 0) continue;
       results.push({
-        session: summary(row, group),
+        session: summary(row, owned.length),
         matchKind: titleHit && contentHits.length ? 'both' : titleHit ? 'title' : 'content',
         titleMatchIndices: titleHit ? matchIndices(row.title, needle) : [],
         titleScore: titleHit ? 1 : null,
@@ -111,16 +129,24 @@ function messageKind(title, needle) {
 
 export function buildExportPackage({ task, group, exportedAt = new Date().toISOString() }) {
   if (!task || !group) return null;
-  const messages = (Array.isArray(group.messages) ? group.messages : [])
+  const plan = (Array.isArray(group.plans) ? group.plans : []).find((item) => item.id === task.planId) || {};
+  const owned = attributedMessages(group, plan);
+  const sourceId = plan.sourceMessageId || null;
+  const noteIds = new Set(Array.isArray(plan.noteMessageIds) ? plan.noteMessageIds : []);
+  const resultIds = new Set((Array.isArray(plan.steps) ? plan.steps : [])
+    .map((step) => step.resultMessageId).filter(Boolean));
+  const messages = owned
     .map((message) => ({
       seq: Number(message.sequence),
       authorName: typeof message.authorName === 'string' ? message.authorName : '',
       authorKind: message.authorKind === 'bot' ? 'assistant' : (message.authorKind === 'system' ? 'system' : 'user'),
       text: textOf(message),
       createdAt: typeof message.createdAt === 'string' ? message.createdAt : null,
+      role: message.id === sourceId ? 'source'
+        : noteIds.has(message.id) ? 'note'
+          : resultIds.has(message.id) ? 'result' : 'plan',
     }))
     .filter((message) => message.text);
-  const plan = (Array.isArray(group.plans) ? group.plans : []).find((item) => item.id === task.planId) || {};
   const steps = (Array.isArray(plan.steps) ? plan.steps : []).map((step) => ({
     position: step.position,
     botName: step.botName || '',
@@ -137,6 +163,7 @@ export function buildExportPackage({ task, group, exportedAt = new Date().toISOS
     roomName: group.name,
     steps,
     notes: Array.isArray(plan.noteMessageIds) ? plan.noteMessageIds.length : 0,
+    messageScope: 'attributed-plan-messages',
     messages,
   };
 }
@@ -148,7 +175,7 @@ export function validateImportPackage(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return 'INVALID_PACKAGE';
   if (value.schema !== WEB_TASK_SCHEMA || value.version !== 1) return 'UNSUPPORTED_FORMAT';
   const allowed = new Set(['schema', 'version', 'exportedAt', 'title', 'request', 'status',
-    'roomName', 'steps', 'notes', 'messages']);
+    'roomName', 'steps', 'notes', 'messageScope', 'messages']);
   if (Object.keys(value).some((key) => !allowed.has(key))) return 'INVALID_PACKAGE';
   if (typeof value.title !== 'string' || !value.title.trim() || value.title.length > 200) return 'INVALID_PACKAGE';
   if (typeof value.request !== 'string' || !value.request.trim() || value.request.length > 8000) return 'INVALID_PACKAGE';
@@ -158,6 +185,7 @@ export function validateImportPackage(value) {
         || !message.text || message.text.length > MAX_TEXT) return 'INVALID_PACKAGE';
     if (!['user', 'assistant', 'system'].includes(message.authorKind)) return 'INVALID_PACKAGE';
     if (typeof message.authorName !== 'string' || message.authorName.length > 200) return 'INVALID_PACKAGE';
+    if (message.role !== undefined && !['source', 'note', 'result', 'plan'].includes(message.role)) return 'INVALID_PACKAGE';
     if (message.seq !== undefined && (!Number.isInteger(message.seq) || message.seq < 0)) return 'INVALID_PACKAGE';
   }
   if (!Array.isArray(value.steps) || value.steps.length > 12) return 'INVALID_PACKAGE';

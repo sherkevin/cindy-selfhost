@@ -1497,6 +1497,48 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       receiveSelfhostAuth(info);
       return info;
     };
+    function chooseImportTarget(candidates) {
+      return new Promise((resolve) => {
+        // A top-layer <dialog> stays above the original share wizard's modal.
+        const overlay = document.createElement('dialog');
+        overlay.setAttribute('data-web-import-target', '');
+        overlay.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;pointer-events:auto';
+        const panel = document.createElement('div');
+        panel.style.cssText = 'background:var(--surface-panel,#fff);color:var(--text-primary,#111);border-radius:12px;padding:18px;min-width:320px;max-width:90vw;box-shadow:0 18px 50px rgba(0,0,0,.35);display:flex;flex-direction:column;gap:12px;pointer-events:auto';
+        const title = document.createElement('p');
+        title.textContent = '选择导入目标群';
+        title.style.cssText = 'margin:0;font-weight:600';
+        const hint = document.createElement('p');
+        hint.textContent = '只列出当前账号可读、已有伙伴且当前没有运行中计划的群。';
+        hint.style.cssText = 'margin:0;font-size:12px;color:var(--text-secondary,#555)';
+        const select = document.createElement('select');
+        select.setAttribute('data-web-import-target-select', '');
+        select.style.cssText = 'height:34px;border-radius:8px;border:1px solid var(--border-default,#ccc);padding:0 8px;pointer-events:auto';
+        for (const item of candidates) {
+          const option = document.createElement('option');
+          option.value = item.group.id;
+          option.textContent = item.group.name;
+          select.append(option);
+        }
+        const actions = document.createElement('div');
+        actions.style.cssText = 'display:flex;gap:8px;justify-content:flex-end';
+        const cancel = document.createElement('button');
+        cancel.type = 'button'; cancel.textContent = '取消';
+        cancel.setAttribute('data-web-import-target-cancel', ''); cancel.style.pointerEvents='auto';
+        const confirm = document.createElement('button');
+        confirm.type = 'button'; confirm.textContent = '导入到所选群';
+        confirm.setAttribute('data-web-import-target-confirm', ''); confirm.style.pointerEvents='auto';
+        const close = (value) => { try { overlay.close(); } catch {} overlay.remove(); resolve(value); };
+        cancel.onclick = () => close(null);
+        confirm.onclick = () => close(select.value || null);
+        actions.append(cancel, confirm);
+        panel.append(title, hint, select, actions);
+        overlay.append(panel);
+        document.body.append(overlay);
+        try { overlay.showModal(); } catch { overlay.setAttribute('open', ''); }
+        select.focus();
+      });
+    }
     Object.assign(routes,{
       authGetLoginState:()=>call('loginState'),
       authInitialize:state,authRefresh:state,
@@ -1622,7 +1664,18 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
         const request = args?.[0] ?? {};
         const value = pendingWebImports.get(request.draftId);
         if (!value) throw Object.assign(new Error('Import draft expired'), { code: 'SHARE_DRAFT_MISSING' });
-        const result = await call('taskImport', [{ package: value }]);
+        const listed = await call('groups');
+        if (!listed?.ok) throw Object.assign(new Error(listed?.errorCode || 'IMPORT_TARGET_UNAVAILABLE'), { code: listed?.errorCode });
+        const candidates = (listed.groups || []).map((group) => ({
+          group,
+          bot: (group.members || []).find((member) => member.actorKind === 'bot' && member.status === 'active'),
+        })).filter((item) => item.bot
+          && !(item.group.plans || []).some((plan) => plan.status === 'running' || plan.status === 'waiting'));
+        if (candidates.length === 0) throw Object.assign(new Error('没有可导入的授权群'),
+          { code: 'NO_IMPORT_TARGET' });
+        const targetGroupId = await chooseImportTarget(candidates);
+        if (!targetGroupId) throw Object.assign(new Error('Import canceled'), { code: 'IMPORT_CANCELED' });
+        const result = await call('taskImport', [{ package: value, targetGroupId }]);
         if (!result?.ok) throw Object.assign(new Error(result?.errorCode || 'IMPORT_FAILED'), { code: result?.errorCode });
         pendingWebImports.delete(request.draftId);
         setTimeout(() => emit('maker.onBotGroupChanged', { groupId: result.roomId, change: 'message' }), 0);

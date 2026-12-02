@@ -1,5 +1,5 @@
 import WebSocket from 'ws';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { CindyAuthClient } from '@cindy/auth-client';
 import { mapMembershipToAuthUser } from '../../desktop/src/shared/authUser.ts';
 import fs from 'node:fs';
@@ -10,6 +10,12 @@ import { accountState, applyPatch, buildTasks, parseTaskId, rememberOperation, s
 import { buildExportPackage, buildSearchResponse, validateImportPackage } from './selfhost-web-history.mjs';
 
 let inboxTail = Promise.resolve();
+let importTail = Promise.resolve();
+function withImportLock(run) {
+  const job = importTail.then(run, run);
+  importTail = job.catch(() => {});
+  return job;
+}
 function inboxStatePath() {
   const profile = process.env.CINDY_SELFHOST_PROFILE_DIR;
   return profile ? profile + '/original-web/inbox.json' : null;
@@ -251,69 +257,103 @@ export function createSelfhostWeb(
         if (!pack) return { ok: false, errorCode: 'NOT_FOUND' };
         return { ok: true, package: pack, filename: 'cindy-web-task-' + String(input.taskId).split(':').at(-1) + '.json' };
       }
-      // Import: validate the portable Web package, then create a real plan in one of the
-      // account's groups that already has a bot. The source and transcript are inserted
-      // directly so importing never wakes a bot turn; the plan itself uses the normal route.
-      const invalid = validateImportPackage(input.package);
-      if (invalid) return { ok: false, errorCode: invalid };
-      const pack = input.package;
-      const botGroups = groups.map((group) => ({ group,
-          bot: (group.members || []).find((member) => member.actorKind === 'bot' && member.status === 'active') }))
-        .filter((item) => item.bot);
-      // A group with a running/waiting arrangement cannot accept another plan. Prefer a
-      // matching room that can, otherwise a fresh imported-task group with the same bot.
-      const eligible = botGroups.filter((item) => !(item.group.plans || [])
-        .some((plan) => plan.status === 'running' || plan.status === 'waiting'));
-      let target = eligible.find((item) => item.group.name === pack.roomName) || eligible[0];
-      if (!target) {
-        const bot = botGroups[0]?.bot;
-        if (!bot) return { ok: false, errorCode: 'NO_IMPORT_TARGET' };
-        try {
-          const created = await request('/v1/conversations', 'POST', {
-            kind: 'group', operationId: crypto.randomUUID(),
-            name: ('Imported: ' + pack.title).slice(0, 100), participants: [bot.actorId],
-          });
-          target = { group: { id: created.id, name: ('Imported: ' + pack.title).slice(0, 100) }, bot };
-        } catch {
-          return { ok: false, errorCode: 'IMPORT_TARGET_UNAVAILABLE' };
+      // Import: the user explicitly chooses an authorized target group; the package is
+      // validated, messages are written in one transaction (rollback on failure), the
+      // plan uses the documented route, and a failure after the message commit deletes
+      // exactly those messages. Imported authors are labelled; no local bot/user is spoofed.
+      return withImportLock(async () => {
+        const invalid = validateImportPackage(input.package);
+        if (invalid) return { ok: false, errorCode: invalid };
+        const pack = input.package;
+        const targetGroupId = typeof input.targetGroupId === 'string' ? input.targetGroupId : '';
+        if (!targetGroupId) return { ok: false, errorCode: 'TARGET_REQUIRED' };
+        const listedNow = await groupAction('groups', [], s.pair.membership, request);
+        if (!listedNow.ok) return listedNow;
+        const currentGroups = listedNow.groups || [];
+        const target = currentGroups.find((group) => group.id === targetGroupId);
+        if (!target) return { ok: false, errorCode: 'TARGET_NOT_FOUND' };
+        const bot = (target.members || []).find((member) => member.actorKind === 'bot'
+          && member.status === 'active');
+        if (!bot) return { ok: false, errorCode: 'TARGET_NO_BOT' };
+        if ((target.plans || []).some((plan) => plan.status === 'running' || plan.status === 'waiting'))
+          return { ok: false, errorCode: 'TARGET_BUSY' };
+        const hash = createHash('sha256').update(JSON.stringify(pack)).digest('hex');
+        const freshState = readInboxState();
+        const freshAccount = accountState(freshState, accountId);
+        freshAccount.imports ||= {};
+        if (freshAccount.imports[hash]) {
+          return { ok: false, errorCode: 'ALREADY_IMPORTED', taskId: freshAccount.imports[hash] };
         }
-      }
-      const dbFile = process.env.CINDY_SELFHOST_DB;
-      if (!dbFile) return { ok: false, errorCode: 'IMPORT_UNAVAILABLE' };
-      let DatabaseSync;
-      try { ({ DatabaseSync } = await import('node:sqlite')); }
-      catch { return { ok: false, errorCode: 'IMPORT_UNAVAILABLE' }; }
-      const room = target.group.id;
-      const botId = target.bot.actorId;
-      const actorId = accountId;
-      const actorName = s.pair.membership.name || s.pair.membership.email || 'Web user';
-      const inserted = [];
-      try {
+        const dbFile = process.env.CINDY_SELFHOST_DB;
+        if (!dbFile) return { ok: false, errorCode: 'IMPORT_UNAVAILABLE' };
+        let DatabaseSync;
+        try { ({ DatabaseSync } = await import('node:sqlite')); }
+        catch { return { ok: false, errorCode: 'IMPORT_UNAVAILABLE' }; }
+        const room = target.id;
+        const botId = bot.actorId;
+        const actorId = accountId;
+        const actorName = s.pair.membership.name || s.pair.membership.email || 'Web user';
+        const inserted = [];
+        const at = new Date().toISOString();
+        const body = (id, seq, kind, name, text, extra = {}) => JSON.stringify({
+          author: { kind, name }, authorId: actorId,
+          content: [{ type: 'text', text }], createdAt: at, deleted: false, id,
+          mentions: [], reactions: [], replyCount: 0, revision: 1, seq: String(seq),
+          threadRootId: null, imported: true, ...extra,
+        });
         const database = new DatabaseSync(dbFile, { readOnly: false });
         database.exec('PRAGMA busy_timeout=5000');
+        let sourceId;
         try {
-          const maxSeq = database.prepare('SELECT COALESCE(MAX(seq),0) AS s FROM messages WHERE room=?').get(room).s;
-          const insert = database.prepare('INSERT INTO messages(room,id,seq,root,body) VALUES(?,?,?,NULL,?)');
-          const at = new Date().toISOString();
-          const sourceId = crypto.randomUUID();
-          const first = pack.messages.find((message) => message.authorKind === 'user') || pack.messages[0];
-          const sourceText = first?.text || pack.request;
-          const body = (id, seq, kind, name, text) => JSON.stringify({
-            author: { kind: kind === 'assistant' ? 'bot' : (kind === 'system' ? 'system' : 'human'), name },
-            authorId: kind === 'assistant' ? botId : (kind === 'system' ? botId : actorId),
-            content: [{ type: 'text', text }], createdAt: at, deleted: false, id,
-            mentions: [], reactions: [], replyCount: 0, revision: 1, seq: String(seq), threadRootId: null,
-          });
-          insert.run(room, sourceId, maxSeq + 1, body(sourceId, maxSeq + 1, 'user', actorName, sourceText));
-          inserted.push(sourceId);
-          let seq = maxSeq + 1;
-          for (const message of pack.messages) {
-            const id = crypto.randomUUID();
-            seq += 1;
-            insert.run(room, id, seq, body(id, seq, message.authorKind, message.authorName || actorName, message.text));
-            inserted.push(id);
+          database.exec('BEGIN IMMEDIATE');
+          try {
+            const memberOf = database.prepare('SELECT 1 FROM members WHERE room=? AND actor=?');
+            if (!memberOf.get(room, actorId) || !memberOf.get(room, botId)) {
+              throw Object.assign(new Error('TARGET_REVOKED'), { code: 'TARGET_REVOKED' });
+            }
+            const projectRow = database.prepare('SELECT project FROM control_rooms WHERE room=?').get(room);
+            if (projectRow && !database.prepare('SELECT 1 FROM control_bots WHERE project=? AND bot=?')
+              .get(projectRow.project, botId)) {
+              throw Object.assign(new Error('TARGET_REVOKED'), { code: 'TARGET_REVOKED' });
+            }
+            const maxSeq = database.prepare('SELECT COALESCE(MAX(seq),0) AS s FROM messages WHERE room=?').get(room).s;
+            const insert = database.prepare('INSERT INTO messages(room,id,seq,root,body) VALUES(?,?,?,NULL,?)');
+            sourceId = crypto.randomUUID();
+            const sourceText = '[导入任务] ' + pack.request;
+            insert.run(room, sourceId, maxSeq + 1,
+              body(sourceId, maxSeq + 1, 'human', actorName, sourceText,
+                { importedPackage: hash, importedSource: true }));
+            inserted.push(sourceId);
+            let seq = maxSeq + 1;
+            for (const message of pack.messages) {
+              const id = crypto.randomUUID();
+              seq += 1;
+              // The local author is never taken from the package. Imported content is
+              // system-labelled and keeps the original author as a visible label.
+              const label = '[导入的历史 · 原作者: ' + String(message.authorName || '未知')
+                + ' · ' + String(message.authorKind) + '] ';
+              insert.run(room, id, seq, body(id, seq, 'system', 'Imported history',
+                label + message.text, { importedAuthorName: message.authorName,
+                  importedAuthorKind: message.authorKind }));
+              inserted.push(id);
+            }
+            database.exec('COMMIT');
+          } catch (error) {
+            database.exec('ROLLBACK');
+            throw error;
           }
-          const plan = await request('/v1/conversations/' + encodeURIComponent(room) + '/plans', 'POST', {
+        } catch (error) {
+          database.close();
+          return { ok: false, errorCode: error?.code === 'TARGET_REVOKED'
+            ? 'TARGET_REVOKED' : 'IMPORT_FAILED' };
+        }
+        database.close();
+        let plan = null;
+        try {
+          if (process.env.CINDY_HOST_IMPORT_FAIL_PLAN === '1') {
+            throw new Error('injected plan failure');
+          }
+          plan = await request('/v1/conversations/' + encodeURIComponent(room) + '/plans', 'POST', {
             operationId: crypto.randomUUID(),
             sourceMessageId: sourceId,
             organizerId: botId,
@@ -321,12 +361,29 @@ export function createSelfhostWeb(
             steps: (pack.steps.length ? pack.steps : [{ task: pack.request }])
               .slice(0, 12).map((step) => ({ botId, task: step.task })),
           });
-          return { ok: true, taskId: 'web-plan:' + room + ':' + plan.id, roomId: room,
-                   roomName: target.group.name, title: pack.title };
-        } finally { database.close(); }
-      } catch (error) {
-        return { ok: false, errorCode: 'IMPORT_FAILED' };
-      }
+        } catch (error) {
+          // Compensate exactly the messages this import wrote; the group history is pristine.
+          try {
+            const cleanup = new DatabaseSync(dbFile, { readOnly: false });
+            cleanup.exec('PRAGMA busy_timeout=5000');
+            cleanup.exec('BEGIN IMMEDIATE');
+            const remove = cleanup.prepare('DELETE FROM messages WHERE room=? AND id=?');
+            for (const id of inserted) remove.run(room, id);
+            cleanup.exec('COMMIT');
+            cleanup.close();
+          } catch { /* the error response still reports the failure */ }
+          return { ok: false, errorCode: error?.code === 'PLAN_OPEN' ? 'TARGET_BUSY' : 'IMPORT_FAILED' };
+        }
+        const taskId = 'web-plan:' + room + ':' + plan.id;
+        try {
+          const stateAfter = readInboxState();
+          const accountAfter = accountState(stateAfter, accountId);
+          accountAfter.imports ||= {};
+          accountAfter.imports[hash] = taskId;
+          writeInboxState(stateAfter);
+        } catch { /* import succeeded; the duplicate marker is best-effort */ }
+        return { ok: true, taskId, roomId: room, roomName: target.name, title: pack.title };
+      });
     }
     if (action === 'taskInboxList' || action === 'taskInboxPatch') {
       const accountId = s.pair.membership.id;

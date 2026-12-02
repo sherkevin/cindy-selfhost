@@ -72,8 +72,43 @@ REQUIRED_FILES = (
     "selfhost/deploy/preview-ui.html",
     "selfhost/deploy/preview-ui-server.mjs",
     "selfhost/chat/server.py",
+    "selfhost/chat/worktree.py",
+    "selfhost/models/__init__.py",
+    "selfhost/models/launch_state.py",
+    "selfhost/models/local_models.py",
+    "selfhost/models/model_cli.py",
+    "selfhost/models/model_config.py",
+    "selfhost/models/model_groups.py",
+    "selfhost/models/model_groups_cli.py",
+    "selfhost/models/model_metadata.py",
+    "selfhost/models/native_claude.py",
+    "selfhost/models/service.py",
+    "selfhost/models/usage_ledger.py",
+    "selfhost/models/usage_ledger_cli.py",
+    "selfhost/models/verify_model.py",
+    "selfhost/device/build.mjs",
+    "selfhost/device/file-cli.mjs",
+    "selfhost/device/file-service.mjs",
+    "selfhost/device/file-service-rpc.mjs",
+    "selfhost/device/file-transfer.mjs",
+    "selfhost/device/gateway.mjs",
+    "selfhost/device/preview.mjs",
+    "selfhost/device/worker.mjs",
+    "apps/host/src/selfhost-web-groups.mjs",
+    "apps/host/src/selfhost-web-inbox.mjs",
+)
+LEGACY_REQUIRED_FILES = (
+    "LICENSE", "NOTICE",
+    "selfhost/deploy/preview-release.py",
+    "selfhost/deploy/preview-ui.html",
+    "selfhost/deploy/preview-ui-server.mjs",
+    "selfhost/chat/server.py",
     "apps/host/src/selfhost-web-groups.mjs",
 )
+
+
+def _required_files(manifest):
+    return LEGACY_REQUIRED_FILES if manifest.get("legacy") else REQUIRED_FILES
 
 
 class PackageError(Exception):
@@ -213,6 +248,7 @@ def _allowed_source(relative):
         "LICENSE", "NOTICE", "selfhost/RELEASE-BASE.txt", "selfhost/UPSTREAM.json",
         "selfhost/README.md", "apps/host/src/selfhost-web-groups.mjs",
         "apps/web/shim.js",
+        "apps/host/src/selfhost-web-inbox.mjs",
     }
     if normalized in explicit or normalized in REQUIRED_FILES:
         return True
@@ -223,6 +259,8 @@ def _allowed_source(relative):
     if parts[:2] == ("selfhost", "deploy"):
         return not (relative.name.startswith(".") or relative.suffix == ".log")
     return (parts[:2] == ("selfhost", "docs")
+            or parts[:2] == ("selfhost", "models")
+            or parts[:2] == ("selfhost", "device")
             or parts[:3] == ("selfhost", "upstream", "cindy-protocol"))
 
 
@@ -299,17 +337,22 @@ def _components(source):
          "included": False, "requires": "selfhost/chat/requirements.txt"},
         {"name": "Node.js", "version": "18+", "license": "MIT",
          "included": False, "requires": "fallback UI / original Web Host"},
+        {"name": "remote-file-service", "version": "workspace", "license": "see workspace",
+         "included": False, "requires": "device file CLI"},
+        {"name": "ws", "version": "lockfile", "license": "MIT",
+         "included": False, "requires": "device file CLI"},
         {"name": "Claude Code", "version": "external", "license": "proprietary",
          "included": False, "requires": "operator-installed; never distributed"},
     ]
 
 
-def _manifest(source, version, files):
+def _manifest(source, version, files, legacy=False):
     commit = _source_commit(source)
     return {
         "formatVersion": FORMAT_VERSION,
         "package": PACKAGE_NAME,
         "version": version,
+        "legacy": bool(legacy),
         "source": {
             "repository": "cindy-selfhost-work",
             "commit": commit.get("commit"),
@@ -333,6 +376,16 @@ def _manifest(source, version, files):
                 "Node 18+ and node_modules/tsx",
                 "openssl for the loopback HTTPS bridge",
             ],
+            "includedRuntime": [] if legacy else [
+                "selfhost/chat/worktree.py",
+                "selfhost/models/usage_ledger.py",
+                "selfhost/models/usage_ledger_cli.py",
+                "selfhost/device/file-transfer.mjs",
+                "selfhost/device/file-cli.mjs",
+                "apps/host/src/selfhost-web-inbox.mjs",
+            ],
+            "externalNodePackages": ["ws", "@cindy/remote-file-service",
+                                     "@cindy/device-link-relay", "@cindy/agent-net-relay"],
         },
         "files": [{"path": path, "size": len(_source_bytes(source, path)),
                    "sha256": _sha256(_source_bytes(source, path)),
@@ -393,7 +446,7 @@ def _build_archive(source, output, version, files, manifest, manifest_bytes, sum
             "manifest": manifest, "bytes": output.stat().st_size}
 
 
-def build(source, output, version):
+def build(source, output, version, legacy=False):
     if not re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z.+-]{0,63}", version or ""):
         raise PackageError("版本号必须由字母、数字、点、加号或短横组成，且以字母/数字开头")
     source = Path(source).resolve()
@@ -402,10 +455,11 @@ def build(source, output, version):
     files = _source_files(source)
     if not files:
         raise PackageError("没有找到可打包文件")
-    missing = [path for path in REQUIRED_FILES if path not in files]
+    required = LEGACY_REQUIRED_FILES if legacy else REQUIRED_FILES
+    missing = [path for path in required if path not in files]
     if missing:
         raise PackageError("源树缺少发布必需文件：" + "、".join(missing))
-    manifest = _manifest(source, version, files)
+    manifest = _manifest(source, version, files, legacy=legacy)
     manifest_bytes = _json_bytes(manifest)
     sums = "".join(f"{_sha256(_source_bytes(source, path))}  {path}\n" for path in files)
     sums += f"{_sha256(manifest_bytes)}  {MANIFEST}\n"
@@ -480,7 +534,7 @@ def _read_archive(archive):
                       and name != f"{root}/{SUMS}"}
             if actual != set(expected):
                 raise PackageError("manifest 与归档成员不一致")
-            missing = [path for path in REQUIRED_FILES if path not in expected]
+            missing = [path for path in _required_files(manifest) if path not in expected]
             if missing:
                 raise PackageError("归档缺少发布必需文件：" + "、".join(missing))
             sums_name = f"{root}/{SUMS}"
@@ -665,7 +719,7 @@ def _verify_release(root, version, manifest, repair_archive=None):
         elif (path.stat().st_size != record.get("size")
               or _sha256_file(path) != record.get("sha256")):
             modified.append(relative)
-    for relative in REQUIRED_FILES:
+    for relative in _required_files(manifest):
         if relative not in expected or not (release / relative).is_file():
             missing.append(relative)
     missing = sorted(set(missing))
@@ -694,7 +748,7 @@ def _verify_release(root, version, manifest, repair_archive=None):
     return {"ok": True, "version": version, "repaired": repaired,
             "missing": missing, "modified": modified,
             "requiredFilesPresent": all((release / path).is_file()
-                                        for path in REQUIRED_FILES)}
+                                        for path in _required_files(manifest))}
 
 
 def _state(root):
@@ -1037,7 +1091,7 @@ def _common_output(value, json_mode, human):
 
 
 def command_build(args):
-    result = build(args.source, args.output, args.version)
+    result = build(args.source, args.output, args.version, legacy=args.legacy)
     return _common_output(result, args.json, [
         f"已生成离线包：{result['archive']}",
         f"版本：{result['version']}；大小：{result['bytes']} 字节",
@@ -1108,6 +1162,8 @@ def main(argv=None):
     build_parser = sub.add_parser("build", help="build a deterministic offline package")
     build_parser.add_argument("--source", default=str(ROOT))
     build_parser.add_argument("--version", required=True)
+    build_parser.add_argument("--legacy", action="store_true",
+                              help="build a preview.1-compatible legacy transition package")
     build_parser.add_argument("--output", required=True)
     build_parser.add_argument("--json", action="store_true")
     build_parser.set_defaults(handler=command_build)

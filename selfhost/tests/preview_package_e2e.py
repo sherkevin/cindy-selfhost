@@ -159,13 +159,19 @@ class PreviewPackageTest(unittest.TestCase):
         with __import__("tarfile").open(first_archive) as tar:
             names = [member.name for member in tar.getmembers()]
         joined = "\n".join(names)
-        self.assertIn("/LICENSE", joined)
-        self.assertIn("/NOTICE", joined)
-        self.assertIn("/selfhost/UPSTREAM.json", joined)
-        self.assertIn("/selfhost/upstream/cindy-protocol/LICENSE", joined)
-        self.assertIn("/apps/host/src/selfhost-web-groups.mjs", joined)
-        for forbidden in ("__pycache__", "node_modules", "account.json",
-                          "preview.sqlite", ".token", "claude"):
+        for required in (
+                "/LICENSE", "/NOTICE", "/selfhost/UPSTREAM.json",
+                "/selfhost/upstream/cindy-protocol/LICENSE",
+                "/apps/host/src/selfhost-web-groups.mjs",
+                "/apps/host/src/selfhost-web-inbox.mjs",
+                "/selfhost/chat/worktree.py",
+                "/selfhost/models/usage_ledger.py",
+                "/selfhost/models/usage_ledger_cli.py",
+                "/selfhost/device/file-transfer.mjs",
+                "/selfhost/device/file-cli.mjs"):
+            self.assertIn(required, joined)
+        for forbidden in ("__pycache__", "node_modules/", "/profile/",
+                          "account.json", "preview.sqlite", ".token", "/bin/claude"):
             self.assertNotIn(forbidden, joined)
         self.assertFalse(first["manifest"]["runtime"]["originalWebBundled"])
 
@@ -187,6 +193,37 @@ class PreviewPackageTest(unittest.TestCase):
         self.assertTrue(repaired["repaired"], repaired)
         self.assertFalse(repaired["alreadyInstalled"], repaired)
         self.assertEqual(ui.read_bytes(), ui_bytes)
+        # The installed runtime modules are actually callable from the package,
+        # not merely present in the manifest.
+        ledger = self.base / "usage.sqlite"
+        usage = self.root / "current" / "selfhost" / "models" / "usage_ledger_cli.py"
+        receipt = self.root / "current" / "selfhost" / "models" / "usage-receipt.example.json"
+        prices = self.root / "current" / "selfhost" / "models" / "prices.example.json"
+        for arguments in (
+                ["import", "--ledger", str(ledger), "--receipt", str(receipt),
+                 "--price", str(prices)],
+                ["list", "--ledger", str(ledger)]):
+            process = subprocess.run([PYTHON, str(usage), *arguments],
+                                     capture_output=True, text=True, timeout=60, env=self.env)
+            self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
+            self.assertTrue(json.loads(process.stdout)["ok"])
+        worktree = self.root / "current" / "selfhost" / "chat" / "worktree.py"
+        worktree_help = subprocess.run([PYTHON, str(worktree), "--help"],
+                                       capture_output=True, text=True, timeout=60, env=self.env)
+        self.assertEqual(worktree_help.returncode, 0, worktree_help.stdout + worktree_help.stderr)
+        node = shutil.which("node")
+        self.assertTrue(node)
+        file_cli = self.root / "current" / "selfhost" / "device" / "file-cli.mjs"
+        node_check = subprocess.run([node, "--check", str(file_cli)],
+                                    capture_output=True, text=True, timeout=60)
+        self.assertEqual(node_check.returncode, 0, node_check.stderr)
+        inbox = self.root / "current" / "apps" / "host" / "src" / "selfhost-web-inbox.mjs"
+        inbox_check = subprocess.run(
+            [node, "--input-type=module", "-e",
+             "import(" + json.dumps(inbox.as_uri()) + ").then(m => {"
+             "if (typeof m.parseTaskId !== 'function') process.exit(3);})"],
+            capture_output=True, text=True, timeout=60)
+        self.assertEqual(inbox_check.returncode, 0, inbox_check.stderr)
         ui.write_bytes(b"local edit must not be overwritten")
         edited = self.package("install", "--archive", str(first_archive),
                               "--root", str(self.root), expect=2)
@@ -429,6 +466,33 @@ class PreviewPackageTest(unittest.TestCase):
             "rollbackTargetVerified": True,
             "upgradeSourceVerified": True,
             "sameVersionRepair": True,
+            "usageLedgerCallable": True,
+            "worktreeHelpCallable": True,
+            "deviceFileCliSyntax": True,
+            "webInboxImportable": True,
+        })
+
+    def test_build_rejects_missing_required_runtime(self):
+        source = self.base / "build source"
+        source.mkdir()
+        archive = self.base / "head.tar"
+        subprocess.run(["git", "-C", str(ROOT), "archive", "--format=tar",
+                        "--output", str(archive), "HEAD"], check=True,
+                       capture_output=True, text=True, timeout=120)
+        with tarfile.open(archive) as tar:
+            tar.extractall(source, filter="data")
+        package_source = source
+        missing = package_source / "selfhost" / "device" / "file-cli.mjs"
+        missing.unlink()
+        result = self.package("build", "--version", "0.1.0-preview.2",
+                              "--output", str(self.base / "must-fail.tar.gz"),
+                              "--source", str(package_source), expect=2)
+        self.assertFalse(result["ok"])
+        self.assertIn("selfhost/device/file-cli.mjs", result["error"])
+        self.evidence.append({
+            "name": "missing-required-build-rejected",
+            "result": "PASS",
+            "missing": "selfhost/device/file-cli.mjs",
         })
 
     def test_official_preview1_archive_migration(self):
@@ -446,7 +510,7 @@ class PreviewPackageTest(unittest.TestCase):
             archive.extractall(source, filter="data")
         package_source = source / "aindy-browser-preview-0.1.0-preview.1"
         self.assertTrue((package_source / "selfhost/deploy/preview-release.py").is_file())
-        legacy, _ = self.build_from(package_source, "0.1.0-preview.1+legacy")
+        legacy, _ = self.build_from(package_source, "0.1.0-preview.1+legacy", legacy=True)
         installed = self.package("install", "--archive", str(legacy),
                                  "--root", str(self.root))
         self.assertTrue(installed["ok"], installed)
@@ -500,10 +564,13 @@ class PreviewPackageTest(unittest.TestCase):
             "counts": counts,
         })
 
-    def build_from(self, source, version):
+    def build_from(self, source, version, legacy=False):
         archive = self.base / f"aindy-browser-preview-{version}.tar.gz"
-        result = self.package("build", "--version", version, "--output", str(archive),
-                              "--source", str(source))
+        arguments = ["build", "--version", version, "--output", str(archive),
+                     "--source", str(source)]
+        if legacy:
+            arguments.append("--legacy")
+        result = self.package(*arguments)
         self.assertTrue(result["ok"], result)
         return archive, result
 

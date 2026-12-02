@@ -28,7 +28,14 @@ python selfhost/deploy/preview_package.py build \
 - `SHA256SUMS`：包内每个文件及 manifest 的校验和；
 - `LICENSE`、`NOTICE`、`selfhost/UPSTREAM.json` 和
   `selfhost/upstream/cindy-protocol` 的许可证/告知文件；
-- 运行预览所需的 Python 源码、后备 UI 和 `apps/host/src/selfhost-web-groups.mjs`。
+- 运行预览所需的 Python 源码、后备 UI、`apps/host/src/selfhost-web-groups.mjs`，
+  以及 `selfhost/models`、`selfhost/device`、`selfhost/chat/worktree.py` 和
+  `apps/host/src/selfhost-web-inbox.mjs` 等可交付运行模块。
+
+设备文件 CLI 仍需要操作员环境中的 Node 18+、`ws` 和
+`@cindy/remote-file-service`（及 relay 包）；这些第三方/工作区依赖不随包复制，
+包内只含本项目已追踪的适配源码。模型用量 CLI 只依赖 Python 标准库和包内
+`selfhost/models/model_metadata.py`。
 
 构建命令不联网、不执行包内脚本、不读取 profile。
 
@@ -136,7 +143,7 @@ python /path/on/data3/preview-pkg/current/selfhost/deploy/preview-release.py sta
 ```sh
 mkdir -p /path/on/data3/preview-legacy
 tar -xzf /path/to/selfhost-v0.1.0-preview.1/aindy-browser-preview-0.1.0-preview.1.tar.gz   -C /path/on/data3/preview-legacy
-python selfhost/deploy/preview_package.py build   --source /path/on/data3/preview-legacy/aindy-browser-preview-0.1.0-preview.1   --version 0.1.0-preview.1+legacy   --output /path/on/data3/aindy-browser-preview-0.1.0-preview.1+legacy.tar.gz
+python selfhost/deploy/preview_package.py build   --source /path/on/data3/preview-legacy/aindy-browser-preview-0.1.0-preview.1   --version 0.1.0-preview.1+legacy --legacy   --output /path/on/data3/aindy-browser-preview-0.1.0-preview.1+legacy.tar.gz
 ```
 
 升级前 `upgrade` 会尝试旧版 `preview-release.py backup`；旧版没有该命令时，
@@ -173,6 +180,8 @@ Host 适配器等必要文件。缺失文件可用同版本可信归档修复；
 | aiohttp | `selfhost/chat/requirements.txt` 锁定 3.14.5 | Apache-2.0 | 否，操作员环境 |
 | PyJWT | 锁定 2.15.1 | MIT | 否，操作员环境 |
 | Node.js | 18+ | MIT | 否，操作员环境 |
+| `@cindy/remote-file-service`、`ws` | 既有工作区/锁定依赖 | 各自许可证 | 否，设备文件 CLI 外部依赖 |
+| `@cindy/device-link-*`、`@cindy/agent-net-relay` | 既有工作区依赖 | 各自许可证 | 否，设备/中继外部依赖 |
 | Claude Code | 操作员自行安装 | 专有 | **否，绝不分发** |
 
 原版 Web UI 的预构建 renderer（`apps/desktop/.vite/renderer/main_window/index.html`）

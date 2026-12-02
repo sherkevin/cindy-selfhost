@@ -20,6 +20,8 @@ const url = process.env.CINDY_ONBOARDING_URL;
 const code = process.env.CINDY_ONBOARDING_CODE || '';
 const mode = process.env.CINDY_ONBOARDING_MODE || 'setup';
 const output = process.env.CINDY_ONBOARDING_OUTPUT;
+const realMode = process.env.CINDY_ONBOARDING_REAL === '1';
+const taskText = process.env.CINDY_ONBOARDING_TASK_TEXT || '合成启动任务';
 const chrome = process.env.CINDY_CHROME || '';
 const playwrightEntry = process.env.CINDY_PLAYWRIGHT || '';
 
@@ -51,6 +53,7 @@ try {
   await page.locator('[data-testid="onboarding"]').waitFor({ state: 'visible', timeout: 30_000 });
   const nextAtLogin = (await page.locator('[data-testid="onboarding-next"]').textContent()) || '';
   receipt.steps.login = nextAtLogin.includes('下一步') || nextAtLogin.includes('就绪');
+  receipt.modeBadge = (await page.locator('#modeBadge').textContent()) || '';
   if (mode === 'disconnect') {
     await page.route('**/api/preview/tasks**', (route) => route.abort());
     await page.locator('[data-group]').first().click();
@@ -70,7 +73,7 @@ try {
       () => document.querySelector('[data-testid="onboarding"]')?.textContent?.includes('首个群和伙伴已就绪'),
       null, { timeout: 20_000 });
     const text = (await page.locator('#messages').textContent()) || '';
-    if (!text.includes('合成启动任务')) throw new Error('restored synthetic message missing');
+    if (!text.includes(taskText)) throw new Error('restored task message missing');
     receipt.steps.partner = true;
     receipt.steps.group = true;
     receipt.steps.task = true;
@@ -78,11 +81,18 @@ try {
     receipt.group = (await page.locator('#groupTitle').textContent()) || null;
     receipt.task = 'restored';
   } else {
-    await page.locator('[data-testid="partner-name"]').fill('合成伙伴 A');
-    await page.locator('[data-testid="create-partner"]').click();
-    await page.waitForFunction(
-      () => document.querySelector('#partners')?.textContent?.includes('合成伙伴 A'),
-      null, { timeout: 20_000 });
+    if (realMode) {
+      await page.waitForFunction(
+        () => (document.querySelector('#partners')?.textContent || '').trim().length > 0
+          && !document.querySelector('[data-testid="partners-empty"]'),
+        null, { timeout: 20_000 });
+    } else {
+      await page.locator('[data-testid="partner-name"]').fill('合成伙伴 A');
+      await page.locator('[data-testid="create-partner"]').click();
+      await page.waitForFunction(
+        () => document.querySelector('#partners')?.textContent?.includes('合成伙伴 A'),
+        null, { timeout: 20_000 });
+    }
     receipt.steps.partner = true;
     const nextAfterPartner = (await page.locator('[data-testid="onboarding-next"]').textContent()) || '';
     if (!nextAfterPartner.includes('建群')) throw new Error('guide did not advance to group step');
@@ -97,6 +107,7 @@ try {
     const nextAfterGroup = (await page.locator('[data-testid="onboarding-next"]').textContent()) || '';
     if (!nextAfterGroup.includes('合成任务')) throw new Error('guide did not advance to task step');
 
+    if (!realMode) {
     // Ordinary chat with no recipient must not complete the task step.
     await page.locator('[data-testid="composer"]').fill('普通聊天不应推进引导');
     await page.locator('[data-testid="send"]').click();
@@ -141,33 +152,49 @@ try {
         && document.querySelector('[data-step="group"]')?.classList.contains('done'),
       null, { timeout: 20_000 });
     receipt.groupSwitchConsistent = true;
+    }
 
     await page.locator('[data-mention]').first().check();
-    await page.locator('[data-testid="composer"]').fill('合成启动任务');
+    await page.locator('[data-testid="composer"]').fill(taskText);
     await page.locator('[data-testid="send"]').click();
     await page.waitForFunction(
-      () => document.querySelector('#messages')?.textContent?.includes('合成启动任务'),
-      null, { timeout: 20_000 });
+      (text) => document.querySelector('#messages')?.textContent?.includes(text),
+      taskText, { timeout: 20_000 });
     await page.waitForFunction(
       () => document.querySelector('[data-testid="onboarding"]')?.textContent?.includes('首个群和伙伴已就绪'),
       null, { timeout: 20_000 });
     receipt.steps.task = true;
+    if (realMode) {
+      await page.waitForFunction(
+        (text) => [...document.querySelectorAll('.msg')].some(
+          (node) => !node.classList.contains('self') && node.textContent.includes(text)),
+        taskText, { timeout: 120_000 });
+      receipt.realReply = true;
+      receipt.realReplyText = await page.evaluate((text) => {
+        const row = [...document.querySelectorAll('.msg')].find(
+          (node) => !node.classList.contains('self') && node.textContent.includes(text));
+        return row ? row.textContent.trim() : '';
+      }, taskText);
+      receipt.task = 'real-reply';
+    }
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.locator('[data-testid="onboarding"]').waitFor({ state: 'visible', timeout: 20_000 });
     await page.waitForFunction(
       () => document.querySelector('[data-step="task"]')?.classList.contains('done'),
       null, { timeout: 20_000 });
     receipt.refreshPersisted = true;
-    await page.locator('[data-claim]').first().click();
-    await page.waitForFunction(
-      () => document.querySelector('[data-complete]'),
-      null, { timeout: 20_000 });
-    page.on('dialog', (dialog) => dialog.accept('合成任务已完成。'));
-    await page.locator('[data-complete]').first().click();
-    await page.waitForFunction(
-      () => document.querySelector('#messages')?.textContent?.includes('合成任务已完成。'),
-      null, { timeout: 20_000 });
-    receipt.task = 'completed';
+    if (!realMode) {
+      await page.locator('[data-claim]').first().click();
+      await page.waitForFunction(
+        () => document.querySelector('[data-complete]'),
+        null, { timeout: 20_000 });
+      page.on('dialog', (dialog) => dialog.accept('合成任务已完成。'));
+      await page.locator('[data-complete]').first().click();
+      await page.waitForFunction(
+        () => document.querySelector('#messages')?.textContent?.includes('合成任务已完成。'),
+        null, { timeout: 20_000 });
+      receipt.task = 'completed';
+    }
     receipt.messages = await page.locator('.msg').count();
     receipt.group = (await page.locator('#groupTitle').textContent()) || null;
   }

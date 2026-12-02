@@ -59,6 +59,8 @@ python /path/on/data3/preview-pkg/current/selfhost/deploy/preview-release.py sto
 - **账号隔离**：不同 `--data-dir` 是不同本地账号和数据库；不要共用同一个 profile 跑两个账号。另一个 profile 的群不会出现在当前账号。
 - **真实模型**：`init --real` 只使用操作员已授权的网关/模型；没有真实网关或合成测试条件时使用默认测试模式，不把模拟结果当作真实模型验收。
 
+后续 history/import 模块的打包依赖检查见[依赖检查方案](PREVIEW-DEPENDENCIES.zh-CN.md)。
+
 ## 6. 范围与限制
 
 本页面是现有后备 Web，不修改原版 renderer，也不启动 Docker、公网端口或外部模型。原版 Web 需要完整 monorepo 的预构建 renderer、`node_modules/tsx`、Node 18+ 和 openssl；本指南只覆盖后备入口。真实双机、设备文件和用量账本的运行还需要操作员环境中的外部 Node 依赖。

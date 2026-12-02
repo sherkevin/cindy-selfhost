@@ -287,7 +287,11 @@ function realMessage(message, names) {
     content: text,
     authorId: message.authorId,
     authorName,
-    isSelf: false,
+    isSelf: message.authorId === realState.publisherId,
+    mentions: {
+      all: message.mentionsAll === true,
+      botIds: Array.isArray(message.mentions) ? message.mentions : [],
+    },
     createdAt: Date.parse(message.createdAt),
     threadRootId: message.threadRootId || null,
     replyCount: message.replyCount || 0,

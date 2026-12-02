@@ -134,7 +134,8 @@ class PreviewOnboardingTest(unittest.TestCase):
         self.started = False
         self.assertTrue(body["ok"], body)
 
-    def browser(self, mode, ui_port, profile=None, name="onboarding"):
+    def browser(self, mode, ui_port, profile=None, name="onboarding", real=False,
+                task_text=None):
         profile = profile or self.profile
         code = (profile / "ui-code").read_text().strip()
         artifacts = Path(os.environ.get("CINDY_ONBOARDING_ARTIFACTS") or self.base)
@@ -147,6 +148,10 @@ class PreviewOnboardingTest(unittest.TestCase):
                "CINDY_ONBOARDING_OUTPUT": str(output),
                "CINDY_CHROME": CHROME,
                "CINDY_PLAYWRIGHT": PLAYWRIGHT}
+        if real:
+            env["CINDY_ONBOARDING_REAL"] = "1"
+        if task_text:
+            env["CINDY_ONBOARDING_TASK_TEXT"] = task_text
         process = subprocess.run(["node", str(BROWSER)], capture_output=True,
                                  text=True, timeout=180, env=env)
         self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
@@ -275,6 +280,77 @@ class PreviewOnboardingTest(unittest.TestCase):
                 return response.status, json.loads(response.read().decode())
         except urllib.error.HTTPError as error:
             return error.code, json.loads(error.read().decode())
+
+    def test_real_mode_first_run_with_deepseek_reply(self):
+        if not os.environ.get("ANTHROPIC_BASE_URL") or not (
+                os.environ.get("ANTHROPIC_AUTH_TOKEN") or os.environ.get("ANTHROPIC_API_KEY")):
+            self.skipTest("operator-approved model gateway unavailable")
+        if not Path(os.environ.get("CINDY_PREVIEW_CLAUDE") or
+                    "/media/data3/dengkw/ai-stack/bin/claude").is_file():
+            self.skipTest("native Claude Code unavailable")
+        self.build_install()
+        marker = "REAL_FIRST_RUN_" + uuid.uuid4().hex[:10].upper()
+        code, body = self.preview_for(
+            self.profile, "init", "--name", "真实首次用户",
+            "--port", str(self.port), "--ui-port", str(self.ui_port),
+            "--real", "--claude", os.environ.get("CINDY_PREVIEW_CLAUDE") or
+            "/media/data3/dengkw/ai-stack/bin/claude",
+            "--partner", "DeepSeek 伙伴", expect=(0,))
+        self.assertEqual(code, 0, body)
+        self.assertTrue(body["ok"], body)
+        _, started = self.preview_for(self.profile, "start")
+        self.started = True
+        self.assertTrue(started["ok"], started)
+        self.assertEqual(started["real"]["model"],
+                         "tencent-cloud/deepseek-v4.1-flash-1017[1m]")
+        self.assertEqual(len(started["real"]["partners"]), 1)
+        setup, setup_path = self.browser(
+            "setup", self.ui_port, name="real-onboarding", real=True,
+            task_text=marker)
+        self.assertIn("真实模式", setup.get("modeBadge", ""))
+        self.assertTrue(setup.get("realReply"), setup)
+        self.assertIn(marker, setup.get("realReplyText", ""), setup)
+        self.assertEqual(setup.get("task"), "real-reply")
+        self.assertTrue(setup["steps"]["task"])
+        receipt_path = self.profile / "logs" / "runner-1-receipt.jsonl"
+        deadline = time.monotonic() + 30
+        receipt_rows = []
+        while time.monotonic() < deadline:
+            if receipt_path.is_file():
+                receipt_rows = [json.loads(line) for line in receipt_path.read_text().splitlines()
+                                if line.strip()]
+                if any(row.get("status") == "completed" for row in receipt_rows):
+                    break
+            time.sleep(0.5)
+        self.assertTrue(any(row.get("status") == "completed" and row.get("model") ==
+                            "tencent-cloud/deepseek-v4.1-flash-1017[1m]"
+                            for row in receipt_rows), receipt_rows)
+        artifacts = Path(os.environ.get("CINDY_ONBOARDING_ARTIFACTS") or self.base)
+        artifacts.mkdir(mode=0o700, parents=True, exist_ok=True)
+        kept_receipt = artifacts / "real-runner-receipt.jsonl"
+        kept_receipt.write_bytes(receipt_path.read_bytes())
+        self.stop()
+        self.start()
+        _, started2 = self.preview_for(self.profile, "status")
+        self.assertTrue(started2["ok"], started2)
+        verify, verify_path = self.browser(
+            "verify", self.ui_port, name="real-onboarding", real=True,
+            task_text=marker)
+        self.assertIn("真实模式", verify.get("modeBadge", ""))
+        self.assertEqual(verify.get("group"), setup.get("group"))
+        self.assertGreaterEqual(verify.get("messages", 0), 2)
+        self.assertEqual(verify.get("task"), "restored")
+        self.stop()
+        self.evidence.append({
+            "name": "real-mode-deepseek-browser-first-run",
+            "result": "PASS",
+            "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
+            "group": setup.get("group"),
+            "realReply": setup.get("realReply"),
+            "restartVerified": True,
+            "runnerReceipt": str(kept_receipt),
+            "receipts": [str(setup_path), str(verify_path)],
+        })
 
     @classmethod
     def tearDownClass(cls):

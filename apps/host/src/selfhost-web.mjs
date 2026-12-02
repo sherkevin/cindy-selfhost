@@ -6,6 +6,39 @@ import fs from 'node:fs';
 import { groupAction } from './selfhost-web-groups.mjs';
 import { readSelfhostBotCatalog } from './selfhost-web-catalog.mjs';
 import { computePartnerExecutions, GRANT_QUERY_SQL } from './selfhost-web-partner-status.mjs';
+import { accountState, applyPatch, buildTasks, parseTaskId, rememberOperation, validatePatch } from './selfhost-web-inbox.mjs';
+
+let inboxTail = Promise.resolve();
+function inboxStatePath() {
+  const profile = process.env.CINDY_SELFHOST_PROFILE_DIR;
+  return profile ? profile + '/original-web/inbox.json' : null;
+}
+function readInboxState() {
+  const file = inboxStatePath();
+  if (!file) throw new Error('Selfhost profile is required for the task inbox');
+  try {
+    const value = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!value || typeof value.accounts !== 'object' || !value.accounts || Array.isArray(value.accounts))
+      throw new Error('Invalid task inbox file');
+    return value;
+  } catch (error) {
+    if (error.code === 'ENOENT') return { schemaVersion: 1, accounts: {} };
+    throw error;
+  }
+}
+function writeInboxState(value) {
+  const file = inboxStatePath();
+  if (!file) return;
+  fs.mkdirSync(file.slice(0, file.lastIndexOf('/')), { recursive: true, mode: 0o700 });
+  const temporary = file + '.' + process.pid + '.' + Date.now() + '.tmp';
+  fs.writeFileSync(temporary, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
+  fs.renameSync(temporary, file);
+}
+function withInboxLock(run) {
+  const job = inboxTail.then(run, run);
+  inboxTail = job.catch(() => {});
+  return job;
+}
 
 let grantDbPromise;
 /** Lazy read-only handle to the selfhost DB; null means grant state cannot be checked. */
@@ -189,6 +222,55 @@ export function createSelfhostWeb(
     if (!s.pair)
       throw Object.assign(new Error('Sign in required'), { status: 401 });
     if (action === 'modelCatalog') return readSelfhostBotCatalog();
+    if (action === 'taskInboxList' || action === 'taskInboxPatch') {
+      const accountId = s.pair.membership.id;
+      const input = args?.[0] || {};
+      const matchesAccount = () => s.pair?.membership.id === accountId && input.accountId === accountId;
+      if (!matchesAccount()) return { ok: false, errorCode: 'ACCOUNT_CHANGED' };
+      const approvedModel = process.env.CINDY_SELFHOST_APPROVED_MODEL || '';
+      if (action === 'taskInboxList') {
+        const listed = await groupAction('groups', [], s.pair.membership, request);
+        if (!matchesAccount()) return { ok: false, errorCode: 'ACCOUNT_CHANGED' };
+        if (!listed.ok) return listed;
+        const state = readInboxState();
+        const account = accountState(state, accountId);
+        return { ok: true, tasks: buildTasks({ groups: listed.groups || [], accountId,
+                                              approvedModel, state: account }) };
+      }
+      const parsed = parseTaskId(input.taskId);
+      const invalid = validatePatch(input.patch);
+      if (!parsed || typeof input.operationId !== 'string' || !/^[a-z0-9-]{1,128}$/i.test(input.operationId) || invalid) return { ok: false, errorCode: invalid || 'INVALID_PARAMS' };
+      return withInboxLock(async () => {
+        const state = readInboxState();
+        const account = accountState(state, accountId);
+        if (!matchesAccount()) return { ok: false, errorCode: 'ACCOUNT_CHANGED' };
+        const listed = await groupAction('groups', [], s.pair.membership, request);
+        if (!matchesAccount()) return { ok: false, errorCode: 'ACCOUNT_CHANGED' };
+        if (!listed.ok) return listed;
+        const before = buildTasks({ groups: listed.groups || [], accountId, approvedModel,
+                                    state: account });
+        const task = before.find((row) => row.id === input.taskId) || null;
+        if (!task) return { ok: false, errorCode: 'NOT_FOUND' };
+        const operation = rememberOperation(account, input.operationId, input.taskId, input.patch);
+        if (operation === 'conflict') return { ok: false, errorCode: 'OPERATION_CONFLICT' };
+        const duplicate = operation === 'duplicate';
+        const expected = input.replayFrom;
+        const stale = expected !== undefined && (!expected || task.planRevision !== expected.planRevision
+          || task.status !== expected.status || task.snoozedUntil !== expected.snoozedUntil
+          || (input.patch.status === 'archived' && (task.planStatus === 'running' || task.pinnedAt)));
+        if (!duplicate) {
+          if (!stale) account.tasks[input.taskId] = applyPatch({
+            task, meta: account.tasks[input.taskId], patch: input.patch, now: Date.now(),
+          });
+          writeInboxState(state);
+        }
+        const after = buildTasks({ groups: listed.groups || [], accountId, approvedModel,
+                                   state: account });
+        const current = after.find((row) => row.id === input.taskId)
+          || { ...task, ...(account.tasks[input.taskId] || {}) };
+        return { ok: true, task: current, duplicate };
+      });
+    }
     if (action === 'partnerExecution') {
       // Read-only projection of the operator's associations. The page can never grant:
       // link-partner is the explicit local operator step. Grant state comes from the

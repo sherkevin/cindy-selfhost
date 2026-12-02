@@ -1294,6 +1294,8 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
         user: null, dataOwnerId: null, owner: null, mode: 'signed-out', realm: null };
       const realm = signedInRealm(auth);
       const next = JSON.stringify([auth.dataOwnerId, auth.authenticated, auth.canEnterApp, realm, auth.ownerGeneration]);
+      const oldOwner = boot.auth?.ownerId;
+      if (oldOwner && oldOwner !== auth.dataOwnerId) clearInbox(oldOwner);
       boot.auth = { ...boot.auth, user: auth.user, ownerId: auth.dataOwnerId, realm };
       if (next === identity) return;
       identity = next;
@@ -1327,6 +1329,83 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     window.addEventListener('offline',()=>{watcher?.close();clearTimeout(retryTimer);});
     refreshSelfhostRoom=()=>{connect();changed();};
     const call=(action,args=[])=>requestHost('/selfhost-web/rpc',{action,args});
+    const cacheKey = owner => 'cindy-selfhost-inbox-cache:' + owner;
+    const pendingPrefix = owner => 'cindy-selfhost-inbox-pending:' + owner + ':';
+    const inboxOwner = () => boot.auth?.ownerId;
+    function cachedTasks(owner) {
+      try { return JSON.parse(localStorage.getItem(cacheKey(owner)) || '[]'); } catch { return []; }
+    }
+    function pendingKeys(owner) {
+      try { return Object.keys(localStorage).filter(key => key.startsWith(pendingPrefix(owner))).sort(); } catch { return []; }
+    }
+    function clearInbox(owner) {
+      try { localStorage.removeItem(cacheKey(owner)); } catch {}
+      for (const key of pendingKeys(owner)) localStorage.removeItem(key);
+    }
+    function pendingItems(owner) {
+      return pendingKeys(owner).map(key => [key, JSON.parse(localStorage.getItem(key))]).filter(([, item]) => item);
+    }
+    function overlayPending(rows, owner) {
+      const copy = new Map(rows.map(row => [row.id, row]));
+      for (const [, item] of pendingItems(owner)) {
+        if (copy.has(item.taskId)) copy.set(item.taskId, { ...copy.get(item.taskId), ...item.patch, pendingLocalWrite: true });
+      }
+      return [...copy.values()];
+    }
+    const pickInboxPatch = patch => Object.fromEntries(
+      Object.entries(patch || {}).filter(([key]) => ['status', 'pinnedAt', 'snoozedUntil', 'snoozedAt', 'archivedAt'].includes(key)));
+    function inboxNetworkError(error) {
+      return !navigator.onLine || error instanceof TypeError || /^HTTP_5/.test(error?.code || '');
+    }
+    function publishInboxTask(owner, task) {
+      if (inboxOwner() !== owner) return;
+      const rows = cachedTasks(owner).map(row => row.id === task.id ? task : row);
+      try { localStorage.setItem(cacheKey(owner), JSON.stringify(rows)); } catch {}
+      emit('localDb.sessions.onPatched', { sessionId: task.id, patch: task });
+    }
+    async function patchWebTask(taskId, patch) {
+      const accountId = inboxOwner();
+      if (!accountId) throw new Error('Sign in required');
+      const clean = pickInboxPatch(patch);
+      if (!Object.keys(clean).length) return { id: taskId };
+      const operationId = crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
+      const item = { accountId, taskId, patch: clean, operationId };
+      const observed = overlayPending(cachedTasks(accountId), accountId).find(row => row.id === taskId);
+      try {
+        const result = await call('taskInboxPatch', [item]);
+        if (!result?.ok) throw Object.assign(new Error(result?.errorCode || 'PATCH_FAILED'), { code: result?.errorCode });
+        publishInboxTask(accountId, result.task);
+        return result.task;
+      } catch (error) {
+        if (!inboxNetworkError(error) || !observed || inboxOwner() !== accountId) throw error;
+        item.replayFrom = { planRevision: observed.planRevision, status: observed.status, snoozedUntil: observed.snoozedUntil };
+        const key = pendingPrefix(accountId) + String(Date.now()) + ':' + operationId;
+        localStorage.setItem(key, JSON.stringify(item));
+        const optimistic = { ...observed, ...clean, pendingLocalWrite: true };
+        emit('localDb.sessions.onPatched', { sessionId: taskId, patch: optimistic });
+        return optimistic;
+      }
+    }
+    const flushing = new Map();
+    function flushInboxQueue() {
+      const owner = inboxOwner();
+      if (!owner || !navigator.onLine) return;
+      if (flushing.has(owner)) return flushing.get(owner);
+      const job = (async () => {
+        for (const [key, item] of pendingItems(owner)) {
+          if (owner !== inboxOwner()) break;
+          let result;
+          try { result = await call('taskInboxPatch', [item]); } catch { break; }
+          if (owner !== inboxOwner()) break;
+          if (!result?.ok && !['NOT_FOUND', 'INVALID_PARAMS', 'OPERATION_CONFLICT'].includes(result?.errorCode)) break;
+          localStorage.removeItem(key);
+          if (result?.task) publishInboxTask(owner, result.task);
+        }
+      })().finally(() => flushing.delete(owner));
+      flushing.set(owner, job);
+      return job;
+    }
+    window.addEventListener('online', () => { void flushInboxQueue(); });
     // Read-only execution association status for this account's partners. The operator CLI
     // creates the grant; the page only renders the resulting state and the exact next command.
     const executionStatus=async()=>{
@@ -1413,6 +1492,36 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
         if(result.ok) emit('maker.onBotGroupChanged',{groupId:args[0].groupId,change:'message'});
         return result;
       },
+      // Task inbox: one row per selfhost group plan, with per-account pin/snooze/archive
+      // state stored by the Host. Offline writes keep an operation id and flush exactly once.
+      'localDb.sessions.list': async () => {
+        const accountId = inboxOwner();
+        if (!accountId) return [];
+        try {
+          await flushInboxQueue();
+          const result = await call('taskInboxList', [{ accountId }]);
+          if (!result?.ok || inboxOwner() !== accountId) return [];
+          const rows = result.tasks;
+          try { localStorage.setItem(cacheKey(accountId), JSON.stringify(rows)); } catch {}
+          return overlayPending(rows, accountId);
+        } catch (error) {
+          if (inboxOwner() !== accountId || !inboxNetworkError(error)) return [];
+          return overlayPending(cachedTasks(accountId), accountId);
+        }
+      },
+      'localDb.sessions.get':async args=>{
+        const rows=await routes['localDb.sessions.list']();
+        return rows.find(row=>row.id===args?.[0])??null;
+      },
+      'localDb.sessions.getMany':async args=>{
+        const ids=new Set(Array.isArray(args?.[0])?args[0]:[]);
+        return (await routes['localDb.sessions.list']()).filter(row=>ids.has(row.id));
+      },
+      'localDb.sessions.patchMeta':(args)=>patchWebTask(args?.[0],args?.[1]||{}),
+      'localDb.sessions.update':(args)=>patchWebTask(args?.[0],pickInboxPatch(args?.[1]||{})),
+      'localDb.sessions.restoreIfArchived':(args)=>patchWebTask(args?.[0],
+        {status:'active',archivedAt:null,snoozedUntil:null,snoozedAt:null}),
+      'localDb.sessions.touchUserSend':async()=>{},
       // Partners (owned companions) and groups. The renderer's partner/group surfaces call
       // these directly; each one is a documented Chat Server route (selfhost-web-groups.mjs).
       'maker.createBotGroup':(args)=>call('createGroup',args),
@@ -1516,6 +1625,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
         availableModels:[],hasFastMode:false,effortLevels:[],permissionModes:[],
       }),
       // 分工: start / dismiss / continue / retry a plan, and edit one proposed step.
+      'maker.createBotGroupPlan':(args)=>call('planCreate',[args[0]??{}]),
       'maker.startBotGroupPlan':(args)=>call('planAction',[{...(args[0]??{}),action:'start'}]),
       'maker.dismissBotGroupPlan':(args)=>call('planAction',[{...(args[0]??{}),action:'dismiss'}]),
       'maker.continueBotGroupPlan':(args)=>call('planAction',[{...(args[0]??{}),action:'continue'}]),

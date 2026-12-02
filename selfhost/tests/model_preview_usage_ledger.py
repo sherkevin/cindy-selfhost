@@ -191,6 +191,23 @@ class ImportQueryTests(LedgerBase):
         self.assertEqual(row["reportedCost"]["amount"], 0.01)
         self.assertEqual(row["reportedCost"]["currency"], "USD")
 
+    def test_top_level_usage_survives_canonical_only_model_usage(self) -> None:
+        raw = {
+            "receiptId": "native-canonical", "accountId": "account-a",
+            "projectId": "project-a", "taskId": "task-a", "roundId": "round-native",
+            "engine": "claude-code", "model": "model-a", "providerId": "prov",
+            "at": "2026-12-02T12:00:00Z",
+            "modelUsage": {"model-a": {"canonicalModel": "model-a"}},
+            "usage": {"input_tokens": 5, "output_tokens": 2,
+                      "cache_read_input_tokens": 1, "cache_creation_input_tokens": 0},
+            "total_cost_usd": 0.01,
+        }
+        self.import_file([raw])
+        row = self.list()["receipts"][0]
+        self.assertEqual(row["usage"]["totalTokens"], 8)
+        self.assertEqual(row["usage"]["status"], "exact")
+        self.assertEqual(row["reportedCost"]["currency"], "USD")
+
     def test_upstream_agent_meta_shape(self) -> None:
         raw = {
             "receiptId": "agent-meta-1",

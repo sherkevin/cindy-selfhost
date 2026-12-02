@@ -442,6 +442,12 @@ def _embedded_price(raw: Mapping[str, Any], provider: str | None, model: str) ->
     }
 
 
+def _has_usage_values(value: Mapping[str, Any]) -> bool:
+    if any(_first(value, aliases) is not None for aliases in TOKEN_ALIASES.values()):
+        return True
+    return _first(value, TOTAL_ALIASES) is not None
+
+
 def _normalize_model_rows(
     raw: Mapping[str, Any],
     top_tokens: Mapping[str, Any],
@@ -494,6 +500,8 @@ def _normalize_model_rows(
                 continue
             model = item.get("model")
             value = item.get("usage") if isinstance(item.get("usage"), Mapping) else item
+            if not _has_usage_values(value):
+                continue
             add_row(model, value, provider=item.get("providerId") or item.get("provider_id"),
                     billing=item.get("billingSource") or item.get("billing_source"))
     per_cost = details.get("perModelCost")
@@ -514,9 +522,12 @@ def _normalize_model_rows(
     if not isinstance(model_usage, Mapping):
         model_usage = raw.get("model_usage")
     if isinstance(model_usage, Mapping):
-        for model, item in model_usage.items():
-            if not isinstance(item, Mapping):
-                continue
+        entries = [(model, item) for model, item in model_usage.items() if isinstance(item, Mapping)]
+        has_split_usage = any(
+            _has_usage_values(item.get("usage") if isinstance(item.get("usage"), Mapping) else item)
+            for _, item in entries
+        )
+        for model, item in entries:
             usage = item.get("usage") if isinstance(item.get("usage"), Mapping) else item
             cost = item.get("money")
             cost_currency = None
@@ -530,8 +541,12 @@ def _normalize_model_rows(
                         row["reportedCost"] = _money(
                             cost, row["warnings"], default_currency=cost_currency
                         )
-            else:
+            elif has_split_usage and _has_usage_values(usage):
                 add_row(model, usage, cost_value=cost, cost_currency=cost_currency)
+            elif not rows and not has_split_usage and len(entries) == 1:
+                # A canonical-model-only map still names the one model; keep the
+                # aggregate top-level token counters rather than losing them.
+                add_row(model, top_tokens, cost_value=cost, cost_currency=cost_currency)
     if not rows and top_model:
         add_row(top_model, top_tokens, cost_value=None)
     # Attach per-model costs after rows are known.

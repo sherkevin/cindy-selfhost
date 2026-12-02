@@ -35,10 +35,10 @@
 | `INTERFACE.zh-CN.md` | 稳定私有接口契约：配置、CLI、Python API、错误码、会话/状态和安全边界。 |
 | `../tests/model_preview_config.py` | 无网络的聚焦单元测试（34 项）。 |
 | `../tests/model_preview_engine.py` | 无网络的 profile/引擎/服务/CLI 测试（23 项）。 |
-| `../tests/model_preview_operator.py` | 无网络的 operator launch/restart、严格 pin、隔离和 artifact 测试（19 项）。 |
+| `../tests/model_preview_operator.py` | 无网络的 operator launch/restart、严格 pin、隔离和 artifact 测试（20 项）。 |
 | `../tests/model_preview_metadata.py` | 无网络的 M08 优先级/身份/价格/健康/停用/CLI 测试（38 项）。 |
 | `../tests/model_preview_local_models.py` | loopback 合成服务的 M04 发现/选择/快照/探针测试（37 项）。 |
-| `../tests/model_preview_usage_ledger.py` | S08 回执导入/查询/重复/价格变化/脱敏测试（19 项）。 |
+| `../tests/model_preview_usage_ledger.py` | S08 回执导入/查询/重复/价格变化/脱敏测试（20 项）。 |
 | `../tests/model_preview_live.py` | `verify_model.py` 的一次完整真实模型集成测试；无配置时自动跳过。 |
 | `../tests/model_preview_interface.py` | start/resume、配置拒绝和脱敏的真实集成测试。 |
 | `../tests/model_preview_operator_live.py` | launch + 新进程 restart、缺失环境、隔离和脱敏的真实集成测试。 |

@@ -107,5 +107,23 @@
       "observe real reply and completion",
       "pair again in fresh browser context"
     ]
+  },
+  "recipientSelectionRegression": {
+    "testedAt": "2026-12-02T05:40:45.373Z",
+    "browser": "153.0.8010.12",
+    "servedHtmlSha256": "887b9230bd57df3ed98327fc7bb5704ddfca50aa281a856278ec581f58f3d9b2",
+    "checkboxKeptAfterThreePolls": true,
+    "changedRecipientPersisted": true,
+    "uncheckedPersisted": true,
+    "enteringNewRoomCleared": true,
+    "switchingBackCleared": true,
+    "sendingCleared": true,
+    "recipientsInRequest": 1,
+    "dispatches": 1,
+    "runnerCompletions": {
+      "engineer": 0,
+      "reviewer": 1
+    },
+    "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]"
   }
 }

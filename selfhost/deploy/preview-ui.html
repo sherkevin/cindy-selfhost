@@ -58,7 +58,7 @@
 <main>
   <section id="login" class="login panel">
     <h2>连接本机预览</h2>
-    <p>输入 <code>start</code> 在终端打印的一次性配对码。令牌只留在本地服务进程，不会进入这个页面。</p>
+    <p>输入 <code>start</code> 在终端显示的本次启动配对码。令牌只留在本地服务进程，不会进入这个页面。</p>
     <div class="row"><input id="code" type="text" autocomplete="one-time-code" placeholder="配对码" autofocus></div>
     <div class="row"><button class="primary" id="loginButton">登录</button><button id="logoutButton" class="hidden">退出</button></div>
     <div class="error" id="loginError"></div>
@@ -101,7 +101,7 @@
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
-  const state = { session: null, partners: [], groups: [], room: null, group: null, tasks: [], poll: null, real: false, realConfig: null };
+  const state = { session: null, partners: [], groups: [], room: null, group: null, tasks: [], recipients: new Set(), poll: null, real: false, realConfig: null };
   function applyMode() {
     if (state.real) {
       $('modeBadge').textContent = '真实模式 · 原生模型执行';
@@ -177,7 +177,7 @@
       : '<div class="muted">这个群还没有消息。</div>';
     $('messages').scrollTop = $('messages').scrollHeight;
     const bots = (state.group?.members || []).filter((m) => m.actorKind === 'bot');
-    $('composeMentions').innerHTML = bots.map((m) => `<label><input type="checkbox" data-mention="${esc(m.actorId)}"> @${esc(m.name)}</label>`).join('') || '<span class="muted">这个群没有伙伴</span>';
+    $('composeMentions').innerHTML = bots.map((m) => `<label><input type="checkbox" data-mention="${esc(m.actorId)}" ${state.recipients.has(m.actorId) ? 'checked' : ''}> @${esc(m.name)}</label>`).join('') || '<span class="muted">这个群没有伙伴</span>';
   }
   function renderTasks() {
     const byId = new Map((state.group?.members || []).map((m) => [m.actorId, m.name]));
@@ -194,6 +194,12 @@
       : '<div class="muted">这个群没有任务。</div>';
   }
   async function selectGroup(id) {
+    if (state.room !== id) {
+      state.recipients.clear();
+      state.group = null;
+      $('composeMentions').replaceChildren();
+      $('composer').value = '';
+    }
     state.room = id;
     await loadGroups();
     await refreshGroup();
@@ -206,7 +212,9 @@
   }
   async function refreshGroup() {
     if (!state.room) return;
-    const result = await rpc('group', [state.room]);
+    const room = state.room;
+    const result = await rpc('group', [room]);
+    if (state.room !== room) return;
     if (!result.ok) throw new Error(result.errorCode || 'GROUP_FAILED');
     state.group = result.group;
     $('groupTitle').textContent = state.group.name;
@@ -214,7 +222,9 @@
   }
   async function refreshTasks() {
     if (!state.room) return;
-    const result = await api('/api/preview/tasks?room=' + encodeURIComponent(state.room));
+    const room = state.room;
+    const result = await api('/api/preview/tasks?room=' + encodeURIComponent(room));
+    if (state.room !== room) return;
     state.tasks = result.executions || [];
     renderTasks();
   }
@@ -263,15 +273,31 @@
       await loadGroups(); await selectGroup(result.roomId); error('');
     } catch (err) { error('建群失败：' + err.message); }
   });
+  $('composeMentions').addEventListener('change', (event) => {
+    const input = event.target.closest('[data-mention]');
+    if (!input) return;
+    if (input.checked) state.recipients.add(input.dataset.mention);
+    else state.recipients.delete(input.dataset.mention);
+  });
   $('send').addEventListener('click', async () => {
     const text = $('composer').value.trim();
     if (!state.room) { error('先选择一个群'); return; }
     if (!text) return;
-    const botIds = [...document.querySelectorAll('[data-mention]:checked')].map((node) => node.dataset.mention);
+    const room = state.room;
+    if (state.group?.id !== room) { error('正在读取群成员，请稍后发送'); return; }
+    const botIds = [...state.recipients];
+    if (botIds.some((id) => !state.group.members.some((member) => member.actorId === id))) {
+      state.recipients.clear();
+      renderMessages();
+      error('群成员已变更，请重新确认收件人后发送');
+      return;
+    }
     $('send').disabled = true;
     try {
-      const result = await rpc('send', [{ groupId: state.room, text, clientId: crypto.randomUUID(), mentions: { botIds } }]);
+      const result = await rpc('send', [{ groupId: room, text, clientId: crypto.randomUUID(), mentions: { botIds } }]);
       if (!result.ok) throw new Error(result.errorCode || 'SEND_FAILED');
+      if (state.room !== room) return;
+      state.recipients.clear();
       $('composer').value = '';
       document.querySelectorAll('[data-mention]').forEach((node) => { node.checked = false; });
       await refreshGroup(); await refreshTasks(); error(''); $('sendState').textContent = '已发送';

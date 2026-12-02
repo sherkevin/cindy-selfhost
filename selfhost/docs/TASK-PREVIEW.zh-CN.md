@@ -180,6 +180,35 @@ task-ui-build/smoke/evidence/06-task-status-after-reload.png
   - **没有发生模型执行**：目录只是显示/路由配置，未配置任何模型凭证；伙伴没有收到模型轮次，
     计划执行停在排队等待执行器，历史中没有伙伴回复。
 
+### 原版 Web 界面 + 真实预览 Claude Code runner（真实模型回执）
+
+这一段把 P07 接到集成分支已有的真实 runner：伙伴由操作员用预览 CLI 合法登记，Web 界面只做
+普通用户动作（登录、打开项目房间、@ 伙伴、发任务、刷新读回复）。
+
+- **隔离搭建（全部回环）**：用集成检出中的 `selfhost/deploy/preview-release.py init --real
+  --partner … --claude …` 在 data3 新目录建账号、项目、具名伙伴和项目级 runner 授权；用
+  `server.py bind-email` 把合成邮箱绑到同一 owner。随后运行同一个 `selfhost/chat/server.py`
+  （回环 SMTP 发登录码）、supervisor `POST /selfhost/v1/projects/{project}/rooms` 建项目房间，
+  以及已有 `selfhost/runner/preview_agent.py`（Runner 配置使用 `model_env: true`）。批准的
+  `ANTHROPIC_BASE_URL`/`ANTHROPIC_AUTH_TOKEN` 只复制进 runner 子进程环境，不进入命令行、
+  文件、日志或 Host；Host 自身启动时会剥离这些变量。
+- **可见用户步骤**：原版登录页邮箱验证码登录 → 伙伴侧栏点开项目房间 → 输入框键入 `@`，
+  在可见成员列表中点选 `Preview partner` → 发送
+  `Please reply with the exact token TURN5-… and confirm you received this task.` →
+  等待 runner 完成 → 刷新原版页面，回复仍在时间线中。
+- **实测回执**：真实模型回复
+  `TURN5-MX5RNRDK — confirmed, I received this task.`，作者 `Preview partner`
+  （bot id `25a8f89e-90db-4371-ac3c-97ef5955255e`）。runner 回执
+  `status: completed`、`model: tencent-cloud/deepseek-v4.1-flash-1017[1m]`、
+  `harness: claude`、`heartbeatCount: 4`、`nativeElapsedSeconds: 27.667`；
+  执行记录从 `running` 变为 `completed`。**这是真实模型调用，不是 fixture。**
+  截图与回执：`task-ui-build/real-e2e/evidence/real-runner.json`、
+  `01-signed-in.png`、`02-room-open.png`、`03-reply-after-refresh.png`。
+- **边界**：项目、房间、伙伴、runner 令牌和邮箱绑定由操作员 CLI 完成（本切片只要求界面完成
+  登录/打开房间/派单/读回复）；房间是 supervisor 的项目房间，不是 UI 新建；只验证一轮短文本
+  任务，未覆盖长任务、计划卡、多轮续聊、失败重试或跨机 runner；真实回复由 preview runner
+  的既有队列/租约/结算产生，Host 原生 Claude Code 会话未参与。
+
 ### 可复跑的 GUI 测试
 
 仓库内新增 `selfhost/tests/task_preview_browser.mjs`：它自行启动上述回环栈（临时 profile、
@@ -205,6 +234,27 @@ localStorage 或页面状态。伙伴创建只通过原版名册控件完成：�
 node --test selfhost/tests/task_preview_catalog.mjs   # 5 tests, no network
 ```
 
+真实 runner 的浏览器验收（需要集成检出中的预览 CLI/runner 与已批准模型环境）：
+
+```sh
+CINDY_PREVIEW_LAUNCHER=<integrated>/selfhost/deploy/preview-release.py \
+CINDY_PREVIEW_PYTHON=/path/to/venv/bin/python \
+CINDY_PREVIEW_CLAUDE=/path/to/native/claude \
+CINDY_CHROME=/path/to/chrome-headless-shell \
+CINDY_TEST_TMP=/media/data3/.../tmp \
+node --test selfhost/tests/task_preview_real_runner.mjs
+```
+
+测试自行创建新的隔离 profile、绑定合成邮箱、启动同一 Chat Server/HTTPS 代理/真实 runner/
+Host，并把批准模型变量只放进 runner 子进程环境；没有清理掉证据目录。缺少集成 CLI/runner、
+Chrome、渲染器或模型环境时会 skip 并说明缺项。本机实测（2026-12-02）：提交的 `selfhost/tests/task_preview_real_runner.mjs` 在集成检出的
+预览 CLI/runner 下完成原版 Web 界面验收。三次独立运行（每次全新 profile、数据库和合成账号）
+都得到真实模型回复：`TURN5-MX5RSFX1`、`TURN5-MX5RZBDD`、`TURN5-MX5S5BUM`；runner 回执均为
+`status: completed`，模型 `tencent-cloud/deepseek-v4.1-flash-1017[1m]`，
+`nativeElapsedSeconds` 分别为 4.8 / 3.624 / 2.627。证据在对应
+`tmp/task-preview-real-*/evidence/real-runner.json` 与 `01-signed-in.png`、
+`02-room-open.png`、`03-reply-after-refresh.png`。批准的模型变量只进入 runner 子进程环境。
+
 本机实测（2026-12-02）：`node --test selfhost/tests/task_preview_browser.mjs` **1 test / 0 fail，
 用时 138.7 秒**，证据见上节。更早 194.5 秒的记录使用的是预置模型链的旧流程，已被可见选择器
 流程取代，不作为本次伙伴创建验收依据。测试每次使用新的临时数据库、合成账号和浏览器
@@ -223,9 +273,11 @@ profile，不会撞上合成邮箱的每日验证码额度。
 
 ## 精确阻塞与可运行下一步
 
-### 1. 真实 DeepSeek 指令执行阻塞（未变）
+### 1. 原版 Web 上的真实派工
 
-此原版界面测试仅配置展示用模型目录。群内计划已进入服务端执行队列，尚待为该群绑定真实执行器并在页面核实模型回复。浏览器预览版已独立验证真实模型执行，见同目录快速启动指南。
+操作员预先登记项目、房间、伙伴及其 Runner 授权后，用户可用浏览器登录，在群内点名派工并读取 DeepSeek 的实际回复。独立验收核对了派单的收件人、后台完成记录，以及刷新后屏幕上回复气泡的消息 ID 和全文。启动遮罩消失后气泡可见，顶部仍可能显示后台连接提示。
+
+在网页内创建的新伙伴还需要操作员绑定执行器。上述自动化测试使用临时账号、回环邮件服务与临时房间，结束时会关闭测试服务。体验持续运行的后备浏览器界面请使用同目录的 [中文快速启动指南](PREVIEW-QUICKSTART.zh-CN.md)。
 
 ### 2. 其他未验
 

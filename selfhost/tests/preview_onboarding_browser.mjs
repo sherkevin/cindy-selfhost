@@ -97,6 +97,51 @@ try {
     const nextAfterGroup = (await page.locator('[data-testid="onboarding-next"]').textContent()) || '';
     if (!nextAfterGroup.includes('合成任务')) throw new Error('guide did not advance to task step');
 
+    // Ordinary chat with no recipient must not complete the task step.
+    await page.locator('[data-testid="composer"]').fill('普通聊天不应推进引导');
+    await page.locator('[data-testid="send"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('#messages')?.textContent?.includes('普通聊天不应推进引导'),
+      null, { timeout: 20_000 });
+    if (await page.locator('[data-step="task"]').evaluate((el) => el.classList.contains('done'))) {
+      throw new Error('ordinary chat advanced the task step');
+    }
+    receipt.ordinaryMessageDidNotAdvance = true;
+
+    // Create a group with no partner; it must not satisfy the group step.
+    await page.locator('[data-testid="group-name"]').fill('空伙伴群');
+    await page.locator('[data-testid="create-group"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('#groupTitle')?.textContent === '空伙伴群',
+      null, { timeout: 20_000 });
+    if (await page.locator('[data-step="group"]').evaluate((el) => el.classList.contains('done'))) {
+      throw new Error('empty partner group advanced the group step');
+    }
+    if (!(await page.locator('[data-testid="onboarding-next"]').textContent() || '').includes('没有伙伴')) {
+      throw new Error('empty partner group did not show partner guidance');
+    }
+    receipt.emptyPartnerGroupDidNotAdvance = true;
+
+    // Switch back to the prepared group, then exercise switch/refresh consistency.
+    await page.locator('#groups [data-group]').filter({ hasText: '首个合成群' }).click();
+    await page.waitForFunction(
+      () => document.querySelector('#groupTitle')?.textContent === '首个合成群'
+        && document.querySelector('[data-step="group"]')?.classList.contains('done'),
+      null, { timeout: 20_000 });
+    await page.locator('#groups [data-group]').filter({ hasText: '空伙伴群' }).click();
+    await page.waitForFunction(
+      () => document.querySelector('#groupTitle')?.textContent === '空伙伴群',
+      null, { timeout: 20_000 });
+    if (await page.locator('[data-step="group"]').evaluate((el) => el.classList.contains('done'))) {
+      throw new Error('switching to empty group kept group step done');
+    }
+    await page.locator('#groups [data-group]').filter({ hasText: '首个合成群' }).click();
+    await page.waitForFunction(
+      () => document.querySelector('#groupTitle')?.textContent === '首个合成群'
+        && document.querySelector('[data-step="group"]')?.classList.contains('done'),
+      null, { timeout: 20_000 });
+    receipt.groupSwitchConsistent = true;
+
     await page.locator('[data-mention]').first().check();
     await page.locator('[data-testid="composer"]').fill('合成启动任务');
     await page.locator('[data-testid="send"]').click();

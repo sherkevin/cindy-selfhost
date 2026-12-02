@@ -151,10 +151,23 @@
   function renderOnboarding() {
     const partners = state.partners || [];
     const groups = state.groups || [];
-    const messages = state.group?.messages || [];
-    const hasTask = messages.some((message) => message.isSelf);
+    const group = state.group || null;
+    const messages = group?.messages || [];
+    // A first task is complete only when the current group's execution record
+    // points back to a message sent by this signed-in account **and that message
+    // explicitly selected a partner**. The server can fan out an unmentioned
+    // group message in response_mode=all, but that ordinary chat is not evidence
+    // that the operator configured and dispatched a first task.
+    const explicitRecipientIds = new Set(messages
+      .filter((message) => message.isSelf
+        && Array.isArray(message.mentions?.botIds)
+        && message.mentions.botIds.length > 0)
+      .map((message) => message.id));
+    const hasDispatch = (state.tasks || []).some(
+      (task) => explicitRecipientIds.has(String(task.source_message_id || '')));
+    const groupHasPartner = !!group && (group.members || []).some((member) => member.actorKind === 'bot');
     const done = { login: !!state.session, partner: partners.length > 0,
-                   group: groups.length > 0, task: hasTask };
+                   group: groupHasPartner, task: hasDispatch };
     for (const item of document.querySelectorAll('#onboardingSteps [data-step]')) {
       item.classList.toggle('done', !!done[item.dataset.step]);
     }
@@ -162,7 +175,9 @@
     if (!state.session) next = '下一步：使用 start 输出的本次配对码登录。';
     else if (!partners.length) next = '下一步：在左侧“伙伴”输入名称（例如“工程师 A”），点击“添加伙伴”。';
     else if (!groups.length) next = '下一步：输入群名，勾选一个伙伴，点击“建群”。';
-    else if (!hasTask) next = '下一步：在下方勾选伙伴，输入一条合成任务并点击“发送”。';
+    else if (!group) next = '下一步：选择一个群，或在左侧创建含伙伴的群。';
+    else if (!groupHasPartner) next = '当前群还没有伙伴。切换到一个含伙伴的群，或先在左侧添加伙伴并重建群。';
+    else if (!hasDispatch) next = '下一步：在下方勾选伙伴，输入一条合成任务并点击“发送”；普通聊天不会完成任务步骤。';
     else next = '首个群和伙伴已就绪。可继续发送消息，或 stop 后重新 start 验证状态保留。';
     $('onboardingNext').textContent = next;
   }
@@ -243,6 +258,7 @@
           return `<div class="task"><b>${esc(name)}</b> <span class="muted">${esc(t.status)} · epoch ${t.epoch}</span><div class="muted">来源 ${esc(t.source_message_id)}</div><div class="row">${canClaim ? `<button data-claim="${esc(t.bot_id)}" data-execution="${esc(t.id)}">领取</button>` : ''}${canComplete ? `<button data-complete="${esc(t.id)}" data-bot="${esc(t.bot_id)}" data-epoch="${t.epoch}">完成</button>` : ''}</div></div>`;
         }).join('')
       : '<div class="muted">这个群没有任务。</div>';
+    renderOnboarding();
   }
   async function selectGroup(id) {
     if (state.room !== id) {

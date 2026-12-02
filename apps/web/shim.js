@@ -1285,6 +1285,61 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     window.addEventListener('offline',()=>{watcher?.close();clearTimeout(retryTimer);});
     window.addEventListener('online',()=>{connect();changed();});
     const call=(action,args=[])=>requestHost('/selfhost-web/rpc',{action,args});
+    // Read-only execution association status for this account's partners. The operator CLI
+    // creates the grant; the page only renders the resulting state and the exact next command.
+    const executionStatus=async()=>{
+      try {
+        const result=await call('partnerExecution');
+        return result&&result.ok&&result.executions ? result.executions : {};
+      } catch { return {}; }
+    };
+    const executionDescription=(exec)=>{
+      if(!exec) return '';
+      if(exec.state==='runnable')
+        return '执行配置：可运行 · '+(exec.model||'已批准模型')+
+          (exec.runnerIndex!=null?'（runner #'+exec.runnerIndex+'）':'');
+      if(exec.state==='revoked')
+        return '执行配置：已撤权 — 该伙伴的 runner 授权已被撤销，不会按可用处理。请让操作员重新运行：'+
+          (exec.command||'original-web.py link-partner --partner-actor <actor-id>');
+      if(exec.state==='expired')
+        return '执行配置：已过期 — runner 授权已过期，不会按可用处理。请让操作员重新运行：'+
+          (exec.command||'original-web.py link-partner --partner-actor <actor-id>');
+      if(exec.state==='model-mismatch')
+        return '执行配置：模型不一致 — 关联模型与操作员批准的模型不一致，网页选择的其他模型并未生效。请让操作员重新运行：'+
+          (exec.command||'original-web.py link-partner --partner-actor <actor-id>');
+      if(exec.state==='runner-offline'){
+        const reasons={
+          'process-not-running':'已关联 runner，但进程未运行或已停止。',
+          'process-identity-unverified':'运行记录中的 PID/启动时间/命令行无法确认属于该伙伴，不会当作可用。',
+          'runner-record-mismatch':'运行记录与关联的伙伴/索引/模型/授权不一致，不会当作可用。'
+        };
+        return '执行配置：待运行 — '+(reasons[exec.reason]||'runner 状态无法验证。')+
+          ' 请让操作员运行：'+(exec.command||'original-web.py status --profile <profile>');
+      }
+      if(exec.state==='needs-config'){
+        const reasons={
+          'operator-link-required':'尚未关联操作员批准的模型执行器。',
+          'legacy-link-reconfirm':'现有配置来自旧版本，授权无法确认，不会自动多签（需加 --reconfirm 重新确认）。',
+          'grant-check-unavailable':'暂时无法核验 runner 授权（数据库不可读），不会显示为可运行。',
+          'grant-unapproved':'项目尚未批准该伙伴。',
+          'grant-missing':'找不到关联的 runner 授权。',
+          'project-mismatch':'关联的项目与当前预览项目不一致。',
+          'grant-project-mismatch':'runner 授权不属于当前项目。',
+          'grant-bot-mismatch':'runner 授权不属于该伙伴。',
+          'account-scope-mismatch':'关联不属于当前登录账号，不会跨账号显示。'
+        };
+        return '执行配置：待配置 — '+(reasons[exec.reason]||'尚未关联操作员批准的模型执行器。')+
+          ' 命令：'+(exec.command||'original-web.py link-partner --partner-actor <actor-id>');
+      }
+      return '执行配置：待确认 — '+(exec.reason||'状态不可用');
+    };
+    const withExecution=async(row)=>{
+      if(!row) return row;
+      const executions=await executionStatus();
+      const exec=executions[row.id];
+      return {...row, description:executionDescription(exec)||row.description||'',
+        needsAttention:Boolean(exec&&exec.state!=='runnable')};
+    };
     const state=async()=>{
       const info=await call('state');
       boot.auth={...boot.auth,user:info.user,ownerId:info.dataOwnerId};
@@ -1323,24 +1378,32 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       // database; on the self-hosted server they are the account's bot actors.
       'localDb.bots.list':async()=>{
         const result=await call('ownedBots');
-        return result.ok ? result.bots.map(bot=>({
-          id:bot.actorId,name:bot.name,description:'',avatar:bot.avatar||'🤖',
-          avatarColor:'violet',enabled:true,status:'active',skills:[],capabilities:{},createdAt:0,
-        })) : [];
+        if(!result.ok) return [];
+        const executions=await executionStatus();
+        return result.bots.map(bot=>{
+          const exec=executions[bot.actorId];
+          return {
+            id:bot.actorId,name:bot.name,description:executionDescription(exec),
+            avatar:bot.avatar||'🤖',avatarColor:'violet',enabled:true,status:'active',
+            needsAttention:Boolean(exec&&exec.state!=='runnable'),
+            skills:[],capabilities:{},createdAt:0,
+          };
+        });
       },
       'localDb.bots.get':async args=>{
         const result=await call('getPartner',[args?.[0]]);
-        return result.ok ? result.partner : null;
+        return result.ok ? await withExecution(result.partner) : null;
       },
       'localDb.bots.create':async args=>{
         const result=await call('createPartner',[args?.[0]??{}]);
         if(!result.ok) throw Object.assign(new Error(result.errorCode||'CREATE_FAILED'),{code:result.errorCode});
-        return result.partner;
+        return await withExecution(result.partner);
       },
       'localDb.bots.update':async args=>{
         const result=await call('updatePartner',[args?.[0]??{}]);
         if(!result.ok) throw Object.assign(new Error(result.errorCode||'UPDATE_FAILED'),{code:result.errorCode});
-        return result.partner;
+        // The association is keyed by actor id, so a rename keeps the same execution link.
+        return await withExecution(result.partner);
       },
       // Bot model-chain settings are per-owner rows in the Desktop's local database. This
       // self-hosted Web profile has no Desktop database, so the operator-configured chain is

@@ -2,8 +2,24 @@ import WebSocket from 'ws';
 import { randomUUID } from 'node:crypto';
 import { CindyAuthClient } from '@cindy/auth-client';
 import { mapMembershipToAuthUser } from '../../desktop/src/shared/authUser.ts';
+import fs from 'node:fs';
 import { groupAction } from './selfhost-web-groups.mjs';
 import { readSelfhostBotCatalog } from './selfhost-web-catalog.mjs';
+import { computePartnerExecutions, GRANT_QUERY_SQL } from './selfhost-web-partner-status.mjs';
+
+let grantDbPromise;
+/** Lazy read-only handle to the selfhost DB; null means grant state cannot be checked. */
+function selfhostGrantDb() {
+  if (!grantDbPromise) {
+    grantDbPromise = import('node:sqlite')
+      .then(({ DatabaseSync }) => {
+        const file = process.env.CINDY_SELFHOST_DB;
+        return file ? new DatabaseSync(file, { readOnly: true }) : null;
+      })
+      .catch(() => null);
+  }
+  return grantDbPromise;
+}
 
 /** Credentials stay with one paired browser for the lifetime of the Host process. */
 export function createSelfhostWeb(
@@ -171,6 +187,49 @@ export function createSelfhostWeb(
     if (!s.pair)
       throw Object.assign(new Error('Sign in required'), { status: 401 });
     if (action === 'modelCatalog') return readSelfhostBotCatalog();
+    if (action === 'partnerExecution') {
+      // Read-only projection of the operator's associations. The page can never grant:
+      // link-partner is the explicit local operator step. Grant state comes from the
+      // selfhost DB read-only; process identity from /proc. No token or endpoint is exposed.
+      const actors = await request('/v1/actors');
+      const ownedBots = (Array.isArray(actors) ? actors : []).filter((actor) => actor.kind === 'bot');
+      const readSmallJson = (pathValue) => {
+        if (typeof pathValue !== 'string' || !pathValue) return null;
+        try {
+          const text = fs.readFileSync(pathValue, 'utf8');
+          if (text.length > 256 * 1024) return null;
+          return JSON.parse(text);
+        } catch { return null; }
+      };
+      const links = readSmallJson(process.env.CINDY_SELFHOST_PARTNER_LINKS);
+      const statuses = readSmallJson(process.env.CINDY_SELFHOST_RUNNER_STATUS);
+      const db = await selfhostGrantDb();
+      const queryGrant = (grantId) => {
+        if (!db) throw new Error('grant-db-unavailable');
+        const row = db.prepare(GRANT_QUERY_SQL).get(grantId);
+        if (!row) return null;
+        return {
+          grantId: row.grantId,
+          projectId: row.projectId,
+          botId: row.botId,
+          active: Boolean(row.active),
+          expiresAt: row.expiresAt,
+          ownerAccountId: row.ownerAccountId,
+          actorKind: row.actorKind,
+          approved: Boolean(row.approved),
+        };
+      };
+      return computePartnerExecutions({
+        actors: ownedBots,
+        links,
+        statuses,
+        accountId: s.pair.membership.id,
+        expectedProjectId: process.env.CINDY_SELFHOST_PROJECT_ID,
+        approvedModel: process.env.CINDY_SELFHOST_APPROVED_MODEL,
+        profile: process.env.CINDY_SELFHOST_PROFILE_DIR || '<profile>',
+        queryGrant,
+      });
+    }
     async function request(path, method = 'GET', body) {
       if (!path.startsWith('/v1/')) throw new Error('INVALID_PATH');
       const options = {

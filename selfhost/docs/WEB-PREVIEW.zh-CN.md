@@ -9,6 +9,9 @@
 `<profile>/original-web/state.json`（0600），只包含 PID、启动时间、端口、URL、日志目录和
 非密钥的模型名，不含访问令牌、模型令牌或 SMTP 密码。
 
+首次启动生成回环 CA/服务器证书时，三个 OpenSSL 子进程只拿到干净子环境（PATH、HOME、
+locale、TMPDIR 等），模型与 SMTP 凭据不会进入它们；再次 `start` 复用已有证书，不重新生成。
+
 ## 前提
 
 | 项 | 要求 |
@@ -100,6 +103,82 @@ python selfhost/deploy/original-web.py logs  --profile <profile>
 | `后端端口 ... 已被占用` | 用空闲端口重新 `preview-release.py init`；不要与旧 profile/演示服务共用端口 |
 | Host 退出 | `original-web.py logs` 查看 `host.log`；入口会输出最后日志 |
 
+## 普通用户：新建伙伴 → 关联执行器 → 第一次真实回复
+
+1. **用户在伙伴名册用可见控件新建伙伴**（或认领自己已有的伙伴）。新建后名册/侧栏立即显示执行
+   配置状态。未关联时显示：
+
+   ```text
+   执行配置：待配置 — 尚未关联操作员批准的模型执行器。请让操作员运行：
+   python3 selfhost/deploy/original-web.py link-partner --profile <profile> --partner-actor <actor-id>
+   ```
+
+   状态文字和精确命令来自 Host 的只读投影，页面不会因此获得任何项目、模型或 runner 权限。
+
+2. **操作员执行安全关联入口**（用与 `start` 相同的后端 Python 和已批准模型环境）：
+
+   ```sh
+   python selfhost/deploy/original-web.py link-partner      --profile /data3/.../profile      --partner-actor <伙伴的完整 actor UUID>
+   ```
+
+   入口只接受完整 actor UUID，不接受只按名字选择。它校验目标 actor 是 bot、属于本预览 owner，
+   且项目 owner 匹配；`--name` 仅在完全一致且同名唯一时作为额外核对，否则拒绝。随后复用现有
+   supervisor 项目批准、runner 授权和预览 runner，写入 0600 的 runner 配置/令牌与关联记录；
+   入口已运行时立即启动该 runner，否则下次 `start` 生效。模型网关地址/令牌不会写入关联记录、
+   状态文件或页面。
+
+3. **状态变为可运行**，例如：
+
+   ```text
+   执行配置：可运行 · tencent-cloud/deepseek-v4.1-flash-1017[1m]（runner #2）
+   ```
+
+   用户在原版群头的邀请菜单中把自己的伙伴加入项目房间（这是已有的群成员管理，不新增权限），
+   然后在原版输入框 `@` 该伙伴发送任务。真实 preview runner 领取并回复；刷新/重新登录后回复仍在，
+   伙伴与执行配置的关联也保留（关联按 actor id，重命名不改变身份）。
+
+4. **账号隔离**：第二个自建账号登录后，伙伴列表不包含第一个账号的伙伴，读取第一个账号的群被拒；
+   状态投影只查询当前登录账号自己的 actor。
+
+**真实所缺能力**：自建 Chat Server 的 runner 授权是项目 + bot 作用域的凭据，Web 页面没有创建/
+批准项目 bot 或签发 runner grant 的授权端点。为避免页面点选即增权，关联步骤由操作员 CLI 完成，
+页面只显示可运行/待配置及原因和精确下一步命令。若要让用户在网页内完成关联，需要后端新增受权的
+关联 API（不在本次范围）。SMTP、Host 自有账号钥匙串和模型网关密钥都不进入网页。
+
+**实测证据**（隔离 profile、已批准 DeepSeek 模型、原版 Chromium）：
+- 可见控件新建伙伴 `User partner 294618`（actor `48faf62c-d5f8-4842-898e-6f76900a32f6`）；
+  关联前侧栏显示“待配置”及精确 link-partner 命令（`task-ui-build/real-e2e/evidence/partner-link.json`，
+  截图 `01-partner-needs-config.png`）。
+- 操作员 link 后显示“执行配置：可运行 · …（runner #2）”；原版群邀请菜单把该伙伴加入
+  `Turn5 room`；`@` 派单后真实模型回复
+  `LINK-MX5U8DJB — confirmed, this task reached me.`，作者正是该 actor；刷新后仍可见。
+  证据 `partner-reply.json` 与 `01-linked-partner-runnable.png`、`02-linked-partner-invited.png`、
+  `03-real-reply-after-refresh.png`。
+- 第二账号 `Second user`：伙伴列表为空，读第一个账号的群不成功；截图 `04-second-account.png`。
+- 安全关联测试 `selfhost/tests/task_preview_link.py`：**1 test OK（93.0 秒）**，覆盖精确 actor
+  关联、重命名保持关联、同名/错误名字拒绝、其他账号伙伴拒绝，以及模型令牌未写入 profile 文件。
+
+## 并发、失败恢复与授权迁移
+
+- **锁顺序**：`start`/`stop`/`restart`、预览 `add-partner`、`link-partner` 对同一 profile
+  都先取 `lifecycle.lock`，再取 `runner/partners/.add.lock`。另一操作持锁时会等待后给出明确
+  提示；不会并发写 state/config/links。
+- **关联幂等**：重复 link 同一 actor 复用同一条 grant、索引和 runner 配置，不会多签；两个
+  伙伴并行关联得到不同索引/授权；已占用的索引不会被覆盖。关联记录写入是提交点，提交前失败
+  会撤销本次新建的该伙伴授权并回滚其配置/令牌文件；提交后失败只报告 runner 状态，重跑同一
+  命令补齐，不影响其他伙伴。
+- **撤权/过期**：网页显示“已撤权/已过期”并给出重新 link 的命令；重跑 `link-partner` 只撤销
+  该伙伴自己的旧授权并签发一条新授权（`--reconfirm` 用于第 8 轮旧格式的显式确认）。
+- **旧格式迁移**：缺少 `grantId`/`configPath` 的关联会先用令牌文件哈希匹配原 grant 并补写；
+  无法确认时拒绝自动多签并提示 `--reconfirm`，该参数只处理这个伙伴自己的旧授权。
+- **可运行判定**：登录账号自己的关联 + 项目/伙伴一致 + grant 存在且未撤销/未过期、已批准、
+  模型为操作员批准模型 + 进程 PID/启动时间/命令行确属该 runner 配置。任一不满足都会显示准确
+  原因（待运行/未验证/不一致/撤权/过期），不会把旧 PID 或相同编号当成可用；数据库不可读时
+  显示“无法核验”，不会假装可运行。
+- **浏览器书签**：首次启动的 Host 端口写入 `original-web/browser-port.json`，重启沿用同一
+  地址；端口被占用时明确报错并给出处理建议。
+- **证书**：距到期不足 7 天会同时续签 CA/服务器证书；所有 OpenSSL 子进程只获得干净环境。
+
 ## 验证
 
 ```sh
@@ -111,10 +190,32 @@ CINDY_TEST_TMP=/media/data3/.../tmp \
 python selfhost/tests/task_preview_launcher.py -v
 ```
 
-本机实测（2026-12-02）：**1 test OK，46.2 秒**。测试新建隔离 profile、绑定合成邮箱、启动入口，
+本机实测（2026-12-02）：**1 test OK，150.2 秒**。测试新建隔离 profile、绑定合成邮箱、启动入口，
 经正常自建邮箱接口请求验证码并从测试用的回环 SMTP 夹具收到 6 位码，然后核对
-`status`/`pair`/根 URL，最后 `stop` 并确认 PID 与状态清除。回环 SMTP 夹具只在测试进程内，
+`status`/`pair`/根 URL，`stop` 并确认 PID 与状态清除；再用同一 profile **重新 start**，核对
+已有证书哈希不变（复用、不重新生成）、Host 端口/房间书签不变、进程存活，最后再次 `stop`。回环 SMTP 夹具只在测试进程内，
 入口本身仍要求操作员提供真实 SMTP 设置，不发布任何收信服务。
+
+关联生命周期与状态投影的离线回归（不启动 runner、不调用模型）：
+
+```sh
+python selfhost/tests/task_preview_association.py -v
+node selfhost/tests/task_preview_partner_status.mjs
+```
+
+本机实测：关联用例 **1 test OK，30.9 秒**（成功/重复/并行/提交前回滚/丢失写重试/撤权重授权/
+旧格式迁移/--reconfirm）；状态投影用例覆盖可运行、待配置、旧格式、项目/模型/授权不符、撤权、
+过期、停机、PID/启动时间/命令行不匹配、记录不一致、第二账号隔离与真实 SQL 查询。
+
+证书子进程的离线回归（无网络/后端/浏览器/模型）：
+
+```sh
+python selfhost/tests/task_preview_certs_env.py -v
+```
+
+本机实测：**1 test OK，0.09 秒**。用假的 `openssl` 记录调用：首次为 req、req、x509；复用检查
+为两次 checkend 且不重生成；强制续签时重新生成三份工件。每次子进程环境都不含模型/SMTP 变量
+或合成标记，私钥保持 0600。
 
 另做了一次原版浏览器手工 smoke：用入口打印的一次性配对链接完成配对，在原版登录页用上面绑定的
 邮箱验证码登录，打开常用房间地址；原版时间线中已有伙伴的真实 runner 回复

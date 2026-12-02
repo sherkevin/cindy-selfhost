@@ -30,6 +30,8 @@ Everything is loopback-only; ports are printed and recorded in
 <profile>/original-web/state.json (0600).
 """
 import argparse
+import contextlib
+import hashlib
 import json
 import os
 import platform
@@ -48,9 +50,16 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows entry points are out of scope
+    fcntl = None
+
 SCHEMA = 1
 STATE_DIR = "original-web"
 STATE_FILE = "state.json"
+LINKS_FILE = "partner-links.json"
+RUNNER_STATUS_FILE = "runner-status.json"
 SMTP_KEYS = ("OPEN_CINDY_SMTP_HOST", "OPEN_CINDY_SMTP_PORT", "OPEN_CINDY_SMTP_FROM",
              "OPEN_CINDY_SMTP_MODE", "OPEN_CINDY_SMTP_USER", "OPEN_CINDY_SMTP_PASSWORD")
 MODEL_KEYS = ("ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY")
@@ -58,10 +67,47 @@ BASE_ENV_KEYS = ("PATH", "HOME", "LANG", "LC_ALL", "TZ", "TMPDIR", "SYSTEMROOT",
                  "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME")
 
 
+LOCK_TIMEOUT = float(os.environ.get("CINDY_ORIGINAL_WEB_LOCK_TIMEOUT") or "120")
+
+
 class LauncherError(Exception):
     def __init__(self, message, diagnostics=None):
         super().__init__(message)
         self.diagnostics = diagnostics or []
+
+
+def links_path(profile):
+    return Path(profile) / STATE_DIR / LINKS_FILE
+
+
+def runner_status_path(profile):
+    return Path(profile) / STATE_DIR / RUNNER_STATUS_FILE
+
+
+def read_links(profile):
+    data = read_json(links_path(profile), None)
+    return data if isinstance(data, dict) and isinstance(data.get("links"), list) else {"schemaVersion": 1, "links": []}
+
+
+def write_links(profile, data):
+    write_json(links_path(profile), {"schemaVersion": 1, "links": data.get("links", [])})
+
+
+def runner_status_for(state_data):
+    runners = {}
+    for record in state_data.get("processes") or []:
+        if record.get("label", "").startswith("runner-") and record.get("partnerId"):
+            runners[record["partnerId"]] = {"pid": record.get("pid"),
+                                            "startTime": record.get("startTime"),
+                                            "runnerIndex": record.get("runnerIndex"),
+                                            "model": record.get("model"),
+                                            "grantId": record.get("grantId"),
+                                            "configPath": record.get("configPath")}
+    return {"schemaVersion": 1, "updatedAt": now(), "runners": runners}
+
+
+def write_runner_status(profile, state_data):
+    write_json(runner_status_path(profile), runner_status_for(state_data))
 
 
 def now():
@@ -154,7 +200,68 @@ def process_start_time(pid):
 
 
 def pid_alive(pid, start_time):
+    """A recorded PID is usable only when its non-empty start time still matches."""
     return isinstance(pid, int) and pid > 0 and bool(start_time) and process_start_time(pid) == start_time
+
+
+def process_argv(pid):
+    try:
+        raw = Path(f"/proc/{int(pid)}/cmdline").read_bytes()
+    except (OSError, TypeError, ValueError):
+        return None
+    return [part.decode("utf-8", "replace") for part in raw.split(b"\0") if part]
+
+
+def runner_identity_ok(pid, start_time, config_path):
+    """The live process must be this runner: matching launch record and its own config argument."""
+    if not pid_alive(pid, start_time) or not config_path:
+        return False
+    argv = process_argv(pid)
+    if not argv:
+        return False
+    positions = [index for index, token in enumerate(argv) if token == "--config"]
+    if len(positions) != 1 or positions[0] + 1 >= len(argv):
+        return False
+    try:
+        return Path(argv[positions[0] + 1]).resolve() == Path(config_path).resolve()
+    except OSError:
+        return False
+
+
+@contextlib.contextmanager
+def file_lock(path, label, timeout=None):
+    if fcntl is None:
+        raise LauncherError("当前平台没有受支持的文件锁；拒绝执行并发敏感的预览操作。")
+    path = Path(path)
+    ensure_private(path.parent)
+    descriptor = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    deadline = time.monotonic() + (LOCK_TIMEOUT if timeout is None else timeout)
+    try:
+        while True:
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise LauncherError(f"另一个{label}操作正在进行；请稍后重试。",
+                                        ["同一 profile 的 start/stop/restart/add-partner/link-partner "
+                                         "都必须经过同一把文件锁。"])
+                time.sleep(0.05)
+        yield
+    finally:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_UN)
+        finally:
+            os.close(descriptor)
+
+
+def lifecycle_lock(profile):
+    return file_lock(Path(profile) / "lifecycle.lock", "预览生命周期")
+
+
+def add_lock(profile):
+    root = ensure_private(Path(profile) / "runner" / "partners")
+    return file_lock(root / ".add.lock", "伙伴添加")
 
 
 def tail(path, limit=30):
@@ -223,7 +330,8 @@ def certs(state):
     certs_dir = ensure_private(state / "certs")
     ca_key, ca_pem = certs_dir / "ca.key", certs_dir / "ca.pem"
     server_key, server_pem = certs_dir / "server.key", certs_dir / "server.pem"
-    # Host trusts this profile's private CA. Renew both certificates before starting a new stack.
+    # Reuse a valid pair; renew both at least a week before expiry. Every OpenSSL child
+    # gets only the clean environment (never model or SMTP credentials).
     if (ca_pem.is_file() and server_pem.is_file() and server_key.is_file()
             and all(subprocess.run(["openssl", "x509", "-in", str(pem), "-noout", "-checkend", "604800"],
                                    env=base_env(), capture_output=True).returncode == 0
@@ -359,6 +467,12 @@ def create_or_find_room(profile, config, real):
 
 
 def command_start(args):
+    profile = Path(args.profile).resolve()
+    with lifecycle_lock(profile), add_lock(profile):
+        return _command_start_locked(args)
+
+
+def _command_start_locked(args):
     profile, config, account, real = load_profile(args.profile)
     repo = Path(args.repo).resolve() if args.repo else Path(__file__).resolve().parents[2]
     backend = Path(args.backend_repo).resolve() if args.backend_repo else repo
@@ -462,6 +576,12 @@ def command_start(args):
         wait_http(f"https://127.0.0.1:{tls_port}/api/auth/providers", timeout=30,
                   child=proxy, log_path=logs / "proxy.log", context=tls_context(ca_pem))
         runners = []
+        grants = {}
+        for partner in real.get("partners", []):
+            row = _grant_for_token(config["database"], real.get("projectId"),
+                                   partner.get("partnerId"),
+                                   _token_from_file(partner.get("tokenFile") or ""))
+            grants[partner.get("partnerId")] = row[0] if row else None
         for index, partner in enumerate(real["partners"], 1):
             for key in ("runnerConfig", "tokenFile", "stateDir"):
                 path = Path(partner.get(key) or "")
@@ -478,7 +598,11 @@ def command_start(args):
                                     "--token-file", partner["tokenFile"], "--state", partner["stateDir"],
                                     "--receipt", partner["receipt"]],
                                    cwd=backend, env=runner_env, log_path=logs / f"runner-{index}.log")
-            record(child, f"runner-{index}", {"partnerId": partner["partnerId"]})
+            record(child, f"runner-{index}", {"partnerId": partner["partnerId"],
+                                              "runnerIndex": partner.get("index", index),
+                                              "model": real.get("model"),
+                                              "grantId": grants.get(partner["partnerId"]),
+                                              "configPath": partner.get("runnerConfig")})
             runners.append({"partnerId": partner["partnerId"], "partnerName": partner["partnerName"],
                             "pid": child.pid})
         time.sleep(0.5)
@@ -501,6 +625,12 @@ def command_start(args):
                     "CINDY_HOST_OWNER": "original-web",
                     "CINDY_SELFHOST_WEB_ORIGIN": f"https://127.0.0.1:{tls_port}",
                     "CINDY_SELFHOST_BOT_CATALOG": catalog,
+                    "CINDY_SELFHOST_PARTNER_LINKS": str(links_path(profile)),
+                    "CINDY_SELFHOST_RUNNER_STATUS": str(runner_status_path(profile)),
+                    "CINDY_SELFHOST_PROFILE_DIR": str(profile),
+                    "CINDY_SELFHOST_PROJECT_ID": str(real.get("projectId") or ""),
+                    "CINDY_SELFHOST_DB": str(config.get("database") or ""),
+                    "CINDY_SELFHOST_APPROVED_MODEL": str(real.get("model") or ""),
                     "NODE_EXTRA_CA_CERTS": str(ca_pem)}
         host = spawn_detached([node, "--import", "tsx",
                                "--import", "./apps/host/src/loaders/register-raw.mjs",
@@ -526,8 +656,33 @@ def command_start(args):
             "host": {"runtime": health.get("runtime"), "instanceId": health.get("instanceId")},
             "processes": processes, "logs": str(logs),
         }
-        write_json(endpoint_file, {"port": host_port})
         write_json(state / STATE_FILE, record_data)
+        write_runner_status(profile, record_data)
+        # The operator-provisioned partners are already approved and have runners; seed their
+        # read-only association rows so the roster shows them as runnable. User-created partners
+        # stay unlinked until the operator runs link-partner with their exact actor id.
+        links = read_links(profile)
+        by_actor = {row.get("actorId"): row for row in links["links"]}
+        for partner in real.get("partners", []):
+            row = by_actor.get(partner.get("partnerId"))
+            fields = {"projectId": real.get("projectId"),
+                      "runnerIndex": partner.get("index"),
+                      "model": real.get("model"),
+                      "grantId": grants.get(partner.get("partnerId")),
+                      "configPath": partner.get("runnerConfig")}
+            if row is None:
+                row = {"actorId": partner.get("partnerId"),
+                       "ownerAccountId": account.get("actorId"),
+                       "partnerName": partner.get("partnerName"),
+                       "linkedAt": now(), "source": "provisioned", **fields}
+                links["links"].append(row)
+                by_actor[partner.get("partnerId")] = row
+            else:
+                for key, value in fields.items():
+                    if row.get(key) is None:
+                        row[key] = value
+        write_links(profile, links)
+        write_json(endpoint_file, {"port": host_port})
         write_json(state / "pair.json", {"pairUrl": pair_url, "createdAt": now()})
         result = {"ok": True, "profile": str(profile), "urls": {"root": root, "room": room_url},
                   "pairUrl": pair_url, "room": room, "ports": record_data["ports"],
@@ -642,6 +797,12 @@ def command_pair(args):
 
 def command_stop(args):
     profile = Path(args.profile).resolve()
+    with lifecycle_lock(profile):
+        return _command_stop_locked(args)
+
+
+def _command_stop_locked(args):
+    profile = Path(args.profile).resolve()
     state = profile / STATE_DIR
     loaded = state_records(state)
     if not loaded:
@@ -659,6 +820,382 @@ def command_stop(args):
     emit(result, args.json, [f"已停止 {len(result['stopped'])} 个进程。" if result["ok"]
                              else f"仍有进程未停止：{remaining}"])
     return 0 if result["ok"] else 1
+
+
+def write_private(path, text):
+    path = Path(path)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+        stream.write(text)
+    os.chmod(path, 0o600)
+
+
+def _token_from_file(path):
+    try:
+        return Path(path).read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
+def _grant_for_token(db_path, project_id, actor_id, token):
+    """(grantId, expires) for the exact token hash, read-only; never returns a token."""
+    if not token:
+        return None
+    try:
+        connection = sqlite3.connect(f"file:{Path(db_path)}?mode=ro", uri=True)
+        try:
+            return connection.execute(
+                "SELECT id, expires FROM runner_grants WHERE project=? AND bot=? AND token_hash=?",
+                (project_id, actor_id, hashlib.sha256(token.encode("utf-8")).hexdigest())).fetchone()
+        finally:
+            connection.close()
+    except sqlite3.Error:
+        return None
+
+
+def _write_token_file(path, token):
+    path = Path(path)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + "." + secrets.token_hex(4) + ".tmp")
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+        stream.write(token + "\n")
+    os.chmod(temporary, 0o600)
+    os.replace(temporary, path)
+
+
+def _partner_paths(profile, index):
+    root = Path(profile) / "runner" / "partners"
+    directory = root / f"partner-{index}"
+    return {"root": root, "dir": directory, "state": directory / "state",
+            "token": root / f"partner-{index}.token",
+            "config": directory / "runner.json"}
+
+
+def command_link_partner(args):
+    profile = Path(args.profile).resolve()
+    with lifecycle_lock(profile), add_lock(profile):
+        return _command_link_partner_locked(args)
+
+
+def _command_link_partner_locked(args):
+    """Operator authorization: bind one exact user partner to an approved runner.
+
+    Uses the same lifecycle -> add lock order as start/stop and preview add-partner. The
+    page only reads the result; it never grants permissions or sees a token.
+    """
+    profile, config, account, real = load_profile(args.profile)
+    backend = Path(args.backend_repo).resolve() if args.backend_repo else Path(
+        args.repo).resolve() if args.repo else Path(__file__).resolve().parents[2]
+    chat_pkg = backend / "selfhost" / "chat"
+    if not (chat_pkg / "store.py").is_file():
+        raise LauncherError("找不到集成的 selfhost/chat 后端。",
+                            ["用 --backend-repo 指向含 selfhost/chat/store.py 的集成检出。"])
+    try:
+        sys.path.insert(0, str(chat_pkg))
+        from store import Store  # noqa: PLC0415
+        from supervisor import Supervisor  # noqa: PLC0415
+        from runner_api import RunnerAPI  # noqa: PLC0415
+    except ImportError as error:
+        raise LauncherError("关联伙伴需要后端 Python 环境（aiohttp 等）。",
+                            [f"用配置里的 python 运行本命令：{config.get('python')} "
+                             f"{Path(__file__).resolve()} link-partner ...",
+                             f"导入失败：{error}"])
+    actor_id = args.partner_actor.strip()
+    if not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", actor_id):
+        raise LauncherError("--partner-actor 必须是伙伴的完整 actor UUID；不接受仅按名字匹配。")
+    python = config.get("python") or sys.executable
+    database = Path(config["database"])
+    store = Store(database)
+    api = RunnerAPI(store)
+    created_grant = None
+    created_approval = False
+    created_partner = False
+    created_files = []
+    replaced_token = None
+    replaced_token_file = None
+    committed = False
+    partner_index = None
+    try:
+        project = Supervisor(store).project(real["projectId"])
+        if project["owner"] != account.get("actorId"):
+            raise LauncherError("预览账号不是该项目 owner，拒绝关联。")
+        actor = store.actor(actor_id)
+        if actor["kind"] != "bot":
+            raise LauncherError("目标 actor 不是伙伴（bot）。")
+        if actor["owner"] != account.get("actorId"):
+            raise LauncherError("这个伙伴不属于当前预览账号，拒绝关联。",
+                                ["只能关联本账号通过原版界面创建/认领的伙伴。"])
+        if args.name is not None:
+            if args.name.strip() != actor["name"]:
+                raise LauncherError("--name 与 actor 的当前名称不一致；请只使用 --partner-actor，"
+                                    "或用完全一致的名称。")
+            same = [row["id"] for row in store.db.execute(
+                "SELECT id FROM actors WHERE owner=? AND kind='bot' AND name=?",
+                (account["actorId"], actor["name"]))]
+            if len(same) != 1:
+                raise LauncherError("同名伙伴不唯一，拒绝按名字关联；请使用 --partner-actor。",
+                                    [f"同名 actor：{', '.join(same)}"])
+        approved = store.db.execute(
+            "SELECT 1 FROM control_bots WHERE project=? AND bot=?",
+            (project["id"], actor_id)).fetchone()
+        if not approved:
+            store.db.execute("INSERT OR IGNORE INTO control_bots VALUES(?,?)",
+                             (project["id"], actor_id))
+            created_approval = True
+        links = read_links(profile)
+        link = next((row for row in links["links"] if row.get("actorId") == actor_id), None)
+        existing = next((p for p in real.get("partners", []) if p.get("partnerId") == actor_id), None)
+        if existing is not None:
+            partner_index = int(existing["index"])
+        elif link is not None and link.get("runnerIndex") is not None:
+            partner_index = int(link["runnerIndex"])
+
+        # Recorded grant first; the token file hash migrates turn-8 rows. Only an active,
+        # authorized grant for this exact bot and project is reused.
+        grant = None
+        grant_token = None
+        if link and link.get("grantId"):
+            try:
+                view = api.show_grant(project["id"], link["grantId"])
+            except Exception:
+                view = None
+            if (view and view.get("botId") == actor_id and view.get("status") == "active"
+                    and view.get("authorized")):
+                grant = view
+        if grant is None and existing is not None:
+            token = _token_from_file(existing.get("tokenFile") or "")
+            row = _grant_for_token(database, project["id"], actor_id, token)
+            if row is not None:
+                try:
+                    view = api.show_grant(project["id"], row[0])
+                except Exception:
+                    view = None
+                if (view and view.get("botId") == actor_id and view.get("status") == "active"
+                        and view.get("authorized")):
+                    grant = view
+                    grant_token = token
+        if grant is None:
+            active = [item for item in api.list_grants(project["id"], bot=actor_id)["items"]
+                      if item.get("status") == "active" and item.get("authorized")]
+            if active and (link is not None or existing is not None) and not getattr(args, "reconfirm", False):
+                raise LauncherError(
+                    "现有配置的 runner 授权无法确认（旧格式或令牌不匹配）；不会自动多签。",
+                    [f"核对后运行：original-web.py link-partner --profile {profile} "
+                     f"--partner-actor {actor_id} --reconfirm；它只会撤销这个伙伴自己的旧授权并"
+                     "签发一条新授权，不影响其他伙伴。"])
+            for item in active:
+                api.revoke(project["id"], item["grantId"])
+            view, grant_token = api.grant(project["id"], actor_id, 30)
+            grant = view
+            created_grant = view["grantId"]
+        grant_id = grant["grantId"]
+
+        if existing is None:
+            if len(real.get("partners", [])) >= 6:
+                raise LauncherError("这个项目已达到 6 个真实伙伴的上限。")
+            used = {int(item.get("index")) for item in real.get("partners", [])}
+            candidate = partner_index if partner_index and partner_index not in used else None
+            if candidate is None:
+                for number in range(1, 8):
+                    paths = _partner_paths(profile, number)
+                    if number not in used and not paths["token"].exists() and not paths["dir"].exists():
+                        candidate = number
+                        break
+            if candidate is None:
+                raise LauncherError("找不到空闲的 runner 索引；请先清理未使用的伙伴配置。")
+            partner_index = candidate
+            paths = _partner_paths(profile, partner_index)
+            paths["dir"].mkdir(mode=0o700, parents=True, exist_ok=True)
+            paths["state"].mkdir(mode=0o700, parents=True, exist_ok=True)
+            created_files.extend([paths["dir"], paths["state"]])
+            if paths["token"].exists():
+                raise LauncherError(f"runner 令牌文件已存在：{paths['token']}",
+                                    ["不要覆盖现有伙伴；请换一个 actor 或先人工清理该索引。"])
+            if not grant_token:
+                raise LauncherError("无法为这个伙伴取得 runner 令牌；请用 --reconfirm 重新签发。")
+            _write_token_file(paths["token"], grant_token)
+            created_files.append(paths["token"])
+            runner_config_path = paths["config"]
+            created_files.append(runner_config_path)
+            token_file = paths["token"]
+            state_dir = paths["state"]
+        else:
+            partner_index = int(existing["index"])
+            token_file = Path(existing["tokenFile"])
+            state_dir = Path(existing["stateDir"])
+            runner_config_path = Path(existing["runnerConfig"])
+            if created_grant is not None:
+                if not grant_token:
+                    raise LauncherError("重新授权没有返回 runner 令牌；请重试同一命令。")
+                replaced_token_file = token_file
+                replaced_token = _token_from_file(token_file)
+                _write_token_file(token_file, grant_token)
+        runner_config = {
+            "base_url": config.get("baseUrl") or f"http://127.0.0.1:{config['port']}",
+            "actor_id": actor_id, "role": actor["name"], "harness": "claude",
+            "binary": real.get("claude"), "model": real.get("model"), "model_env": True,
+            "instructions": (
+                "Follow CURRENT_TASK exactly. Return exactly one JSON object with two fields: "
+                "text (the requested answer text) and mentions (an empty array). "
+                "Do not add any other field, Markdown fence, or extra text."),
+            "members": {}, "project_files": False,
+        }
+        write_json(runner_config_path, runner_config)
+        if existing is None:
+            partner = {"index": partner_index, "partnerId": actor_id, "partnerName": actor["name"],
+                       "runnerConfig": str(runner_config_path), "tokenFile": str(token_file),
+                       "stateDir": str(state_dir),
+                       "log": str(profile / "logs" / f"runner-{partner_index}.log"),
+                       "receipt": str(profile / "logs" / f"runner-{partner_index}-receipt.jsonl")}
+            real["partners"].append(partner)
+            config["real"] = real
+            write_json(profile / "config.json", config)
+            created_partner = True
+            ui_state_path = profile / "runner" / "ui-real.json"
+            if ui_state_path.is_file():
+                ui_state = read_json(ui_state_path, {}) or {}
+                partners = [item for item in (ui_state.get("partners") or [])
+                            if item.get("id") != actor_id]
+                partners.append({"id": actor_id, "name": actor["name"]})
+                ui_state["partners"] = partners
+                write_json(ui_state_path, ui_state)
+            existing = partner
+        link_data = {"actorId": actor_id, "ownerAccountId": account.get("actorId"),
+                     "projectId": project["id"], "partnerName": actor["name"],
+                     "runnerIndex": partner_index, "model": real.get("model"),
+                     "grantId": grant_id, "grantExpiresAt": grant.get("expiresAt"),
+                     "configPath": str(runner_config_path), "linkedAt": now(),
+                     "source": link.get("source") if link else "operator-link"}
+        if link is None:
+            links["links"].append(link_data)
+        else:
+            link.update(link_data)
+        write_links(profile, links)          # commit point
+        committed = True
+
+        runner_state = "restart-required"
+        runner_pid = None
+        try:
+            state_data = read_json(profile / STATE_DIR / STATE_FILE)
+            if state_data:
+                live = state_data.get("processes") or []
+                host_live = [row for row in live if row.get("label") != f"runner-{partner_index}"
+                             and pid_alive(row.get("pid"), row.get("startTime"))]
+                already = next((row for row in live if row.get("label") == f"runner-{partner_index}"), None)
+                if already and pid_alive(already.get("pid"), already.get("startTime")):
+                    if runner_identity_ok(already.get("pid"), already.get("startTime"),
+                                          str(runner_config_path)):
+                        runner_state, runner_pid = "runnable", already.get("pid")
+                    else:
+                        raise LauncherError(
+                            "运行记录里的 runner 进程身份无法确认；不会把它当成可用，也不会覆盖它。",
+                            ["先 stop（只停止能验证的进程）并核对 PID/启动时间后重试。"])
+                elif host_live:
+                    model, model_error = model_env()
+                    if model_error:
+                        runner_state = "runner-offline"
+                    else:
+                        runner_env = {**base_env(), **model, "PYTHONUNBUFFERED": "1",
+                                      "PYTHONDONTWRITEBYTECODE": "1"}
+                        child = spawn_detached([python, str(preview_agent_of(backend)),
+                                                "--config", str(runner_config_path),
+                                                "--token-file", str(token_file),
+                                                "--state", str(state_dir),
+                                                "--receipt", existing["receipt"]],
+                                               cwd=backend, env=runner_env,
+                                               log_path=Path(existing["log"]))
+                        start_time = process_start_time(child.pid)
+                        time.sleep(0.4)
+                        if (child.poll() is not None or not start_time
+                                or not runner_identity_ok(child.pid, start_time,
+                                                          str(runner_config_path))):
+                            runner_state = "runner-offline"
+                        else:
+                            record = {"pid": child.pid, "startTime": start_time,
+                                      "label": f"runner-{partner_index}", "partnerId": actor_id,
+                                      "runnerIndex": partner_index, "model": real.get("model"),
+                                      "grantId": grant_id, "configPath": str(runner_config_path)}
+                            state_data.setdefault("processes", []).append(record)
+                            write_json(profile / STATE_DIR / STATE_FILE, state_data)
+                            write_runner_status(profile, state_data)
+                            runner_state, runner_pid = "runnable", child.pid
+        except LauncherError:
+            raise
+        except Exception:
+            runner_state = "runner-offline"
+        result = {"ok": True, "partnerId": actor_id, "partnerName": actor["name"],
+                  "runnerIndex": partner_index, "model": real.get("model"), "linked": True,
+                  "grantId": grant_id, "grantExpiresAt": grant.get("expiresAt"),
+                  "configPath": str(runner_config_path),
+                  "runnerState": runner_state, "runnerPid": runner_pid,
+                  "reauthorized": created_grant is not None, "committed": True}
+        human = [
+            f"伙伴 {actor['name']}（{actor_id}）已关联执行配置 runner #{partner_index}"
+            f"（{real.get('model')}，grant {grant_id[:8]}…）。",
+            "运行器：已启动。" if runner_state == "runnable" else
+            "运行器：尚未启动；用同一个已批准模型环境重新运行 original-web.py start（或再次 link-partner）后生效。",
+            "现在可在原版群的邀请菜单把这个伙伴加入项目房间，然后 @ 它派单。",
+        ]
+        emit(result, args.json, human)
+        return 0
+    except BaseException as error:
+        if not committed:
+            if created_grant is not None:
+                try:
+                    store.db.execute("UPDATE runner_grants SET token_hash=NULL WHERE id=?",
+                                     (created_grant,))
+                except sqlite3.Error:
+                    pass
+            if created_approval:
+                try:
+                    store.db.execute("DELETE FROM control_bots WHERE project=? AND bot=?",
+                                     (real["projectId"], actor_id))
+                except sqlite3.Error:
+                    pass
+            if replaced_token_file is not None and replaced_token:
+                try:
+                    _write_token_file(replaced_token_file, replaced_token)
+                except OSError:
+                    pass
+            if created_partner:
+                try:
+                    current = read_json(profile / "config.json", {}) or {}
+                    current_real = current.get("real") or {}
+                    current_real["partners"] = [item for item in current_real.get("partners", [])
+                                                if item.get("partnerId") != actor_id]
+                    current["real"] = current_real
+                    write_json(profile / "config.json", current)
+                    ui_state_path = profile / "runner" / "ui-real.json"
+                    if ui_state_path.is_file():
+                        ui_state = read_json(ui_state_path, {}) or {}
+                        ui_state["partners"] = [item for item in (ui_state.get("partners") or [])
+                                                if item.get("id") != actor_id]
+                        write_json(ui_state_path, ui_state)
+                except OSError:
+                    pass
+            for path in reversed(created_files):
+                try:
+                    if path.is_dir():
+                        path.rmdir()
+                    else:
+                        path.unlink()
+                except OSError:
+                    pass
+        suffix = "" if not committed else "；关联已提交，重试同一命令可补齐 runner"
+        if created_grant is not None and not committed:
+            suffix += "；本次新建的授权已撤销，不影响其他伙伴"
+        if isinstance(error, LauncherError):
+            error.diagnostics = list(error.diagnostics) + ([suffix] if suffix else [])
+            raise
+        raise LauncherError(f"关联失败{suffix}：{error}") from error
+    finally:
+        store.db.close()
+
+
+def preview_agent_of(backend):
+    return Path(backend) / "selfhost" / "runner" / "preview_agent.py"
 
 
 def command_logs(args):
@@ -742,6 +1279,17 @@ def main(argv=None):
     start.add_argument("--link-harness", action="store_true",
                        help="link the profile's native Claude into the Host startup-check path")
     start.add_argument("--json", action="store_true")
+    link = sub.add_parser("link-partner",
+                          help="operator: bind a user-created partner to an approved runner")
+    link.add_argument("--reconfirm", action="store_true",
+                      help="migrate a turn-8 config: revoke only this partner's old grants and issue one new grant")
+    link.add_argument("--profile", required=True)
+    link.add_argument("--partner-actor", required=True)
+    link.add_argument("--name", default=None,
+                      help="optional exact name check; never used to pick an identity")
+    link.add_argument("--repo", default=None)
+    link.add_argument("--backend-repo", default=None)
+    link.add_argument("--json", action="store_true")
     for name, handler in (("status", command_status), ("pair", command_pair), ("stop", command_stop)):
         command = sub.add_parser(name)
         command.add_argument("--profile", required=True)
@@ -758,23 +1306,13 @@ def main(argv=None):
         if args.command == "proxy":
             command_proxy(args)
             return 0
-        if args.command in ("start", "stop") and Path(args.profile).is_dir():
-            if not Path("/proc/self/stat").is_file():
-                raise LauncherError("此入口需要 Linux /proc 以核对进程归属。")
-            import fcntl
-            state_dir = ensure_private(Path(args.profile).resolve() / STATE_DIR)
-            descriptor = os.open(state_dir / "lifecycle.lock", os.O_WRONLY | os.O_CREAT, 0o600)
-            with os.fdopen(descriptor, "w") as lock:
-                try:
-                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except BlockingIOError:
-                    raise LauncherError("该 profile 已在启动或停止；请等待当前命令完成。")
-                if args.command == "start":
-                    create_or_find_room.room_name = args.room_name
-                    return command_start(args) or 0
-                return command_stop(args)
-        return {"start": command_start, "status": command_status, "pair": command_pair,
-                "stop": command_stop, "logs": command_logs}[args.command](args) or 0
+        if args.command in ("start", "stop", "link-partner") and not Path("/proc/self/stat").is_file():
+            raise LauncherError("此入口需要 Linux /proc 以核对进程归属。")
+        if args.command == "start":
+            create_or_find_room.room_name = args.room_name
+            return command_start(args) or 0
+        return {"status": command_status, "pair": command_pair, "stop": command_stop,
+                "logs": command_logs, "link-partner": command_link_partner}[args.command](args) or 0
     except LauncherError as error:
         print("original-web: " + str(error), file=sys.stderr)
         for line in error.diagnostics:

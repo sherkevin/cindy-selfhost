@@ -17,6 +17,7 @@ Run with the backend virtualenv:
 The inherited ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN (or API_KEY) are passed
 to the launcher process and reach only its runner child; they are never printed.
 """
+import hashlib
 import json
 import runpy
 import tempfile
@@ -304,12 +305,19 @@ class OriginalWebLauncherTest(unittest.TestCase):
         with urllib.request.urlopen(payload["urls"]["root"], timeout=10) as response:
             self.assertEqual(response.status, 200)
 
+        cert_dir = self.profile / "original-web" / "certs"
+        cert_hashes = {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                       for path in cert_dir.iterdir() if path.is_file()}
+        self.assertIn("server.pem", cert_hashes)
+        self.assertIn("ca.pem", cert_hashes)
         evidence = {"profile": str(self.profile), "room": payload["room"],
                     "urls": payload["urls"], "ports": payload["ports"],
                     "emailCodeReceived": True, "processes": payload["processes"],
+                    "certificateHashes": cert_hashes,
                     "diagnostics": payload.get("diagnostics"), "passed": True}
-        (Path(self.folder.name) / "launcher.json").write_text(
-            json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8")
+        evidence_path = Path(self.folder.name) / "launcher.json"
+        evidence_path.write_text(json.dumps(evidence, ensure_ascii=False, indent=2),
+                                 encoding="utf-8")
         self.state = payload
 
         stopped = run([PYTHON, str(LAUNCHER), "stop", "--profile", str(self.profile), "--json"],
@@ -323,6 +331,39 @@ class OriginalWebLauncherTest(unittest.TestCase):
                     env=self.env)
         self.assertEqual(after.returncode, 1)
         self.assertFalse(json.loads(after.stdout)["running"])
+
+        # Restart with the existing profile: the same certificates must be reused.
+        restarted = run([PYTHON, str(LAUNCHER), "start", "--profile", str(self.profile),
+                         "--repo", str(ROOT), "--backend-repo", str(BACKEND), "--link-harness",
+                         "--json"], env=self.launcher_env(), timeout=420)
+        self.assertEqual(restarted.returncode, 0, f"{restarted.stdout}\n{restarted.stderr}")
+        restart_payload = json.loads(restarted.stdout)
+        self.assertTrue(restart_payload.get("ok"), restart_payload)
+        restart_hashes = {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                          for path in cert_dir.iterdir() if path.is_file()}
+        self.assertEqual(restart_hashes, cert_hashes)
+        self.assertEqual(restart_payload["urls"]["root"], payload["urls"]["root"])
+        status_again = run([PYTHON, str(LAUNCHER), "status", "--profile", str(self.profile),
+                            "--json"], env=self.env)
+        self.assertTrue(json.loads(status_again.stdout)["running"])
+        for record in restart_payload["processes"]:
+            self.assertIsNotNone(pid_start(record["pid"]), record)
+        evidence["restart"] = {"processes": restart_payload["processes"],
+                               "certificateReuse": restart_hashes == cert_hashes,
+                               "urls": restart_payload["urls"]}
+        evidence_path.write_text(json.dumps(evidence, ensure_ascii=False, indent=2),
+                                 encoding="utf-8")
+        self.state = restart_payload
+        stopped_again = run([PYTHON, str(LAUNCHER), "stop", "--profile", str(self.profile),
+                             "--json"], env=self.env, timeout=60)
+        self.assertTrue(json.loads(stopped_again.stdout)["ok"])
+        self.state = None
+        for record in restart_payload["processes"]:
+            self.assertFalse(Path(f"/proc/{record['pid']}").exists(), record)
+        final_status = run([PYTHON, str(LAUNCHER), "status", "--profile", str(self.profile),
+                            "--json"], env=self.env)
+        self.assertEqual(final_status.returncode, 1)
+        self.assertFalse(json.loads(final_status.stdout)["running"])
 
 
 if __name__ == "__main__":

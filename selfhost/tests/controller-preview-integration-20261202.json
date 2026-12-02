@@ -79,5 +79,33 @@
   },
   "realAgentTasks": 6,
   "physicalDevicesTested": false,
-  "formalRelease": false
+  "formalRelease": true,
+  "publishedPreview": {
+    "branch": "selfhost",
+    "runtimeCommit": "b3de42b308d6c545fa9a2f225ac29e508b0c3cfe",
+    "backendRegression": {
+      "modules": 32,
+      "passed_modules": 32,
+      "tests": 257,
+      "skipped": 0
+    },
+    "browserAcceptance": {
+      "testedAt": "2026-12-02T05:36:55.600Z",
+      "browser": "153.0.8010.12",
+      "mode": "real",
+      "view": "fallback-browser",
+      "signedIn": true,
+      "runnerCompleted": 1,
+      "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
+      "offOriginRequests": 0,
+      "freshGuestCanPair": true
+    },
+    "browserActions": [
+      "pair",
+      "create group",
+      "send to selected partner",
+      "observe real reply and completion",
+      "pair again in fresh browser context"
+    ]
+  }
 }

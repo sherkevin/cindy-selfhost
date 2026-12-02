@@ -166,6 +166,26 @@ class LauncherProcessTest(unittest.TestCase):
         self.assertEqual(len(observed), 3)
         self.assertTrue(all(not secrets.keys() & env.keys() for env in observed))
 
+    def test_restart_renews_short_lived_certificates_and_reuses_current_ones(self):
+        certs = runpy.run_path(str(LAUNCHER))["certs"]
+        real_run = subprocess.run
+        def old_duration(command, **options):
+            command = list(command)
+            if "-days" in command:
+                command[command.index("-days") + 1] = "2"
+            return real_run(command, **options)
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder)
+            with patch.object(subprocess, "run", side_effect=old_duration):
+                ca, leaf, _ = certs(state)
+            previous = (ca.read_bytes(), leaf.read_bytes())
+            certs(state)
+            renewed = (ca.read_bytes(), leaf.read_bytes())
+            self.assertNotEqual(previous[0], renewed[0])
+            self.assertNotEqual(previous[1], renewed[1])
+            certs(state)
+            self.assertEqual(renewed, (ca.read_bytes(), leaf.read_bytes()))
+
     def test_missing_or_stale_start_time_never_owns_a_pid(self):
         launcher = runpy.run_path(str(LAUNCHER))
         pid = os.getpid()

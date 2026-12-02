@@ -223,34 +223,39 @@ def certs(state):
     certs_dir = ensure_private(state / "certs")
     ca_key, ca_pem = certs_dir / "ca.key", certs_dir / "ca.pem"
     server_key, server_pem = certs_dir / "server.key", certs_dir / "server.pem"
-    if not (ca_pem.is_file() and server_pem.is_file() and server_key.is_file()):
-        for path in (ca_key, ca_pem, server_key, server_pem, certs_dir / "server.csr",
-                     certs_dir / "san.cnf", certs_dir / "ca.srl"):
-            try:
-                path.unlink()
-            except OSError:
-                pass
-        commands = [
-            ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(ca_key),
-             "-out", str(ca_pem), "-days", "2", "-subj", "/CN=Cindy Original Web CA"],
-            ["openssl", "req", "-newkey", "rsa:2048", "-nodes", "-keyout", str(server_key),
-             "-out", str(certs_dir / "server.csr"), "-subj", "/CN=127.0.0.1"],
-        ]
-        for command in commands:
-            subprocess.run(command, check=True, capture_output=True, env=base_env())
-        san = certs_dir / "san.cnf"
-        san.write_text("subjectAltName=IP:127.0.0.1,DNS:localhost\n", encoding="ascii")
-        subprocess.run(["openssl", "x509", "-req", "-in", str(certs_dir / "server.csr"),
-                        "-CA", str(ca_pem), "-CAkey", str(ca_key), "-CAcreateserial",
-                        "-out", str(server_pem), "-days", "2", "-extfile", str(san)],
-                       check=True, capture_output=True, env=base_env())
-        for path in (ca_key, server_key, certs_dir / "server.csr", certs_dir / "ca.srl"):
-            try:
-                os.chmod(path, 0o600)
-            except OSError:
-                pass
-        for path in (ca_pem, server_pem):
-            os.chmod(path, 0o644)
+    # Host trusts this profile's private CA. Renew both certificates before starting a new stack.
+    if (ca_pem.is_file() and server_pem.is_file() and server_key.is_file()
+            and all(subprocess.run(["openssl", "x509", "-in", str(pem), "-noout", "-checkend", "604800"],
+                                   env=base_env(), capture_output=True).returncode == 0
+                    for pem in (ca_pem, server_pem))):
+        return ca_pem, server_pem, server_key
+    for path in (ca_key, ca_pem, server_key, server_pem, certs_dir / "server.csr",
+                 certs_dir / "san.cnf", certs_dir / "ca.srl"):
+        try:
+            path.unlink()
+        except OSError:
+            pass
+    commands = [
+        ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(ca_key),
+         "-out", str(ca_pem), "-days", "365", "-subj", "/CN=Cindy Original Web CA"],
+        ["openssl", "req", "-newkey", "rsa:2048", "-nodes", "-keyout", str(server_key),
+         "-out", str(certs_dir / "server.csr"), "-subj", "/CN=127.0.0.1"],
+    ]
+    for command in commands:
+        subprocess.run(command, check=True, capture_output=True, env=base_env())
+    san = certs_dir / "san.cnf"
+    san.write_text("subjectAltName=IP:127.0.0.1,DNS:localhost\n", encoding="ascii")
+    subprocess.run(["openssl", "x509", "-req", "-in", str(certs_dir / "server.csr"),
+                    "-CA", str(ca_pem), "-CAkey", str(ca_key), "-CAcreateserial",
+                    "-out", str(server_pem), "-days", "365", "-extfile", str(san)],
+                   check=True, capture_output=True, env=base_env())
+    for path in (ca_key, server_key, certs_dir / "server.csr", certs_dir / "ca.srl"):
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+    for path in (ca_pem, server_pem):
+        os.chmod(path, 0o644)
     return ca_pem, server_pem, server_key
 
 

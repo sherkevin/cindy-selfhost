@@ -84,7 +84,7 @@ python selfhost/deploy/original-web.py logs  --profile <profile>
 - `status` 校验记录中的 PID 和 Linux `/proc` 启动时间，报告后端/Host 健康、URL、邮箱、端口和
   诊断；不会触碰不属于该 profile 的进程。
 - `stop` 只停止 state 中 PID 与启动时间仍匹配的进程；无法匹配的进程不会被误杀。
-- 浏览器配对 Cookie 最长 12 小时；过期后用 `pair` 重新生成链接。服务停止期间房间书签暂时无法访问。再次运行 `start` 并重新配对后，原书签会打开同一房间。
+- 浏览器配对 Cookie 最长 12 小时；过期后用 `pair` 重新生成链接。回环证书有效期为一年。在到期前一周内执行一次 `stop` 和 `start` 会自动续签；以前的两天证书也会在下次启动时更新。服务停止期间房间书签暂时无法访问。再次运行 `start` 并重新配对后，原书签会打开同一房间。
 
 ## 失败时的精确诊断
 

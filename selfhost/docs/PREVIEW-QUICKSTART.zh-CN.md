@@ -5,19 +5,21 @@
 预览有两种模式，页头会明确标注：
 
 - **测试模式**（默认）：手动合成的领取/完成，只验证 UI、消息和任务队列，不调用模型。
-- **真实模式**（`init --real` 显式打开）：启动器预配置项目、真实伙伴和项目级 runner 授权，并运行已合并的 `selfhost/runner/preview_agent.py`。任务由原生 Claude Code 使用已授权的本地 DeepSeek 网关和固定模型执行，真实回复进入群时间线。没有手动领取/完成按钮。
+- **真实模式**（`init --real` 显式打开）：启动器用现有 supervisor/runner CLI 预配置一个项目和多个命名真实伙伴，每个伙伴有自己的项目级 runner 授权、配置和 `preview_agent.py` 进程。模型路由使用**凭证引用** `model_env = "inherit"`：启动/重启时从父进程环境继承已授权的 `ANTHROPIC_*`，预览不读取、不复制、不落盘任何真实网关地址或令牌。没有手动领取/完成按钮。
 
-真实模式当前可用链路：
+真实模式当前链路（凭证引用合同）：
 
 - 用一次性配对码登录本机界面；
-- 选择启动器预配置的真实伙伴，创建/选择项目群；
-- 发送任意安全文字任务；
-- 本地 `preview_agent` 通过现有项目 runner 授权领取任务，调用原生 Claude Code / DeepSeek，写入真实回复；
-- 同一群继续发送第二条任务，使用同一原生会话；
-- 停止并重启后继续在同一条会话中工作；只要仍在同一群、同一话题。
-- 所有数据、日志、令牌和模型设置都在 data3 的独立预览目录；浏览器看不到 runner/manager 凭据。
+- 从启动器预配置的多个真实伙伴中选择一个或多个，创建/选择项目群；
+- 发送任意安全文字任务；每个选中伙伴各收到一条真实项目派单；
+- 每个伙伴的 `preview_agent.py` 通过现有项目 runner 授权领取自己的任务，并使用同一固定模型；
+- 每个伙伴有独立的 runner 进程、状态目录、会话和回执；
+- 停止/重启时逐个校验并停止/重启 runner；状态目录保留后，同一伙伴在同一群/话题继续使用同一原生会话；
+- 浏览器看不到 manager/runner 凭据；它们只在预览目录的 `0600` 文件中，由本地服务进程读取。
 
-最小界面复用现有 Web 群聊适配器 `apps/host/src/selfhost-web-groups.mjs`（群列表、时间线、发送的测试模式投影），真实模式则使用现有 supervisor 项目 API 与 `preview_agent.py`。它**不是**原版 v0.1.150 renderer。原版 renderer 的构建前置条件见文末。
+**当前合并状态：** runner/models 侧的 `model_env = "inherit"` 引用解析正在各自范围内合并。本候选已实现启动器合同、凭证不落盘、fail-closed 和多伙伴生命周期，并用合成环境/夹具测试；在获得合并后的 runner 支持前，本候选**不运行真实网关模型任务**。不要用本候选声称真实模型回复已重新验收。
+
+最小界面复用现有 Web 群聊适配器 `apps/host/src/selfhost-web-groups.mjs`（测试模式投影），真实模式则使用现有 supervisor 项目 API 与 `preview_agent.py`。它**不是**原版 v0.1.150 renderer。原版 renderer 的构建前置条件见文末。
 
 ## 1. 准备环境
 
@@ -54,36 +56,59 @@ python selfhost/deploy/preview-release.py init --name "你的名字" --no-ui
 
 `init --email` 只登记邮箱身份，并会自动关闭最小界面：该账号没有本地 bootstrap 令牌，而且预览不读取 SMTP，验证码无法投递。预览登录请使用本地账号 + 配对码；正式邮件登录请走已有部署路径。
 
-### 真实模型模式（显式 opt-in）
+### 多伙伴真实模式（显式 opt-in，凭证引用）
 
-真实模式只使用操作员已经配置好的本地 DeepSeek 网关和固定模型 `tencent-cloud/deepseek-v4.1-flash-1017[1m]`。先在当前 shell 设置模型环境（不要把值写进仓库或命令参数）：
+真实模式只使用操作员已授权的本地 DeepSeek 网关和固定模型 `tencent-cloud/deepseek-v4.1-flash-1017[1m]`。`init` **不需要也不读取**模型凭据；在 `start`/`restart` 时由父进程环境继承，缺少时拒绝启动：
 
 ```sh
 export ANTHROPIC_BASE_URL='https://<已授权本地网关>/...'
 export ANTHROPIC_AUTH_TOKEN='...'          # 或 ANTHROPIC_API_KEY
 ```
 
-然后使用本地账号初始化，并指定原生 Claude Code 路径：
+初始化时指定原生 Claude Code 路径，并用 `--partner` 重复声明多个命名伙伴：
 
 ```sh
 python selfhost/deploy/preview-release.py init --name "你的名字" \
-  --real --claude /media/data3/dengkw/ai-stack/bin/claude
+  --real --claude /media/data3/dengkw/ai-stack/bin/claude \
+  --partner "Engineer A" --partner "Reviewer B"
 ```
 
 `init --real` 会：
 
-- 用现有 supervisor/runner CLI 创建真实项目、一个项目伙伴，并签发一个 manager 和一个 runner 项目凭据；
-- 把两个凭据写入预览目录内各自的 `0600` 文件；
-- 把当前 `ANTHROPIC_BASE_URL` 和令牌写入 `0600` 的 `runner/model-settings.json`，值不进入输出、浏览器、runner 配置、命令行或日志；
-- 用 `preview_agent.py --check` 验证配置、原生 Claude Code 路径和模型名后才写 `config.json`。
+- 用现有 supervisor/runner CLI 创建一个项目、多个项目伙伴，并为**每个伙伴**签发独立 runner 授权；另签发一个 manager 凭据供本地界面使用；
+- 把 manager/runner 凭据分别写入 `0600` 文件；浏览器永远看不到它们；
+- 写 `runner/model-settings.json` 为**凭证引用**：`{"model": "...", "model_env": "inherit", "env": {}}`；
+- 写每个伙伴的 `runner/partners/partner-N/runner.json`，包含 `model_env: "inherit"`、伙伴角色和固定模型，不含任何网关或令牌；
+- 用 `preview_agent.py --check` 验证配置、原生路径和模型名；此时不连接网关。
 
-真实模式不允许 `--email` 或 `--no-ui`；它需要本地 bootstrap 账号和浏览器界面。模型名固定，不接受其他模型。
+运行中的真实预览也可以从界面添加新的命名伙伴：`preview_add_partner.py` 立即登记项目成员、签发独立的 runner 授权并写配置；新 runner 在下一次 `restart` 启动。添加操作不读取模型凭据，也不需要模型环境。
+
+供 runner/models 合并的引用合同（本启动器已按此写入并测试）：
+
+```json
+{
+  "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
+  "model_env": "inherit",
+  "env": {}
+}
+```
+
+- runner 配置和模型设置文件都声明 `model_env: "inherit"`；
+- 启动器只把父进程的 `ANTHROPIC_BASE_URL` 和一个令牌变量传给 runner 进程环境；
+- runner/models 在 `model_env == "inherit"` 时直接从继承环境解析路由，不得读取、写入或打印凭据文件；
+- 继承环境缺失时，启动器在创建任何进程前 fail-closed；runner 侧也应拒绝执行。
+
+`init` 不要求 shell 已有 `ANTHROPIC_*`，但会报告 `modelEnvStatus`。`start`/`restart` 在启动任何进程前检查这些变量；缺失时以退出码 2 拒绝启动，且不会生成 `run.json` 或遗留进程。
+
+真实模式不允许 `--email` 或 `--no-ui`；它需要本地 bootstrap 账号和浏览器界面。模型名固定，不接受其他模型。`start --no-runner` 只启动后端和界面，用于检查项目/伙伴/派单界面，不会调用模型。
 
 ## 3. 启动并打开浏览器
 
 ```sh
 python selfhost/deploy/preview-release.py start
 ```
+
+真实模式启动时，父进程环境必须提供 `ANTHROPIC_BASE_URL` 和令牌；这些值只会传给 runner 进程环境，不写入任何文件或日志。
 
 成功时终端会打印：
 
@@ -95,12 +120,12 @@ python selfhost/deploy/preview-release.py start
 
 界面上的操作：
 
-1. **伙伴**：测试模式可输入名称后点「添加」；真实模式显示启动器预配置的「真实 runner」伙伴，不能新建。
-2. **群**：输入群名、勾选伙伴后点「建群」。真实模式默认勾选真实伙伴，并只允许该伙伴。
-3. **消息**：在群视图输入文字并发送。
+1. **伙伴**：测试模式可输入名称后点「添加」；真实模式也可以输入名称添加新的真实伙伴。添加操作会立即登记伙伴、签发项目级 runner 授权并写入凭证引用配置，但新 runner 要等下一次 `restart` 才启动；界面会提示。不能删除伙伴。
+2. **群**：输入群名、勾选伙伴后点「建群」。真实模式默认勾选全部真实伙伴，并只允许这些伙伴。
+3. **消息**：在群视图输入文字并发送。真实模式不勾选伙伴时派给群内全部真实伙伴；勾选子集时只派给选中伙伴。
 4. **任务**：
    - 测试模式：右侧任务面板可点「领取」/「完成」提交合成文本，用于验证任务链路；**不调用模型**。
-   - 真实模式：面板只显示真实任务状态，没有领取/完成按钮。本地 `preview_agent` 会自动领取，调用原生 Claude Code / DeepSeek，回复自动出现在时间线。任务可能需要几秒到几十秒。
+   - 真实模式：面板只显示每个伙伴的真实任务状态，没有领取/完成按钮。每个伙伴的 `preview_agent` 自动领取自己的任务；回复进入时间线。任务可能需要几秒到几十秒。
 
 界面每约 1.2 秒（真实模式）或 1.8 秒（测试模式）轮询当前群的消息和任务，没有额外 WebSocket。
 
@@ -112,7 +137,7 @@ python selfhost/deploy/preview-release.py logs --lines 40
 python selfhost/deploy/preview-release.py stop
 ```
 
-`status` 同时检查后端进程、`/api/auth/providers`、需要令牌的 `/v1/me`、界面 `/api/health`，以及真实模式下的 `preview_agent` 进程；返回 JSON 时包含 `ui.*`、`real.runner.*` 和原始 renderer 的检测结果 `webUi.rendererPresent`。`stop` 依次停真实 runner、界面、后端，并确认端口关闭。
+`status` 同时检查后端进程、`/api/auth/providers`、需要令牌的 `/v1/me`、界面 `/api/health`，以及真实模式下每个伙伴的 `preview_agent` 进程；返回 JSON 时包含 `ui.*`、`real.partners`、`real.runners[*]`、`real.modelEnvStatus` 和原始 renderer 检测结果 `webUi.rendererPresent`。`stop` 依次停全部真实 runner、界面、后端，并确认端口关闭。`--no-runner` 只用于配置/界面验证，状态会标记为 disabled。
 
 常用参数：
 
@@ -141,16 +166,16 @@ python selfhost/deploy/preview-release.py restart
 python selfhost/deploy/preview-release.py smoke --check
 ```
 
-真实模式的完整验收（需要已设置 `ANTHROPIC_*` 和原生 Claude Code；会进行 3 次真实模型调用）：
+真实模式的凭证引用/多伙伴验收（合成环境，不连接真实网关，不调用模型）：
 
 ```sh
 TMPDIR=/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/tmp/preview-real-e2e \
 CINDY_PREVIEW_PYTHON=/media/data3/dengkw/projects/cindy-selfhost-work/verify/venv/bin/python \
-CINDY_PREVIEW_REAL_EVIDENCE=/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/tmp/preview-release-real-evidence.json \
+CINDY_PREVIEW_REFERENCE_EVIDENCE=/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/tmp/preview-release-reference-evidence.json \
 python selfhost/tests/preview_release_real_e2e.py -v
 ```
 
-测试通过浏览器 HTTP 路由登录、建群、发送两条真实任务、重启后发送第三条，校验三次都由同一原生会话和同一模型完成，并确认真实模式拒绝手动 claim/complete。回执只包含 marker、模型名和哈希，不含令牌或原始会话/房间 ID。
+测试覆盖：缺少继承环境时 fail-closed、模型设置文件只有 `model_env=inherit` 和空 `env`、两个命名伙伴的项目/群/派单、`--no-runner` 下真实项目派单进入队列、从 UI 新增第三个命名伙伴、`restart` 后三个 runner 各自启动、两个/三个 runner 的独立生命周期和重启、合成环境只出现在 runner 进程环境而不出现在任何文件/JSON/命令行/日志中。测试使用合成值 `http://127.0.0.1:9` 和固定假令牌，不会连接网关。
 
 ## 6. 隔离与安全边界
 
@@ -158,9 +183,10 @@ python selfhost/tests/preview_release_real_e2e.py -v
 - 浏览器只拿到 HttpOnly、SameSite=Strict 的配对会话 Cookie；bootstrap 令牌和配对码都不进入页面或日志。配对码文件、账号文件和日志权限均为 `0600`。
 - **预览完全不继承 `OPEN_CINDY_SMTP_*`**：即使 `init --email` 登记了邮箱身份，后端启动时也不会拿到 SMTP 配置，不会发送真实邮件，`/api/auth/providers` 会显示 `email: false`。邮箱选项只登记身份；预览登录请使用本地账号 + 配对码。
 - 启动器使用最小环境变量集合，不继承代理变量；界面进程只调用回环后端。
-- 真实模式的模型网关和令牌只写入 `runner/model-settings.json`（`0600`）；manager/runner 项目凭据分别写入 `runner/manager.token` 和 `runner/runner.token`（`0600`）。浏览器只持有配对 Cookie，永远看不到这些凭据；界面 Node 进程只在内存中使用 manager 凭据。
+- 真实模式使用**凭证引用**：`runner/model-settings.json` 只保存 `model`、`model_env: "inherit"` 和空 `env: {}`。启动/重启时从父进程环境继承 `ANTHROPIC_BASE_URL` 和 `ANTHROPIC_AUTH_TOKEN`（或 `ANTHROPIC_API_KEY`），只传给 runner 进程；缺少时 fail-closed。预览不读取、不复制、不落盘真实网关值。
+- manager 凭据写入 `runner/partners/manager.token`（`0600`）；每个伙伴的 runner 凭据写入 `runner/partners/partner-N.token`（`0600`）。浏览器只持有配对 Cookie，永远看不到这些凭据；界面 Node 进程只在内存中使用 manager 凭据。从 UI 新增伙伴时，本地 `preview_add_partner.py` 复用现有 store/supervisor/runner 模块签发新授权并写配置，不读取模型凭据、不启动 runner；新 runner 在下一次 `restart` 启动。
 - 真实模式没有手动 claim/complete 路由；界面 API 会返回 `REAL_MODE_MANUAL_EXECUTION_DISABLED`。只有现有 `preview_agent.py` 能通过项目 runner 授权领取并提交。
-- 运行记录里的进程（后端、界面、真实 runner）必须由 `/proc/<pid>/cmdline`（或 `ps`）证明属于本预览；如果进程无法验证，`stop`/`start`/`restart` 会拒绝发送信号或覆盖记录，绝不会“尽力停止”一个未验证的 PID。
+- 运行记录里的进程（后端、界面、每个真实 runner）必须由 `/proc/<pid>/cmdline`（或 `ps`）证明属于本预览；如果进程无法验证，`stop`/`start`/`restart` 会拒绝发送信号或覆盖记录，绝不会“尽力停止”一个未验证的 PID。
 - 预览目录独立于仓库和正式数据。不要把 `3018`/界面端口转发到公网；需要给只允许出站的客户端使用时，按[单 IP HTTPS 入口](README.zh-CN.md)另行部署。
 
 目录结构：
@@ -175,13 +201,13 @@ $CINDY_PREVIEW_HOME/
   data/preview.sqlite 账号、群、消息和任务
   logs/server.log     后端日志
   logs/ui.log         最小界面日志
-  logs/runner.log     真实 runner 日志（脱敏事件）
-  logs/runner-receipt.jsonl  真实 runner 脱敏回执
-  runner/runner.json          真实 runner 操作员配置（无令牌）
-  runner/model-settings.json  模型网关/令牌（0600）
-  runner/manager.token        项目 manager 凭据（0600，仅界面服务读取）
-  runner/runner.token         项目 runner 凭据（0600，仅 preview_agent 读取）
-  runner/state/               原生会话持续状态（0700）
+  logs/runner-1.log, runner-2.log, ...  每个真实伙伴的 runner 日志（脱敏事件）
+  logs/runner-N-receipt.jsonl          每个伙伴的脱敏回执
+  runner/model-settings.json           凭证引用：model_env=inherit，env 为空（0600）
+  runner/partners/manager.token        项目 manager 凭据（0600，仅界面服务读取）
+  runner/partners/partner-N.token      每个伙伴的 runner 凭据（0600，仅对应 preview_agent 读取）
+  runner/partners/partner-N/runner.json 每个伙伴的 runner 配置（无令牌）
+  runner/partners/partner-N/state/     每个伙伴的原生会话持续状态（0700）
 ```
 
 ## 7. 原版 renderer / Host Web 的状态与确切阻塞
@@ -204,11 +230,12 @@ $CINDY_PREVIEW_HOME/
 | `端口 ... 已被占用` | 用 `--port`/`--ui-port` 换回环端口；不要停止不认识的进程 |
 | `缺少 aiohttp 或 PyJWT` | 激活装有 `selfhost/chat/requirements.txt` 的虚拟环境，或用 `--python` 指定 |
 | `浏览器界面未启动` / `nodeFound: false` | 安装 Node 18+，或只使用后端；`--no-ui` 可显式关闭 |
-| `真实模式需要预配置的 ANTHROPIC_BASE_URL...` | 在启动 shell 中设置已授权的 `ANTHROPIC_*`；工具不会打印这些值 |
+| `真实 runner 需要在 start/restart 时继承 ANTHROPIC_BASE_URL...` | 在启动 shell 中设置已授权的 `ANTHROPIC_*`；工具不会读取文件或打印这些值 |
 | `真实 runner 配置检查失败` | 检查 `--claude` 是否为原生 ELF、模型设置文件是否为 `0600`、模型名是否精确 |
-| 真实任务一直 `queued` | 查 `logs` 的 runner 段；确认 runner 进程仍在、后端健康、项目授权未过期（30 天） |
+| 真实任务一直 `queued` | 本候选需等待 runner/models 的 `model_env=inherit` 合并；合并前不要发送真实任务。合并后查每个 `logs/runner-N.log` |
 | 真实任务 `failed` | 模型/网关/原生 CLI 错误会结束该任务，不会伪造回复；重新发一条任务即可，不会自动重试已可能计费的调用 |
 | 真实模式停止时正在执行任务 | 先等回复完成再 `stop`；停止会终止 runner，未写回的结果不会进入群，原生子进程可能自行结束 |
+| 只想检查多伙伴界面/派单 | `start --no-runner`；不会启动 runner，也不会调用模型 |
 | `--real` 与 `--email`/`--no-ui` 同时使用 | 真实模式需要本地 bootstrap 账号和浏览器界面；二者不能组合 |
 | 配对码无效 | 重新执行 `start` 取得新码；停止后旧会话失效 |
 | `smoke` 提示没有本地令牌 | 该账号是 `--email` 账号；用本地账号另建预览目录 |
@@ -224,4 +251,4 @@ CINDY_PREVIEW_PYTHON=/media/data3/dengkw/projects/cindy-selfhost-work/verify/ven
 python selfhost/tests/preview_release_e2e.py -v
 ```
 
-测试覆盖：后端健康、身份、回环监听、界面 HTML、错误/正确配对码登录、伙伴/群/消息/任务领取与完成、后端 smoke、干净停止、重启持久化、可选能力，以及两项安全回归——无法验证的 PID 不会被停止，邮箱预览不会继承或使用 SMTP。
+测试覆盖：后端健康、身份、回环监听、界面 HTML、错误/正确配对码登录、伙伴/群/消息/任务领取与完成、后端 smoke、干净停止、重启持久化、可选能力，以及无法验证的 PID 不会被停止、邮箱预览不会继承或使用 SMTP。真实模式的凭证引用/多伙伴夹具测试见第 5 节；本候选不运行真实网关模型任务。

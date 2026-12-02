@@ -14,9 +14,13 @@
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { groupAction } from '../../apps/host/src/selfhost-web-groups.mjs';
+
+const execFileAsync = promisify(execFile);
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PAGE = path.join(HERE, 'preview-ui.html');
@@ -45,6 +49,9 @@ try {
     accountFile: argument('--account-file'),
     codeFile: argument('--code-file'),
     realFile: argument('--real-file', false),
+    dataDir: argument('--data-dir', false),
+    addPartnerScript: argument('--add-partner-script', false),
+    python: argument('--python', false),
   };
 } catch (error) {
   fail(error.message);
@@ -62,12 +69,28 @@ if (options.realFile) {
     fail(`cannot read real-mode state (${error.name})`);
   }
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  if (!uuid.test(String(realState.projectId ?? '')) || !uuid.test(String(realState.partnerId ?? ''))
-      || typeof realState.partnerName !== 'string' || !managerToken.startsWith('scp_')) {
+  const partners = Array.isArray(realState.partners) ? realState.partners : [];
+  if (!uuid.test(String(realState.projectId ?? '')) || partners.length < 1
+      || partners.length > 6
+      || !partners.every((partner) => uuid.test(String(partner?.id ?? ''))
+          && typeof partner?.name === 'string' && partner.name.length > 0)
+      || new Set(partners.map((partner) => partner.id)).size !== partners.length
+      || !managerToken.startsWith('scp_')) {
     fail('real-mode state is incomplete');
   }
+  realState = { ...realState, partners };
 }
 const MODE = realState ? 'real' : 'test';
+const REAL_PARTNER_IDS = new Set(realState ? realState.partners.map((partner) => partner.id) : []);
+
+function reloadRealPartners() {
+  if (!options.realFile) return;
+  const next = JSON.parse(readFileSync(options.realFile, 'utf8'));
+  const partners = Array.isArray(next.partners) ? next.partners : [];
+  realState = { ...realState, partners };
+  REAL_PARTNER_IDS.clear();
+  for (const partner of partners) REAL_PARTNER_IDS.add(partner.id);
+}
 
 let account;
 let pairingCode;
@@ -265,14 +288,14 @@ function realMessage(message, names) {
 
 async function realGroups() {
   const rooms = await pageAll('/rooms');
-  const partner = {
-    actorId: realState.partnerId, name: realState.partnerName,
+  const partners = realState.partners.map((partner) => ({
+    actorId: partner.id, name: partner.name,
     actorKind: 'bot', role: 'member', isSelf: false, real: true,
-  };
+  }));
   return rooms.map((room) => ({
     id: room.roomId,
     name: room.name,
-    members: [partner],
+    members: partners,
     leaderId: room.leaderId,
     conversationKind: 'group',
     replyMode: 'mentioned',
@@ -318,16 +341,17 @@ async function realTasks(id) {
 
 async function realCreateRoom(name, participants) {
   const wanted = Array.isArray(participants) && participants.length
-    ? participants : [realState.partnerId];
-  if (wanted.length !== 1 || wanted[0] !== realState.partnerId) {
-    throw Object.assign(new Error('only the provisioned real partner is available'),
+    ? participants : realState.partners.map((partner) => partner.id);
+  if (!wanted.length || wanted.some((id) => !REAL_PARTNER_IDS.has(id))
+      || new Set(wanted).size !== wanted.length) {
+    throw Object.assign(new Error('only provisioned real partners are available'),
                         { status: 400, code: 'REAL_PARTNER_FIXED' });
   }
   const result = await supervisor('/rooms', 'POST', {
     operationId: operationId(),
     name,
-    memberIds: [realState.partnerId],
-    leaderId: realState.partnerId,
+    memberIds: wanted,
+    leaderId: wanted[0],
   });
   return { roomId: result.roomId };
 }
@@ -335,17 +359,61 @@ async function realCreateRoom(name, participants) {
 async function realSend(input) {
   const room = roomId(input?.groupId);
   const text = limitedText(input?.text, 8000);
-  const mentioned = input?.mentions?.botIds;
-  if (Array.isArray(mentioned) && mentioned.some((id) => id !== realState.partnerId)) {
-    throw Object.assign(new Error('only the provisioned real partner is available'),
-                        { status: 400, code: 'REAL_PARTNER_FIXED' });
+  const detail = await supervisor(`/rooms/${room}`);
+  const memberBots = (detail.members || [])
+    .filter((member) => member.kind === 'bot' && REAL_PARTNER_IDS.has(member.id))
+    .map((member) => member.id);
+  const mentioned = Array.isArray(input?.mentions?.botIds)
+    ? input.mentions.botIds : [];
+  const targets = mentioned.length ? mentioned : memberBots;
+  if (!targets.length || targets.some((id) => !memberBots.includes(id))
+      || new Set(targets).size !== targets.length) {
+    throw Object.assign(new Error('only real partners in this group are available'),
+                        { status: 400, code: 'REAL_PARTNER_NOT_IN_GROUP' });
   }
-  const result = await supervisor(`/rooms/${room}/tasks`, 'POST', {
-    operationId: operationId(),
-    targetId: realState.partnerId,
-    text,
-  });
-  return { ok: true, messageId: result.sourceMessageId, taskId: result.taskId, real: true };
+  const dispatches = [];
+  for (const targetId of targets) {
+    const result = await supervisor(`/rooms/${room}/tasks`, 'POST', {
+      operationId: operationId(),
+      targetId,
+      text,
+    });
+    dispatches.push({ partnerId: targetId, messageId: result.sourceMessageId,
+                      taskId: result.taskId });
+  }
+  return { ok: true, real: true, dispatches };
+}
+
+async function addRealPartner(name) {
+  if (!options.dataDir || !options.addPartnerScript || !options.python) {
+    throw Object.assign(new Error('partner provisioning is not configured'),
+                        { status: 500, code: 'PROVISIONING_UNAVAILABLE' });
+  }
+  let result;
+  try {
+    const child = await execFileAsync(
+      options.python,
+      [options.addPartnerScript, '--data-dir', options.dataDir, '--name', name],
+      {
+        timeout: 30000,
+        env: {
+          PATH: process.env.PATH ?? '/usr/bin:/bin',
+          HOME: process.env.HOME ?? '',
+          PYTHONUNBUFFERED: '1',
+          PYTHONDONTWRITEBYTECODE: '1',
+        },
+        maxBuffer: 256 * 1024,
+      },
+    );
+    result = JSON.parse(child.stdout.trim().split('\n').at(-1));
+  } catch (error) {
+    const detail = String(error?.stderr ?? error?.message ?? '').slice(0, 500);
+    process.stderr.write(`partner provisioning failed: ${error?.code ?? ''} ${detail}\n`);
+    throw Object.assign(new Error('partner provisioning failed'),
+                        { status: 502, code: 'PROVISIONING_FAILED' });
+  }
+  reloadRealPartners();
+  return result;
 }
 
 const server = createServer(async (request, response) => {
@@ -365,7 +433,7 @@ const server = createServer(async (request, response) => {
         base: options.base,
         ...(realState ? {
           projectName: realState.projectName,
-          partnerName: realState.partnerName,
+          partnerNames: realState.partners.map((partner) => partner.name),
           model: realState.model,
         } : {}),
       });
@@ -435,10 +503,11 @@ const server = createServer(async (request, response) => {
           real: {
             projectId: realState.projectId,
             projectName: realState.projectName,
-            partnerId: realState.partnerId,
-            partnerName: realState.partnerName,
             publisherId: realState.publisherId,
             model: realState.model,
+            partners: realState.partners.map((partner) => ({
+              partnerId: partner.id, partnerName: partner.name,
+            })),
           },
         } : {}),
       });
@@ -478,10 +547,10 @@ const server = createServer(async (request, response) => {
       }
       if (MODE === 'real') {
         send(response, 200, {
-          partners: [{
-            id: realState.partnerId, name: realState.partnerName,
+          partners: realState.partners.map((partner) => ({
+            id: partner.id, name: partner.name,
             kind: 'bot', actorKind: 'bot', realRunner: true, real: true,
-          }],
+          })),
         });
         return;
       }
@@ -492,12 +561,13 @@ const server = createServer(async (request, response) => {
       return;
     }
     if (request.method === 'POST' && url.pathname === '/api/preview/partners') {
-      if (MODE === 'real') {
-        send(response, 400, { ok: false, error: { code: 'REAL_PARTNER_FIXED' } });
-        return;
-      }
       const body = await jsonBody(request);
       const name = limitedText(body.name, 100);
+      if (MODE === 'real') {
+        const partner = await addRealPartner(name);
+        send(response, 200, { ok: true, partner, restartRequired: true, real: true });
+        return;
+      }
       const actor = await backend('/v1/actors', 'POST', {
         kind: 'bot', name, externalId: 'preview-ui-' + operationId(), operationId: operationId(),
       });

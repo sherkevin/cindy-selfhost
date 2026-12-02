@@ -1,20 +1,18 @@
-"""Real-model acceptance for the integrated preview.
+"""Reference-only acceptance for the multi-partner real preview.
 
-Requires the operator-approved native Claude Code binary and ANTHROPIC_* model
-environment. The launcher provisions a project/partner and starts the existing
-persistent ``preview_agent.py``. The test drives the browser-facing HTTP routes,
-sends two arbitrary safe tasks, restarts the preview, sends a third task in the
-same group, and verifies that one native session was resumed with the exact
-authorized model.
+The operator model gateway is never copied. These tests use synthetic
+environment values and assert that no file, JSON output, command line or log
+contains them. Actual gateway E2E is intentionally not run here: the runner/
+models reference-only (``model_env = "inherit"``) support is being merged in
+their own scopes.
 
-Run with the backend virtualenv, for example::
+Run with the backend virtualenv:
 
     TMPDIR=/data3/.../tmp \
     CINDY_PREVIEW_PYTHON=/data3/.../venv/bin/python \
     python selfhost/tests/preview_release_real_e2e.py -v
 
-No token, raw room ID, raw job ID or native session ID is written to the
-evidence file.
+No real credential is read or printed.
 """
 import json
 import os
@@ -23,7 +21,6 @@ import socket
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 import urllib.error
 import urllib.request
@@ -32,8 +29,10 @@ import uuid
 ROOT = Path(__file__).resolve().parents[2]
 LAUNCHER = ROOT / "selfhost" / "deploy" / "preview-release.py"
 PYTHON = os.environ.get("CINDY_PREVIEW_PYTHON") or sys.executable
-MODEL = "tencent-cloud/deepseek-v4.1-flash-1017[1m]"
 CLAUDE = os.environ.get("CINDY_PREVIEW_CLAUDE") or "/media/data3/dengkw/ai-stack/bin/claude"
+MODEL = "tencent-cloud/deepseek-v4.1-flash-1017[1m]"
+SYNTH_BASE = "http://127.0.0.1:9"
+SYNTH_TOKEN = "preview-fixture-secret-do-not-use"
 
 
 def free_port():
@@ -46,42 +45,44 @@ def mode(path):
     return path.stat().st_mode & 0o777
 
 
-def model_environment_ready():
-    return bool(
-        os.environ.get("ANTHROPIC_BASE_URL")
-        and (os.environ.get("ANTHROPIC_AUTH_TOKEN") or os.environ.get("ANTHROPIC_API_KEY"))
-        and Path(CLAUDE).is_file()
-        and (ROOT / "selfhost" / "runner" / "preview_agent.py").is_file()
-    )
+def without_model_env(env):
+    return {key: value for key, value in env.items()
+            if key not in ("ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY")}
 
 
-class RealPreviewTest(unittest.TestCase):
+def synthetic_env():
+    return {
+        "ANTHROPIC_BASE_URL": SYNTH_BASE,
+        "ANTHROPIC_AUTH_TOKEN": SYNTH_TOKEN,
+    }
+
+
+class ReferencePreviewTest(unittest.TestCase):
+    events = []
+
     def setUp(self):
-        if not model_environment_ready():
-            self.skipTest("operator model environment or native Claude Code is unavailable")
+        if not Path(CLAUDE).is_file():
+            self.skipTest("native Claude Code is unavailable")
         parent = os.environ.get("CINDY_PREVIEW_REAL_TMP") or tempfile.gettempdir()
-        self.folder = tempfile.TemporaryDirectory(prefix="cindy-preview-real-", dir=parent)
+        self.folder = tempfile.TemporaryDirectory(prefix="cindy-preview-ref-", dir=parent)
         self.addCleanup(self.folder.cleanup)
         self.home = Path(self.folder.name) / "profile"
         self.port = free_port()
         self.ui_port = free_port()
         while self.ui_port == self.port:
             self.ui_port = free_port()
-        self.env = {**os.environ, "CINDY_PREVIEW_PYTHON": PYTHON}
+        self.env = without_model_env({**os.environ, "CINDY_PREVIEW_PYTHON": PYTHON})
         self.started = False
-        self.pids = []
-        self.room = None
-        self.partner_name = None
 
     def tearDown(self):
         if self.started:
             self.run_preview("stop", expect=0)
 
-    def run_preview(self, command, *arguments, expect=0):
+    def run_preview(self, command, *arguments, expect=0, env=None):
         process = subprocess.run(
             [PYTHON, str(LAUNCHER), command, *arguments,
              "--data-dir", str(self.home), "--json"],
-            capture_output=True, text=True, timeout=300, env=self.env,
+            capture_output=True, text=True, timeout=180, env={**self.env, **(env or {})},
         )
         self.assertEqual(process.returncode, expect,
                          f"{command} exit {process.returncode}\n{process.stdout}\n{process.stderr}")
@@ -89,6 +90,16 @@ class RealPreviewTest(unittest.TestCase):
             return json.loads(process.stdout)
         except ValueError:
             self.fail(f"{command} did not return JSON:\n{process.stdout}\n{process.stderr}")
+
+    def init_two_partners(self):
+        result = self.run_preview(
+            "init", "--name", "Reference acceptance",
+            "--port", str(self.port), "--ui-port", str(self.ui_port),
+            "--real", "--claude", CLAUDE,
+            "--partner", "Engineer A", "--partner", "Reviewer B",
+        )
+        self.assertTrue(result["ok"], result)
+        return result
 
     def ui_opener(self):
         import http.cookiejar
@@ -116,179 +127,233 @@ class RealPreviewTest(unittest.TestCase):
         self.assertEqual(status, 200, body)
         return opener, base
 
-    def wait_reply(self, opener, base, marker, timeout=240):
-        deadline = time.monotonic() + timeout
-        last = None
-        while time.monotonic() < deadline:
-            status, result = self.ui_call(opener, base, "POST", "/api/rpc",
-                                          {"action": "group", "args": [self.room]})
-            self.assertEqual(status, 200, result)
-            messages = result["group"]["messages"]
-            last = messages
-            replies = [message for message in messages
-                       if message.get("authorName") == self.partner_name
-                       and marker in (message.get("content") or "")]
-            if replies:
-                return messages
-            time.sleep(1.5)
-        self.fail(f"no partner reply containing {marker}; last messages: {last}")
+    def assert_no_synthetic_secret_in_profile(self):
+        for path in self.home.rglob("*"):
+            if not path.is_file():
+                continue
+            try:
+                data = path.read_bytes()
+            except OSError:
+                continue
+            self.assertNotIn(SYNTH_TOKEN.encode(), data, f"synthetic token leaked into {path}")
+            self.assertNotIn(SYNTH_BASE.encode(), data, f"synthetic URL leaked into {path}")
+            self.assertNotIn(b"ANTHROPIC_AUTH_TOKEN", data, f"credential key leaked into {path}")
+            self.assertNotIn(b"ANTHROPIC_API_KEY", data, f"credential key leaked into {path}")
+            self.assertNotIn(b"ANTHROPIC_BASE_URL", data, f"gateway key leaked into {path}")
 
-    def send(self, opener, base, text):
+    def assert_no_synthetic_secret_in_json(self, value):
+        text = json.dumps(value, ensure_ascii=False)
+        self.assertNotIn(SYNTH_TOKEN, text)
+        self.assertNotIn(SYNTH_BASE, text)
+
+    def test_reference_config_fail_closed_and_multi_partner_ui(self):
+        created = self.init_two_partners()
+        real = created["real"]
+        self.assertEqual(real["modelEnv"], "inherit")
+        self.assertEqual(len(real["partners"]), 2)
+        self.assertEqual([partner["partnerName"] for partner in real["partners"]],
+                         ["Engineer A", "Reviewer B"])
+        self.assertEqual(len(real["checks"]), 2)
+        settings = json.loads((self.home / "runner" / "model-settings.json").read_text())
+        self.assertEqual(settings["model"], MODEL)
+        self.assertEqual(settings["model_env"], "inherit")
+        self.assertEqual(settings["env"], {})
+        for partner_index in (1, 2):
+            config = json.loads((self.home / "runner" / "partners" / f"partner-{partner_index}"
+                                 / "runner.json").read_text())
+            self.assertEqual(config["model_env"], "inherit")
+            self.assertNotIn("ANTHROPIC", json.dumps(config))
+            self.assertTrue(Path(config["settings_file"]).is_file())
+        self.assertFalse(created["real"]["modelEnvStatus"]["baseUrlPresent"])
+        self.assert_no_synthetic_secret_in_json(created)
+
+        # Missing inherited environment must fail before any process starts.
+        started = self.run_preview("start", expect=2)
+        self.assertIn("ANTHROPIC_BASE_URL", started["error"])
+        self.assertFalse((self.home / "run.json").exists())
+        with self.assertRaises(OSError):
+            socket.create_connection(("127.0.0.1", self.port), timeout=0.5).close()
+        partial = self.run_preview("start", expect=2,
+                                   env={"ANTHROPIC_BASE_URL": SYNTH_BASE})
+        self.assertIn("ANTHROPIC_AUTH_TOKEN", partial["error"])
+        self.assertFalse((self.home / "run.json").exists())
+
+        # No-runner mode exercises UI/project/group/dispatch without a model call.
+        started = self.run_preview("start", "--no-runner")
+        self.started = True
+        self.assertTrue(started["ok"], started)
+        self.assertEqual(started["real"]["runnerMode"], "disabled")
+        self.assertTrue(all(not item["running"] for item in started["real"]["runners"]))
+        opener, base = self.login()
+        status, session = self.ui_call(opener, base, "GET", "/api/session")
+        self.assertEqual(status, 200)
+        self.assertEqual(session["mode"], "real")
+        self.assertEqual(len(session["real"]["partners"]), 2)
+        status, partners = self.ui_call(opener, base, "GET", "/api/preview/partners")
+        self.assertEqual(status, 200)
+        self.assertEqual([partner["name"] for partner in partners["partners"]],
+                         ["Engineer A", "Reviewer B"])
+        status, added = self.ui_call(opener, base, "POST", "/api/preview/partners",
+                                     {"name": "Designer C"})
+        self.assertEqual(status, 200, added)
+        self.assertTrue(added["restartRequired"])
+        self.assertEqual(added["partner"]["partnerName"], "Designer C")
+        status, partners = self.ui_call(opener, base, "GET", "/api/preview/partners")
+        self.assertEqual(status, 200)
+        self.assertEqual([partner["name"] for partner in partners["partners"]],
+                         ["Engineer A", "Reviewer B", "Designer C"])
+        config_after_add = json.loads((self.home / "config.json").read_text())
+        self.assertEqual(len(config_after_add["real"]["partners"]), 3)
+        partner_ids = [partner["id"] for partner in partners["partners"]]
+        status, group = self.ui_call(opener, base, "POST", "/api/preview/groups", {
+            "name": "Multi real group", "participants": partner_ids,
+        })
+        self.assertEqual(status, 200, group)
+        room = group["roomId"]
+        status, view = self.ui_call(opener, base, "POST", "/api/rpc",
+                                    {"action": "group", "args": [room]})
+        self.assertEqual(status, 200, view)
+        member_ids = {member["actorId"] for member in view["group"]["members"]}
+        self.assertTrue(set(partner_ids) <= member_ids, view["group"]["members"])
         status, sent = self.ui_call(opener, base, "POST", "/api/rpc", {
             "action": "send",
             "args": [{
-                "groupId": self.room,
-                "text": text,
+                "groupId": room,
+                "text": "Reply with text exactly MULTI_ONE and use an empty mentions array.",
+                "clientId": str(uuid.uuid4()),
+                "mentions": {"botIds": partner_ids},
+            }],
+        })
+        self.assertEqual(status, 200, sent)
+        self.assertEqual(len(sent["dispatches"]), 3, sent)
+        status, tasks = self.ui_call(opener, base, "GET",
+                                     f"/api/preview/tasks?room={room}")
+        self.assertEqual(status, 200)
+        self.assertEqual({task["bot_id"] for task in tasks["executions"]},
+                         set(partner_ids))
+        self.assertTrue(all(task["status"] == "queued" for task in tasks["executions"]))
+        # A group with a subset defaults an unmentioned dispatch to its own members.
+        status, subset_group = self.ui_call(opener, base, "POST", "/api/preview/groups", {
+            "name": "Subset group", "participants": [partner_ids[0]],
+        })
+        self.assertEqual(status, 200, subset_group)
+        status, subset_sent = self.ui_call(opener, base, "POST", "/api/rpc", {
+            "action": "send",
+            "args": [{
+                "groupId": subset_group["roomId"],
+                "text": "Reply with text exactly SUBSET_ONE and use an empty mentions array.",
                 "clientId": str(uuid.uuid4()),
                 "mentions": {"botIds": []},
             }],
         })
-        self.assertEqual(status, 200, sent)
-        self.assertTrue(sent.get("ok"), sent)
-
-    def receipt_events(self):
-        path = self.home / "logs" / "runner-receipt.jsonl"
-        if not path.exists():
-            return []
-        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()
-                if line.strip()]
-
-    def test_real_model_two_tasks_restart_and_resume(self):
-        started_at = time.monotonic()
-        created = self.run_preview(
-            "init", "--name", "Real preview acceptance",
-            "--port", str(self.port), "--ui-port", str(self.ui_port),
-            "--real", "--claude", CLAUDE,
-        )
-        self.assertTrue(created["ok"], created)
-        real = created["real"]
-        self.assertTrue(real["enabled"], real)
-        self.assertEqual(real["model"], MODEL)
-        self.assertEqual(real["check"]["model"], MODEL)
-        self.assertNotIn("ANTHROPIC_", json.dumps(created, ensure_ascii=False))
-        for path in (self.home / "runner" / "model-settings.json",
-                     self.home / "runner" / "runner.token",
-                     self.home / "runner" / "manager.token",
-                     self.home / "runner" / "ui-real.json"):
-            self.assertTrue(path.is_file(), path)
-            self.assertEqual(mode(path), 0o600, path)
-
-        started = self.run_preview("start")
-        self.started = True
-        self.pids.append(started["pid"])
-        self.assertTrue(started["ui"]["healthy"], started)
-        self.assertTrue(started["real"]["runner"]["running"], started["real"])
-        self.assertEqual(started["real"]["model"], MODEL)
-        self.pids.append(started["ui"]["pid"])
-        self.pids.append(started["real"]["runner"]["pid"])
-        status_result = self.run_preview("status")
-        self.assertTrue(status_result["ok"], status_result)
-        self.assertTrue(status_result["real"]["runner"]["running"])
-
-        opener, base = self.login()
-        with opener.open(base + "/", timeout=15) as response:
-            page = response.read().decode("utf-8")
-        self.assertIn("真实模式", page)
-        self.assertIn("preview_agent", page)
-        status, session = self.ui_call(opener, base, "GET", "/api/session")
-        self.assertEqual(status, 200)
-        self.assertEqual(session["mode"], "real")
-        self.partner_name = session["real"]["partnerName"]
-        self.assertEqual(session["real"]["model"], MODEL)
-
-        status, partners = self.ui_call(opener, base, "GET", "/api/preview/partners")
-        self.assertEqual(status, 200)
-        self.assertEqual(len(partners["partners"]), 1)
-        self.assertTrue(partners["partners"][0]["realRunner"])
-
-        status, created_room = self.ui_call(opener, base, "POST", "/api/preview/groups", {
-            "name": "Real acceptance", "participants": [],
-        })
-        self.assertEqual(status, 200, created_room)
-        self.room = created_room["roomId"]
-
-        # Real mode must not offer the synthetic manual executor.
-        status, denied = self.ui_call(opener, base, "POST", "/api/preview/tasks/claim", {})
-        self.assertEqual(status, 403)
-        self.assertEqual(denied["error"]["code"], "REAL_MODE_MANUAL_EXECUTION_DISABLED")
-
-        self.send(opener, base, "Reply with text exactly PREVIEW_REAL_ONE and use an empty mentions array.")
-        self.wait_reply(opener, base, "PREVIEW_REAL_ONE")
-        self.send(opener, base, "Reply with text exactly PREVIEW_REAL_TWO and use an empty mentions array.")
-        self.wait_reply(opener, base, "PREVIEW_REAL_TWO")
-        events = self.receipt_events()
-        self.assertEqual(len(events), 2, events)
-        self.assertTrue(all(event["status"] == "completed" for event in events), events)
-        self.assertTrue(all(event["model"] == MODEL for event in events), events)
-        first_session = {event["sessionHash"] for event in events}
-        self.assertEqual(len(first_session), 1, events)
-
-        # Restart the whole preview, then continue the same room. The persisted
-        # runner lane must resume the same native session.
-        restarted = self.run_preview("restart")
-        self.pids.append(restarted["pid"])
-        self.pids.append(restarted["ui"]["pid"])
-        self.pids.append(restarted["real"]["runner"]["pid"])
-        self.assertTrue(restarted["ui"]["healthy"], restarted)
-        self.assertTrue(restarted["real"]["runner"]["running"], restarted["real"])
-        opener, base = self.login()
-        status, session = self.ui_call(opener, base, "GET", "/api/session")
-        self.assertEqual(status, 200)
-        self.assertEqual(session["mode"], "real")
-        self.send(opener, base, "Reply with text exactly PREVIEW_REAL_THREE and use an empty mentions array.")
-        messages = self.wait_reply(opener, base, "PREVIEW_REAL_THREE")
-
-        events = self.receipt_events()
-        self.assertEqual(len(events), 3, events)
-        self.assertTrue(all(event["status"] == "completed" for event in events), events)
-        self.assertTrue(all(event["model"] == MODEL for event in events), events)
-        sessions = {event["sessionHash"] for event in events}
-        self.assertEqual(len(sessions), 1, events)
-        self.assertEqual(len({event["roomHash"] for event in events}), 1, events)
-        self.assertNotIn(created["real"]["partnerId"], json.dumps(events, ensure_ascii=False))
-        self.assertNotIn(self.room, json.dumps(events, ensure_ascii=False))
-
-        status, tasks = self.ui_call(opener, base, "GET",
-                                     f"/api/preview/tasks?room={self.room}")
-        self.assertEqual(status, 200)
-        self.assertTrue(all(item["status"] == "completed" for item in tasks["executions"]),
-                        tasks)
-        status_result = self.run_preview("status")
-        self.assertTrue(status_result["ok"], status_result)
+        self.assertEqual(status, 200, subset_sent)
+        self.assertEqual([item["partnerId"] for item in subset_sent["dispatches"]],
+                         [partner_ids[0]])
         stopped = self.run_preview("stop")
         self.started = False
         self.assertTrue(stopped["stopped"], stopped)
         self.assertTrue(stopped["uiStopped"], stopped)
-        self.assertTrue(stopped["runnerStopped"], stopped)
-        for pid in self.pids:
-            self.assertFalse(Path(f"/proc/{pid}").exists(), pid)
         for port in (self.port, self.ui_port):
             with self.assertRaises(OSError):
                 socket.create_connection(("127.0.0.1", port), timeout=0.5).close()
-
-        evidence = {
+        self.events.append({
+            "name": "reference",
             "result": "PASS",
-            "mode": "real",
-            "model": MODEL,
-            "nativeHarness": "Claude Code native CLI",
-            "tasks": 3,
-            "markers": ["PREVIEW_REAL_ONE", "PREVIEW_REAL_TWO", "PREVIEW_REAL_THREE"],
-            "restartCount": 1,
-            "oneSessionAcrossRestart": True,
-            "sessionHash": events[0]["sessionHash"],
-            "roomHash": events[0]["roomHash"],
-            "taskHashes": [event["jobHash"] for event in events],
-            "modelReportedByRunner": [event["model"] for event in events],
-            "messagesSeen": len(messages),
-            "manualExecutionRejected": True,
-            "elapsedSeconds": round(time.monotonic() - started_at, 1),
-        }
-        target = os.environ.get("CINDY_PREVIEW_REAL_EVIDENCE")
-        if target:
-            Path(target).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            Path(target).write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + "\n",
-                                    encoding="utf-8")
-        print(json.dumps(evidence, ensure_ascii=False))
+            "partners": ["Engineer A", "Reviewer B", "Designer C"],
+            "partnerAddedFromUI": True,
+            "failClosedWithoutEnv": True,
+            "multiPartnerGroup": True,
+            "multiPartnerDispatch": 3,
+            "subsetDefaultDispatch": 1,
+            "manualExecutionUsed": False,
+        })
+
+    def test_synthetic_env_is_inherited_and_never_serialized(self):
+        created = self.init_two_partners()
+        self.assert_no_synthetic_secret_in_json(created)
+        started = self.run_preview("start", env=synthetic_env())
+        self.started = True
+        self.assertTrue(started["ok"], started)
+        self.assert_no_synthetic_secret_in_json(started)
+        self.assertEqual(started["real"]["runnerMode"], "enabled")
+        self.assertEqual(len(started["real"]["runners"]), 2)
+        runner_pids = [runner["pid"] for runner in started["real"]["runners"]]
+        self.assertTrue(all(runner["running"] for runner in started["real"]["runners"]))
+        for pid in runner_pids:
+            environ = Path(f"/proc/{pid}/environ").read_bytes().decode("utf-8", "replace")
+            cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().decode("utf-8", "replace")
+            self.assertIn("ANTHROPIC_BASE_URL=" + SYNTH_BASE, environ)
+            self.assertIn("ANTHROPIC_AUTH_TOKEN=" + SYNTH_TOKEN, environ)
+            self.assertNotIn(SYNTH_TOKEN, cmdline)
+            self.assertNotIn(SYNTH_BASE, cmdline)
+        self.assert_no_synthetic_secret_in_profile()
+        status = self.run_preview("status")
+        self.assertTrue(status["ok"], status)
+        self.assertEqual(len(status["real"]["runners"]), 2)
+        self.assertTrue(all(item["running"] for item in status["real"]["runners"]))
+
+        restarted = self.run_preview("restart", env=synthetic_env())
+        self.assertTrue(restarted["ok"], restarted)
+        self.assertEqual(len(restarted["real"]["runners"]), 2)
+        self.assertTrue(all(item["running"] for item in restarted["real"]["runners"]))
+        for pid in runner_pids:
+            self.assertFalse(Path(f"/proc/{pid}").exists(), pid)
+        self.assert_no_synthetic_secret_in_profile()
+        stopped = self.run_preview("stop")
+        self.started = False
+        self.assertTrue(stopped["runnerStopped"], stopped)
+        self.assertEqual(sorted(stopped["stoppedRunners"]), [1, 2])
+        for runner in restarted["real"]["runners"]:
+            self.assertFalse(Path(f"/proc/{runner['pid']}").exists())
+        self.events.append({
+            "name": "synthetic",
+            "result": "PASS",
+            "runners": 2,
+            "envInherited": True,
+            "secretSerialized": False,
+            "restartLifecycle": True,
+        })
+
+    def test_ui_added_partner_starts_on_restart(self):
+        created = self.init_two_partners()
+        self.assertEqual(len(created["real"]["partners"]), 2)
+        self.run_preview("start", "--no-runner")
+        self.started = True
+        opener, base = self.login()
+        status, added = self.ui_call(opener, base, "POST", "/api/preview/partners",
+                                     {"name": "Designer C"})
+        self.assertEqual(status, 200, added)
+        self.assertTrue(added["restartRequired"])
+        stopped = self.run_preview("stop")
+        self.started = False
+        self.assertTrue(stopped["stopped"], stopped)
+        started = self.run_preview("start", env=synthetic_env())
+        self.started = True
+        self.assertTrue(started["ok"], started)
+        self.assertEqual(len(started["real"]["partners"]), 3)
+        self.assertEqual(len(started["real"]["runners"]), 3)
+        self.assertTrue(all(item["running"] for item in started["real"]["runners"]))
+        self.assertEqual(sorted(item["index"] for item in started["real"]["runners"]),
+                         [1, 2, 3])
+        self.assert_no_synthetic_secret_in_profile()
+        stopped = self.run_preview("stop")
+        self.started = False
+        self.assertEqual(sorted(stopped["stoppedRunners"]), [1, 2, 3])
+        self.events.append({
+            "name": "ui-add-partner",
+            "result": "PASS",
+            "addedFromUI": True,
+            "runnersAfterRestart": 3,
+        })
+
+    @classmethod
+    def tearDownClass(cls):
+        target = os.environ.get("CINDY_PREVIEW_REFERENCE_EVIDENCE")
+        if target and cls.events:
+            path = Path(target)
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            path.write_text(json.dumps(cls.events, ensure_ascii=False, indent=2) + "\n",
+                            encoding="utf-8")
 
 
 if __name__ == "__main__":

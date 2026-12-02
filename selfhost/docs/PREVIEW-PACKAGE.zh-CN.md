@@ -165,3 +165,35 @@ Host/Web 适配器和 SQLite 数据格式保持不变。包内只增加版本/�
 - 不使用真实模型/云推理；测试只启动空闲 runner 或用测试模式。
 - 包和 profile 权限为 `0600/0700`；归档不包含账号令牌、SMTP/模型网关凭据。
 - 不推送远端、不发布 tag/二进制、不修改总矩阵或台账。
+
+## 8. 本次合成验收结果
+
+本次交付在 data3 临时目录生成并安装离线包，未使用 Docker、真实用户数据、
+3018/3019、外部主机或云推理。规范化产物：
+
+- 版本：`0.1.0-preview.2`（基线 `2dddbd58`）；
+- 归档：`/media/data3/dengkw/projects/cindy-selfhost-work/releases/selfhost-v0.1.0-preview.2/aindy-browser-preview-0.1.0-preview.2.tar.gz`；
+- 源码 commit、归档 SHA-256、字节数和包内文件数以同一目录的
+  `verification.json` 和 `build.json` 为准（本文件随包发布，不能在自身中
+  固化包含自身的归档哈希）。
+
+验收命令（合成 profile 位于 data3 临时目录）：
+
+```sh
+TMPDIR=/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/tmp/preview-package-e2e \
+CINDY_PREVIEW_BACKUP_TMP=$TMPDIR \
+CINDY_PREVIEW_PYTHON=/media/data3/dengkw/projects/cindy-selfhost-work/verify/venv/bin/python \
+python selfhost/tests/preview_package_e2e.py -v
+```
+
+结果：`Ran 1 test ... OK`。合成数据为 1 个项目、1 个群、2 条消息、1 个已完成
+任务；升级、重复升级、回退、在途任务拒绝、不兼容格式拒绝、损坏归档拒绝、
+中途失败重试和备份恢复/启动全部通过。证据：
+
+- `/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/release/preview-package-e2e-20261202.log`
+- `/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/release/evidence-preview-package.json`
+- `/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/release/preview-package-artifact-verify.log`
+
+后备 UI 由 Node 进程提供并实际访问页面与群 API；原版 renderer 未随包提供，
+按第 5 节准备。归档只包含开源源码/许可证/清单，不含账号、数据库、令牌、
+模型环境或 Claude 二进制。

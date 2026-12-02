@@ -917,8 +917,9 @@ def _command_link_partner_locked(args):
     committed = False
     partner_index = None
     try:
+        supervisor = Supervisor(store)  # Its schema initialization must precede the transaction.
         store.db.execute("BEGIN IMMEDIATE")
-        project = Supervisor(store).project(real["projectId"])
+        project = supervisor.project(real["projectId"])
         if project["owner"] != account.get("actorId"):
             raise LauncherError("预览账号不是该项目 owner，拒绝关联。")
         actor = store.actor(actor_id)

@@ -82,6 +82,14 @@ CREATE TABLE IF NOT EXISTS room_settings (
 CREATE TABLE IF NOT EXISTS room_assistants (
     room TEXT PRIMARY KEY REFERENCES rooms(id), actor TEXT NOT NULL REFERENCES actors(id)
 );
+CREATE TABLE IF NOT EXISTS account_devices (
+    actor TEXT NOT NULL REFERENCES actors(id), device TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '', updated TEXT NOT NULL, PRIMARY KEY(actor, device)
+);
+CREATE TABLE IF NOT EXISTS room_assistant_devices (
+    room TEXT NOT NULL REFERENCES rooms(id), member TEXT NOT NULL REFERENCES actors(id),
+    device TEXT NOT NULL, updated TEXT NOT NULL, PRIMARY KEY(room, member)
+);
 CREATE TABLE IF NOT EXISTS members (
     room TEXT NOT NULL REFERENCES rooms(id), actor TEXT NOT NULL REFERENCES actors(id),
     role TEXT NOT NULL, PRIMARY KEY(room,actor)
@@ -201,6 +209,11 @@ class Store:
         # §9 group Cindy: every group gets one public assistant member. The flag keeps the
         # existing small-group behaviour unchanged until the assistant slice ships.
         self.group_assistant = os.environ.get("AINDY_GROUP_ASSISTANT") == "1"
+        # §9's second half: each member runs the group Cindy on a computer they choose. The
+        # deployment names the capability only when both halves are on; without it the turn
+        # is claimed the earlier way, by the account itself.
+        self.group_assistant_device = (self.group_assistant
+                                       and os.environ.get("AINDY_GROUP_ASSISTANT_DEVICE") == "1")
         self.assistant_actor_id = GROUP_ASSISTANT_ID
         from auth import EmailAuth
         self.auth = EmailAuth(self)
@@ -270,6 +283,63 @@ class Store:
     def is_assistant_actor(self, actor):
         """Whether this actor is some group's public assistant, which no account owns."""
         return bool(self.db.execute("SELECT 1 FROM room_assistants WHERE actor=?", (actor,)).fetchone())
+
+    def note_device(self, actor, device, name=""):
+        """Remember a computer this account signed in on, so it can be offered by name."""
+        check(isinstance(device, str) and 0 < len(device) <= 256, "INVALID_PARAMS")
+        name = string(name, 160) if name else ""
+        self.db.execute("""INSERT INTO account_devices VALUES(?,?,?,?)
+            ON CONFLICT(actor,device) DO UPDATE SET name=excluded.name,updated=excluded.updated""",
+            (actor, device, name, now()))
+
+    def assistant_computers(self, actor):
+        """The account's own computers as `{id,name}`; a session device is always one of them."""
+        names = {row["device"]: row["name"] for row in self.db.execute(
+            "SELECT device,name FROM account_devices WHERE actor=?", (actor,))}
+        for row in self.db.execute("SELECT DISTINCT device FROM login_sessions WHERE actor=? ORDER BY device",
+                                   (actor,)):
+            names.setdefault(row["device"], "")
+        return [{"id": device, "name": name or device} for device, name in names.items()]
+
+    def assistant_device_for(self, room, member):
+        """The computer this member chose for the group's Cindy here, or None."""
+        row = self.db.execute("SELECT device FROM room_assistant_devices WHERE room=? AND member=?",
+                              (room, member)).fetchone()
+        return row["device"] if row else None
+
+    def bind_assistant_device(self, room, user, device, *, from_desktop=False):
+        """Choose the member's own computer for the group Cindy (§9 device binding)."""
+        check(self.group_assistant_device, "UNSUPPORTED_CAPABILITY")
+        check(not self.direct_room(room), "FIXED_DIRECT_ROOM", 403)
+        self.role(room, user)
+        check(self.assistant_for(room) is not None, "ASSISTANT_NOT_ENABLED", 409)
+        device = string(device, 256)
+        owned = {row["id"] for row in self.assistant_computers(user)}
+        check(from_desktop or device in owned, "DEVICE_NOT_OWNED", 403)
+        self.note_device(user, device)
+        self.db.execute("""INSERT INTO room_assistant_devices VALUES(?,?,?,?)
+            ON CONFLICT(room,member) DO UPDATE SET device=excluded.device,updated=excluded.updated""",
+            (room, user, device, now()))
+        # The choice itself releases what waited for it (§9: the request continues).
+        self.work.release_waits(room, user)
+        return {"assistantDeviceId": device}
+
+    def assistant_notice(self, room, actor, member, reason):
+        """Tell the requester that the group Cindy waits for their computer (§9, non-terminal)."""
+        stamp, mid = now(), uid()
+        self.db.execute("UPDATE rooms SET seq=seq+1,updated=? WHERE id=?", (stamp, room))
+        seq = self.db.execute("SELECT seq FROM rooms WHERE id=?", (room,)).fetchone()[0]
+        body = {"id": mid, "seq": str(seq), "authorId": actor,
+                "author": {"kind": "bot", "name": self.actor(actor)["name"]},
+                "content": [{"type": "card", "namespace": "cindy.group-assistant", "schemaRevision": 1,
+                             "fallback": "Cindy needs a computer to answer this",
+                             "data": {"type": "executor_unavailable", "requesterId": member,
+                                      "reason": reason}}],
+                "createdAt": stamp, "deleted": False, "revision": 1, "threadRootId": None,
+                "mentions": [], "reactions": [], "replyCount": 0}
+        self.db.execute("INSERT INTO messages VALUES(?,?,?,?,?)", (room, mid, seq, None, encode(body)))
+        self.emit("conversation:"+room, "message.created", mid, {"message": body})
+        return body
 
     @contextmanager
     def transaction(self, write=False):
@@ -623,7 +693,7 @@ class Store:
                       {"homeDeviceId": home, "disabled": disabled})
         return {"homeDeviceId": home}
 
-    def create_room(self, user, body):
+    def create_room(self, user, body, *, device=None, desktop=False):
         if body.get("kind") == "direct":
             check(set(body) == {"kind","operationId","name","participants","sourceId"})
             bot = self.owned_bot(user,body.get("sourceId"))["id"]
@@ -653,6 +723,10 @@ class Store:
         self.db.executemany("INSERT INTO members VALUES(?,?,'member')", [(room, a) for a in ids])
         if self.group_assistant:
             self._ensure_assistant(room)
+        # A desktop that creates a group has already named the computer it runs on; a member
+        # joining from another client chooses one later (§9 device binding).
+        if self.group_assistant_device and desktop and device:
+            self.bind_assistant_device(room, user, device, from_desktop=True)
         self.emit("actor:"+user, "membership.changed", room)
         self.emit("conversation:"+room, "conversation.updated", room)
         return {"id": room}
@@ -1155,11 +1229,17 @@ class Store:
         reads = self.db.execute("""SELECT r.thread,r.seq,f.following,r.notification_mode FROM reads r
             LEFT JOIN thread_follows f ON f.room=r.room AND f.actor=r.actor AND f.thread=r.thread
             WHERE r.room=? AND r.actor=?""", (room,actor))
-        return {"room": self.room_view(row), "members": self.members(room,include_banned=True),
-                "messages": self.page(room, {"all":"true"}, actor), "cursor": str(self.cursor("conversation:"+room)),
-                "reads": [{"thread_key": r[0], "read_seq": str(r[1]),
-                           **({"following": bool(r[2])} if r[2] is not None else {}),
-                           **({"muted": r[3] == "none", "notification_scope": r[3] if r[3] in ("all", "mentions") else None} if r[0] == "main" and r[3] is not None else {})} for r in reads]}
+        view = self.room_view(row)
+        result = {"room": view, "members": self.members(room,include_banned=True),
+                  "messages": self.page(room, {"all":"true"}, actor), "cursor": str(self.cursor("conversation:"+room)),
+                  "reads": [{"thread_key": r[0], "read_seq": str(r[1]),
+                             **({"following": bool(r[2])} if r[2] is not None else {}),
+                             **({"muted": r[3] == "none", "notification_scope": r[3] if r[3] in ("all", "mentions") else None} if r[0] == "main" and r[3] is not None else {})} for r in reads]}
+        if self.group_assistant_device and view["kind"] == "group":
+            # §9: each member sees their own computers and the one this group is bound to.
+            result["assistantComputers"] = self.assistant_computers(actor)
+            view["assistant_device_id"] = self.assistant_device_for(room, actor)
+        return result
 
     def read(self, room, actor, body):
         check(not set(body)-{"operationId","readSeq","threadRootId","following","notificationMode"}, "UNSUPPORTED_CAPABILITY", 400)

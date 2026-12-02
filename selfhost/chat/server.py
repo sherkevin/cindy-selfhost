@@ -18,9 +18,9 @@ from auth import RateLimited
 from store import ApiError, Store, check, digest, encode, natural, string
 
 
-def route(store, user, actor, method, parts, query, body, device=None):
+def route(store, user, actor, method, parts, query, body, device=None, desktop=False):
     if parts == ["executions","claim"] and method == "POST":
-        return store.work.claim(actor, body, user)
+        return store.work.claim(actor, body, user, device)
     if parts == ["executions","availability"] and method == "POST":
         check(user == actor, "FORBIDDEN", 403)
         return store.work.availability(user, body)
@@ -52,6 +52,9 @@ def route(store, user, actor, method, parts, query, body, device=None):
                                  # §9: every group carries one public Cindy. Without the
                                  # device capability the client offers no computer choice.
                                  **({"groupAssistant":1} if store.group_assistant else {}),
+                                 # §9 device binding: without it a desktop offers no computer
+                                 # choice and claims nothing for the group's Cindy.
+                                 **({"groupAssistantDevice":1} if store.group_assistant_device else {}),
                                  **({"groupMemberInvites":1} if store.share_invites else {})}}
     if parts == ["conversation-list-state"] and method == "GET":
         return store.list_states(user,actor,query)
@@ -76,7 +79,7 @@ def route(store, user, actor, method, parts, query, body, device=None):
     if parts == ["conversations"]:
         if method == "POST":
             check(actor == user, "FORBIDDEN", 403)
-            return store.create_room(user, body)
+            return store.create_room(user, body, device=device, desktop=desktop)
         size = natural(query.get("limit", 100), 100)
         check(size > 0)
         rows = store.db.execute("""SELECT r.* FROM rooms r JOIN members m ON m.room=r.id
@@ -91,6 +94,12 @@ def route(store, user, actor, method, parts, query, body, device=None):
     if resource == "list-state" and not tail and method == "POST":
         return store.set_list_state(room,user,actor,body)
     role = store.participant(room, actor, parts)
+    if resource == "assistant-device" and not tail and method == "POST":
+        # §9: the member chooses which of their own computers runs the group's Cindy here.
+        check(actor == user, "FORBIDDEN", 403)
+        check(not set(body)-{"operationId","deviceId"}, "UNSUPPORTED_CAPABILITY")
+        check("deviceId" in body, "INVALID_PARAMS")
+        return store.bind_assistant_device(room, user, body["deviceId"])
     if resource == "executions" and len(tail) == 1 and method == "POST":
         return store.work.update(room, actor, tail[0], body, user)
     if resource == "executions" and len(tail) == 2 and tail[1] == "control" and method == "POST":
@@ -179,6 +188,8 @@ def build_app(path, *, delivery=None, region=None, objects=None, share_config=No
         check(scheme.lower() == "bearer", "INVALID_TOKEN", 401)
         user = store.authenticate(token)
         device = store.auth.device(token)
+        # The desktop names itself on every call; a phone does not, and picks a computer later.
+        desktop = request.headers.get("X-Chat-Desktop") == "1"
         actor = request.headers.get("X-Chat-Actor", user)
         actor_row = store.actor(actor)
         parts = request.match_info["resource"].split("/")
@@ -236,13 +247,17 @@ def build_app(path, *, delivery=None, region=None, objects=None, share_config=No
                         check(not store.dissolution(parts[1]),"CONVERSATION_DISSOLVED",409)
                     if request.method == "POST" and len(parts)==3 and parts[2]=="dissolve":
                         check(role=="owner","OWNER_REQUIRED",403)
+            if assistant_act and write and len(parts) == 4 and parts[2] == "executions":
+                # §9: a replay of an already-claimed turn must come from the same requester and
+                # the same bound computer, even when it returns the stored receipt.
+                store.work.authorize_assistant_execution(parts[1], actor, parts[3], user, device)
             if receipt:
                 key = (actor,request.path,operation)
                 previous = store.db.execute("SELECT hash,result FROM receipts WHERE actor=? AND path=? AND op=?",key).fetchone()
                 if previous:
                     check(previous[0] == fingerprint, "OPERATION_CONFLICT", 409)
                     return web.json_response(json.loads(previous[1]),headers=response_headers)
-            result = route(store,user,actor,request.method,parts,request.query,body,device)
+            result = route(store,user,actor,request.method,parts,request.query,body,device,desktop)
             if receipt:
                 store.db.execute("INSERT INTO receipts VALUES(?,?,?,?,?)",(*key,fingerprint,encode(result)))
         return web.json_response(result,headers=response_headers)

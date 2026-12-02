@@ -1,6 +1,7 @@
 """§9: one public Cindy per group, its switch, dispatch and requester-only stop."""
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -11,11 +12,16 @@ from server import build_app
 from store import Store, uid
 
 
-class GroupAssistant(unittest.IsolatedAsyncioTestCase):
+class AssistantFixture(unittest.IsolatedAsyncioTestCase):
+    device_mode = False
+    share_config = None
+
     async def asyncSetUp(self):
         # The deployment declares the assistant for all clients at once; without the flag the
         # old small-group dispatch stays in place.
-        env = mock.patch.dict(os.environ, {"AINDY_GROUP_ASSISTANT": "1"})
+        env = mock.patch.dict(os.environ, {
+            "AINDY_GROUP_ASSISTANT": "1",
+            "AINDY_GROUP_ASSISTANT_DEVICE": "1" if self.device_mode else ""})
         env.start()
         self.addCleanup(env.stop)
         folder = tempfile.TemporaryDirectory()
@@ -33,7 +39,7 @@ class GroupAssistant(unittest.IsolatedAsyncioTestCase):
                                         {"kind": "group", "name": "Assistant room",
                                          "participants": self.bots})["id"]
         self.join(self.other)
-        self.client = TestClient(TestServer(build_app(self.path)))
+        self.client = TestClient(TestServer(build_app(self.path, share_config=self.share_config)))
         await self.client.start_server()
         self.addAsyncCleanup(self.client.close)
 
@@ -46,10 +52,14 @@ class GroupAssistant(unittest.IsolatedAsyncioTestCase):
         finally:
             other.db.close()
 
-    async def request(self, method, path, data=None, *, user=None, bot=None, status=200):
+    async def request(self, method, path, data=None, *, user=None, bot=None, status=200,
+                      desktop=False):
         headers = {"Authorization": "Bearer " + (user or self.owner)["token"]}
         if bot:
             headers["X-Chat-Actor"] = bot
+        if desktop:
+            # The desktop names itself on every call; a phone leaves this off.
+            headers["X-Chat-Desktop"] = "1"
         kwargs = {"headers": headers}
         if data is not None:
             kwargs["json"] = data
@@ -61,8 +71,8 @@ class GroupAssistant(unittest.IsolatedAsyncioTestCase):
     async def post(self, path, data, **options):
         return await self.request("POST", path, data, **options)
 
-    async def snapshot(self):
-        return await self.request("GET", f"conversations/{self.room}/snapshot")
+    async def snapshot(self, user=None):
+        return await self.request("GET", f"conversations/{self.room}/snapshot", user=user)
 
     async def executions(self):
         return await self.request("GET", f"conversations/{self.room}/executions")
@@ -90,6 +100,8 @@ class GroupAssistant(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(found), 1)
         return found[0]
 
+
+class GroupAssistant(AssistantFixture):
     async def test_group_starts_with_one_public_cindy(self):
         assistant = await self.assistant()
         self.assertEqual((assistant["name"], assistant["displayName"], assistant["kind"]),
@@ -217,3 +229,111 @@ class GroupAssistant(unittest.IsolatedAsyncioTestCase):
         self.assertIn(assistant["id"],
                       {member["id"] for member in (await self.snapshot())["members"]})
         self.assertGreaterEqual(room["revision"], 1)
+
+
+class GroupAssistantDevice(AssistantFixture):
+    """§9 device binding: a member's own computers run the group Cindy they asked."""
+
+    device_mode = True
+    share_config = (b"k" * 32, {"global": "https://chat.example.test"})
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        owner, other = self.owner["actorId"], self.other["actorId"]
+        self.owner = self.session(owner, "device-a")
+        self.owner_alt = self.session(owner, "device-b")
+        self.other = self.session(other, "device-c")
+
+    def session(self, actor, device):
+        # A signed-in account has an email identity; `create_user` makes only the chat actor.
+        if not self.db.db.execute("SELECT 1 FROM login_emails WHERE actor=?", (actor,)).fetchone():
+            self.db.auth.enroll(actor + "@example.test", actor=actor)
+        stamp = int(time.time())
+        return {"actorId": actor,
+                "token": self.db.auth.issue(uid(), actor, device, stamp, stamp + 3600)["accessToken"]}
+
+    async def test_desktop_offers_only_this_accounts_computers(self):
+        me = await self.request("GET", "me")
+        self.assertEqual(me["capabilities"].get("groupAssistantDevice"), 1)
+        self.assertEqual(me["deviceId"], "device-a")
+        page = await self.snapshot()
+        # Nothing bound yet: each member sees their own computers, not the group's others'.
+        self.assertIsNone(page["room"]["assistant_device_id"])
+        self.assertEqual({row["id"] for row in page["assistantComputers"]},
+                         {"device-a", "device-b"})
+        joined = await self.snapshot(user=self.other)
+        self.assertEqual({row["id"] for row in joined["assistantComputers"]}, {"device-c"})
+
+    async def test_turn_waits_for_the_requester_to_name_a_computer(self):
+        assistant = await self.assistant()
+        await self.message("What is the status?")
+        # No computer is bound, so the turn is held rather than run on some machine.
+        self.assertIsNone(await self.claim(assistant["id"]))
+        self.assertEqual([row["status"] for row in await self.executions()], ["needs_input"])
+        page = await self.snapshot()
+        cards = [block for row in page["messages"] if row["authorId"] == assistant["id"]
+                 for block in row["content"]
+                 if block.get("namespace") == "cindy.group-assistant"]
+        self.assertEqual(len(cards), 1)
+        self.assertEqual(cards[0]["data"], {"type": "executor_unavailable",
+                                            "requesterId": self.owner["actorId"],
+                                            "reason": "unbound"})
+        # Another member choosing a computer does not stand in for the person who asked.
+        await self.post(f"conversations/{self.room}/assistant-device",
+                        {"operationId": uid(), "deviceId": "device-c"}, user=self.other)
+        self.assertEqual([row["status"] for row in await self.executions()], ["needs_input"])
+        # The requester names their own computer; the held turn becomes runnable there.
+        bound = await self.post(f"conversations/{self.room}/assistant-device",
+                                {"operationId": uid(), "deviceId": "device-a"})
+        self.assertEqual(bound, {"assistantDeviceId": "device-a"})
+        self.assertEqual([row["status"] for row in await self.executions()], ["queued"])
+        self.assertEqual((await self.snapshot())["room"]["assistant_device_id"], "device-a")
+        # The same account's other computer is not the one chosen for this group.
+        self.assertIsNone(await self.claim(assistant["id"], user=self.owner_alt))
+        claimed = await self.claim(assistant["id"])
+        self.assertEqual(claimed["executor"], {"deviceId": "device-a"})
+        await self.complete(claimed, "All good.")
+
+    async def test_binding_refuses_a_computer_the_account_does_not_have(self):
+        await self.post(f"conversations/{self.room}/assistant-device",
+                        {"operationId": uid(), "deviceId": "device-x"},
+                        status=403)
+
+    async def test_switching_off_cancels_a_request_waiting_for_a_computer(self):
+        assistant = await self.assistant()
+        await self.message("Wait for me")
+        self.assertIsNone(await self.claim(assistant["id"]))
+        self.assertEqual([row["status"] for row in await self.executions()], ["needs_input"])
+        room = (await self.snapshot())["room"]
+        await self.request("PATCH", f"conversations/{self.room}",
+                           {"operationId": uid(), "expectedRevision": room["revision"],
+                            "assistant": False})
+        self.assertEqual([row["status"] for row in await self.executions()], ["cancelled"])
+        self.assertNotIn(assistant["id"],
+                         {member["id"] for member in (await self.snapshot())["members"]})
+
+    async def test_desktop_group_starts_bound_to_this_computer(self):
+        room = (await self.post("conversations",
+                                {"kind": "group", "operationId": uid(),
+                                 "name": "Desk room", "participants": [self.bots[0]]},
+                                desktop=True))["id"]
+        page = await self.request("GET", f"conversations/{room}/snapshot")
+        self.assertIs(page["room"]["assistant"], True)
+        self.assertEqual(page["room"]["assistant_device_id"], "device-a")
+
+    async def test_joining_from_the_desktop_binds_that_computer(self):
+        host = self.db.create_user("Host")
+        host_login = self.session(host["actorId"], "device-host")
+        bot = self.db.register_bot(host["actorId"], {"kind": "bot", "name": "Host helper",
+                                                    "externalId": "host-helper"})["id"]
+        room = self.db.create_room(host["actorId"], {"kind": "group", "name": "Host room",
+                                                    "participants": [bot]})["id"]
+        invite = await self.post(f"conversations/{room}/invite-links",
+                                 {"operationId": uid()}, user=host_login)
+        joiner = self.db.create_user("Joiner")
+        join_login = self.session(joiner["actorId"], "device-j")
+        await self.post("invite-links/accept",
+                        {"token": invite["token"], "operationId": uid()},
+                        user=join_login, desktop=True)
+        page = await self.request("GET", f"conversations/{room}/snapshot", user=join_login)
+        self.assertEqual(page["room"]["assistant_device_id"], "device-j")

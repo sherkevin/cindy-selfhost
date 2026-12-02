@@ -24,4 +24,4 @@ cd selfhost/chat
 AINDY_GROUP_ASSISTANT=1 python -m unittest -v test_group_assistant
 ```
 
-边界：本片不声明 `groupAssistantDevice`，不提供 `assistantComputers`、`/assistant-device` 或设备绑定后的等待提示；固定桌面端在该能力缺失时不会领取公共 Cindy 的回合，因此这个部署开关默认关闭，只适用于由受控执行器领取的部署。真实桌面/手机图形界面、设备选择、真实模型与人工验收未做，矩阵维持 10/13/57。
+边界：本片自身不声明 `groupAssistantDevice`，固定桌面端在该能力缺失时不会领取公共 Cindy 的回合，因此这个部署开关默认关闭，只适用于由受控执行器领取的部署。每成员选择执行电脑、`assistantComputers`、`/assistant-device` 与未绑定等待提示见第二片 [群里的 Cindy：每位成员选择执行电脑](GROUP-ASSISTANT-DEVICE.zh-CN.md)：开启 `AINDY_GROUP_ASSISTANT_DEVICE=1` 后 `/me` 才声明该能力。真实桌面/手机图形界面、设备选择、真实模型与人工验收未做，矩阵维持 10/13/57。

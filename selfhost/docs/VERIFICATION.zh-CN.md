@@ -304,3 +304,15 @@ A05 由「未验」升为「局部」，矩阵 **10 已验 / 13 局部 / 57 未�
 验证：专项 `test_owned_running_stop` 19/19（继承单发言 16 项 + 新增 3 项，81.437 秒）；受影响 8 模块 98/98（合同、计划、单发言、跳过、新停止、工作队列、运行控制、群助手，414.697 秒）；固定 v0.1.150 未修改移动客户端在真实回环 HTTPS/SQLite 上 42 次请求 PASS（本人停止、取消前不并发下一位、迟到回复 409、下一位继续、他人伙伴受保护）；随后完整后端 **31 模块 / 247 项全部通过，0 失败、0 跳过（1021.876 秒）**。执行器为合成 worker，无真机图形界面、真实模型或人工验收。[本人停止运行中发言](../chat/OWNED-RUNNING-STOP.zh-CN.md) · [机器可读结果](../tests/owned-running-stop-20261202.json)
 
 复跑：在仓库根执行 `python selfhost/tests/upstream_owned_running_stop.py --upstream <固定 v0.1.150 checkout> --esbuild <esbuild>`；在 `selfhost/chat` 执行 `python -m unittest -v test_owned_running_stop`。
+
+## 2026-12-02 群里的 Cindy：每位成员选择执行电脑（§9 第二片）
+
+固定 v0.1.150 的协议（`docs/dev-rules/protocol-compatibility/group-assistant-device.md`）要求：`/me` 声明 `capabilities.groupAssistantDevice: 1`；群快照给本人 `room.assistant_device_id` 与 `assistantComputers`；桌面建群或加群带 `X-Chat-Desktop: 1`，服务端只从已认证会话取设备；群设置提交 `POST /conversations/:roomId/assistant-device`（`operationId`、`deviceId`）；首次执行尚未指定电脑时，服务端保留请求并发 `unbound` 提示，选择电脑后原请求继续；其他群成员和其他群的设置各自独立。
+
+实现（部署开关 `AINDY_GROUP_ASSISTANT_DEVICE=1`，需同时开启 `AINDY_GROUP_ASSISTANT=1`）：新增 `account_devices` 与 `room_assistant_devices` 两张表，迁移为原地新增；`assistant_computers` 合并账号登录会话与桌面报告过名字的设备，快照只返回本人的电脑；绑定路由只接受会话本人、群成员、已启用 Cindy 的群，普通请求只能绑定本账号已有的设备，桌面建群/加群在 `X-Chat-Desktop: 1` 时自动绑定会话设备；公共 Cindy 的领取只由请求人发起，且仅在领取设备等于该群为该成员绑定的电脑时成功，未绑定的回合置 `needs_input`、写一条 `cindy.group-assistant` 的 `executor_unavailable` 卡片（`requesterId` 为请求人、`reason: unbound`），绑定后 `release_waits` 放行本人该群全部等待请求；执行视图记录并返回 `executor.deviceId`；已领取租约的重复 claim 与 heartbeat/complete 等写入都要求同一设备，且在返回幂等回执前校验；升级前 `device` 为空的旧租约继续；等待中的 `needs_input` 可由请求人直接取消（不再进入无租约的 `stopping`），关闭 Cindy 时也一并取消。
+
+验证（最终代码）：专项 `GroupAssistantDevice` 6/6（27.337 秒；能力位与本人设备、未绑定等待与卡片、绑定后放行且只在绑定设备领取、同账号另一设备领取为 null、拒绝非本人设备、桌面建群与加群自动绑定、关闭开关取消等待）；独立复核 `AssistantDeviceReview` 2/2（8.939 秒；另一设备重放 claim 与 heartbeat 均 403，等待项停止即取消且绑定后不复活），复核先在隔离快照上复现两项失败再修复；模块 `test_group_assistant` 12/12，连同复核模块 14/14（66.203 秒）；受影响后端 10 模块 92/92（418.311 秒）；固定 v0.1.150 未修改移动客户端在真实回环 HTTPS/SQLite 上 45 次请求 PASS（能力与设备、快照电脑列表、`assistantDeviceWaits`、其他成员不可见、原生 `assistantDevice` 绑定放行、仅绑定设备领取并带 `executor.deviceId`、回答投影为 Cindy），首片原生脚本 56 次请求仍 PASS；随后完整后端 **32 模块 / 255 项全部通过，0 失败、0 跳过（1149.601 秒）**。执行器为合成 worker。[群里的 Cindy：每位成员选择执行电脑](../chat/GROUP-ASSISTANT-DEVICE.zh-CN.md) · [机器可读结果](../tests/group-assistant-device-20261202.json)
+
+边界：未实现 `reason: 'offline'`（服务端没有独立在线状态目录，只以哪台电脑来领取为信号）；等待中的 `needs_input` 没有超时，上游也把 `unclaimed_timeout` 限定在 `queued`，属已知服务端遗留。真实桌面/手机图形界面的电脑选择与卡片、真机、真实模型与人工验收未做；矩阵维持 **10 已验 / 13 局部 / 57 未验**。
+
+复跑：在仓库根执行 `python selfhost/tests/upstream_group_assistant_device.py --upstream <固定 v0.1.150 checkout> --node <node> --esbuild <esbuild>`；在 `selfhost/chat` 执行 `AINDY_GROUP_ASSISTANT=1 AINDY_GROUP_ASSISTANT_DEVICE=1 python -m unittest -v test_group_assistant.GroupAssistantDevice`。

@@ -101,7 +101,7 @@ class Invitations:
                 "expiresAt":None,"reusable":True,"avatar":None,"memberCount":len(members),
                 "memberAvatars":[{"avatar":m["avatar"],"initial":m["name"][:1]} for m in members[:5]]}
 
-    def accept(self, row, user, op):
+    def accept(self, row, user, op, *, device=None, desktop=False):
         check(not self.store.banned(row["room"],user),"MEMBER_BANNED",403)
         receipt = self.db.execute("SELECT token_hash FROM chat_invite_accepts WHERE account=? AND op=?",(user,op)).fetchone()
         if receipt:
@@ -115,6 +115,11 @@ class Invitations:
                 self.store.emit("conversation:"+room,"membership.changed",user)
                 self.store.emit("actor:"+user,"membership.changed",room)
             self.db.execute("INSERT INTO chat_invite_accepts VALUES(?,?,?)",(user,op,row["token_hash"]))
+        if (self.store.group_assistant_device and desktop and device
+                and self.store.assistant_for(row["room"]) is not None):
+            # A desktop joining a group runs the group Cindy on the computer it is on (§9),
+            # unless the member later chooses another one.
+            self.store.bind_assistant_device(row["room"], user, device, from_desktop=True)
         return {"groupId":row["room"]}
 
     def share(self, row, actor, user, reference, base):
@@ -157,7 +162,7 @@ def install_invitations(app, store, *, config=None, realm=None):
         user = store.authenticate(token)
         actor = request.headers.get("X-Chat-Actor",user)
         check(store.actor(actor)["owner"] == user,"ACTOR_NOT_OWNED",403)
-        return user, actor
+        return user, actor, store.auth.device(token)
 
     async def payload(request):
         check(request.content_type == "application/json","INVALID_CONTENT_TYPE",415)
@@ -169,7 +174,7 @@ def install_invitations(app, store, *, config=None, realm=None):
         return body
 
     async def command(request):
-        user,actor = identity(request)
+        user,actor,device = identity(request)
         body = await payload(request)
         action = request.match_info.route.name
         with store.transaction(True):
@@ -186,7 +191,9 @@ def install_invitations(app, store, *, config=None, realm=None):
                     result = service.preview(row,actor)
                 elif action == "invite-accept":
                     check(actor == user,"FORBIDDEN",403)
-                    result = service.accept(row,user,string(body["operationId"],200))
+                    result = service.accept(row,user,string(body["operationId"],200),
+                                            device=device,
+                                            desktop=request.headers.get("X-Chat-Desktop") == "1")
                 else:
                     role = store.role(room,actor)
                     check(role in ("owner","admin") or actor == row["inviter"],"FORBIDDEN",403)
@@ -209,7 +216,7 @@ def install_invitations(app, store, *, config=None, realm=None):
         base,_ = share_origin(request)
         body = await payload(request)
         with store.transaction(True):
-            user,_ = identity(request)
+            user,_,_ = identity(request)
             actor = body.get("actorId")
             check(isinstance(actor,str) and store.actor(actor)["owner"] == user,"ACTOR_NOT_OWNED",403)
             check(body.get("kind") == "chat-invite" and body.get("includeAttribution") is True and
@@ -225,7 +232,7 @@ def install_invitations(app, store, *, config=None, realm=None):
 
     async def notify(request):
         share_origin(request)
-        user,_ = identity(request)
+        user,_,_ = identity(request)
         row = service.by_share(request.match_info["share"])
         check(row["account"] == user,"FORBIDDEN",403)
         check(row["revoked"],"INVITATION_STILL_ACTIVE",409)

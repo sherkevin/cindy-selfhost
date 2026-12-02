@@ -10,7 +10,7 @@ WORK_TABLE = """CREATE TABLE IF NOT EXISTS group_work (
     bot TEXT NOT NULL REFERENCES actors(id), source TEXT NOT NULL REFERENCES messages(id),
     requested_by TEXT NOT NULL REFERENCES actors(id), lane TEXT NOT NULL, seq INTEGER NOT NULL,
     depth INTEGER NOT NULL, status TEXT NOT NULL, epoch INTEGER NOT NULL DEFAULT 0,
-    executor TEXT, expires REAL, created TEXT NOT NULL, updated TEXT NOT NULL,
+    executor TEXT, device TEXT, expires REAL, created TEXT NOT NULL, updated TEXT NOT NULL,
     mask_owner TEXT REFERENCES actors(id), mask_kind TEXT,
     plan TEXT NOT NULL DEFAULT '', plan_step INTEGER NOT NULL DEFAULT -1,
     round TEXT NOT NULL DEFAULT '', circle INTEGER NOT NULL DEFAULT 0,
@@ -69,6 +69,9 @@ def view(row, access=("chat", 1)):
     if row["plan"]:
         # A plan step: the runner reads the plan and serves that one step.
         result.update({"plan_id": row["plan"], "plan_step": row["plan_step"]})
+    if row["device"]:
+        # §9: the group Cindy runs on the member's chosen computer; clients name it.
+        result["executor"] = {"deviceId": row["device"]}
     return result
 
 
@@ -85,7 +88,8 @@ class GroupWork:
         self.db.executescript(SCHEMA)
         # A database created before personal proxy replies gains the two columns in place.
         columns = {row[1] for row in self.db.execute("PRAGMA table_info(group_work)")}
-        for name, kind in (("mask_owner", "TEXT REFERENCES actors(id)"), ("mask_kind", "TEXT")):
+        for name, kind in (("mask_owner", "TEXT REFERENCES actors(id)"), ("mask_kind", "TEXT"),
+                           ("device", "TEXT")):
             if name not in columns:
                 self.db.execute(f"ALTER TABLE group_work ADD COLUMN {name} {kind}")
         for name, kind in (("plan", "TEXT NOT NULL DEFAULT ''"), ("plan_step", "INTEGER NOT NULL DEFAULT -1")):
@@ -125,15 +129,15 @@ class GroupWork:
                     bot TEXT NOT NULL REFERENCES actors(id), source TEXT NOT NULL REFERENCES messages(id),
                     requested_by TEXT NOT NULL REFERENCES actors(id), lane TEXT NOT NULL, seq INTEGER NOT NULL,
                     depth INTEGER NOT NULL, status TEXT NOT NULL, epoch INTEGER NOT NULL DEFAULT 0,
-                    executor TEXT, expires REAL, created TEXT NOT NULL, updated TEXT NOT NULL,
+                    executor TEXT, device TEXT, expires REAL, created TEXT NOT NULL, updated TEXT NOT NULL,
                     mask_owner TEXT REFERENCES actors(id), mask_kind TEXT,
                     plan TEXT NOT NULL DEFAULT '', plan_step INTEGER NOT NULL DEFAULT -1,
                     round TEXT NOT NULL DEFAULT '', circle INTEGER NOT NULL DEFAULT 0,
                     UNIQUE (bot,source,plan,plan_step,round,circle))""")
                 self.db.execute("""INSERT INTO group_work_new
-                    (id,room,bot,source,requested_by,lane,seq,depth,status,epoch,executor,expires,
+                    (id,room,bot,source,requested_by,lane,seq,depth,status,epoch,executor,device,expires,
                      created,updated,mask_owner,mask_kind,plan,plan_step,round,circle)
-                    SELECT id,room,bot,source,requested_by,lane,seq,depth,status,epoch,executor,expires,
+                    SELECT id,room,bot,source,requested_by,lane,seq,depth,status,epoch,executor,NULL,expires,
                      created,updated,mask_owner,mask_kind,plan,plan_step,'',0 FROM group_work""")
                 self.db.execute("DROP TABLE group_work")
                 self.db.execute("ALTER TABLE group_work_new RENAME TO group_work")
@@ -488,7 +492,7 @@ class GroupWork:
     def revoke_bot(self, room, bot):
         """Stop what this companion still has queued or running in one group."""
         rows = self.db.execute("""SELECT id FROM group_work
-            WHERE room=? AND bot=? AND status IN ('queued','running','stopping')""", (room, bot)).fetchall()
+            WHERE room=? AND bot=? AND status IN ('queued','running','stopping','needs_input')""", (room, bot)).fetchall()
         for row in rows:
             self.finish(room, bot, row["id"], "cancelled")
             self._plan_ended(row["id"])
@@ -606,7 +610,7 @@ class GroupWork:
             self._plan_ended(row["id"], owned_stop=True)
 
     def next_job(self, bot, target=None, *, project=None, room=None, include_direct=False,
-                 requested_by=None):
+                 requested_by=None, exclude=()):
         self.settle_stopping()
         # One active turn per bot and conversation/topic; other rooms can run concurrently.
         # Ordinary chat databases need no project tables. Scoped runners select before LIMIT.
@@ -625,6 +629,9 @@ class GroupWork:
         if requested_by is not None:
             scope += " AND w.requested_by=?"
             args += (requested_by,)
+        if exclude:
+            scope += " AND w.id NOT IN (" + ",".join("?" for _ in exclude) + ")"
+            args += tuple(exclude)
         if self.milestones:
             scope += self.milestones.claim_filter()
             args += (self.clock(),)
@@ -637,20 +644,24 @@ class GroupWork:
                AND prior.lane=w.lane AND prior.seq<w.seq AND prior.status IN ('queued','running','stopping')
             ) ORDER BY w.rowid LIMIT 1""", args).fetchone()
 
-    def start(self, row, executor):
+    def start(self, row, executor, device=None):
         if self.milestones:
             self.milestones.charge(row["id"])
-        self.db.execute("""UPDATE group_work SET status='running',epoch=epoch+1,executor=?,
-            expires=?,updated=? WHERE id=?""", (executor, self.clock()+LEASE_SECONDS, now(), row["id"]))
+        self.db.execute("""UPDATE group_work SET status='running',epoch=epoch+1,executor=?,device=?,
+            expires=?,updated=? WHERE id=?""",
+            (executor, device, self.clock()+LEASE_SECONDS, now(), row["id"]))
         self.notify(row["room"], row["bot"], row["id"], "running")
         return view(self.db.execute("SELECT * FROM group_work WHERE id=?", (row["id"],)).fetchone(),
                     self.store.access(row["room"], row["bot"]))
 
-    def claim(self, bot, body, user=None):
+    def claim(self, bot, body, user=None, device=None):
         check(self.host_managed is None or not self.host_managed(bot), "TEMPLATE_HOST_REQUIRED", 403)
         assistant = self.store.is_assistant_actor(bot)
         executor = string(body.get("executorId"), 256)
         operation = string(body.get("operationId"), 200)
+        if assistant and device and body.get("deviceName"):
+            # The desktop names the computer it claims from; remember it for the list (§9).
+            self.store.note_device(user, device, string(body.get("deviceName"), 160))
         check(self.store.actor(bot)["kind"] == "bot", "BOT_REQUIRED", 403)
         target = body.get("executionId")
         include_direct = type(body.get("directRoomVersion")) is int and body["directRoomVersion"] == 1
@@ -662,6 +673,10 @@ class GroupWork:
             check(receipt["executor"] == executor and target == receipt["target"], "OPERATION_CONFLICT", 409)
             old = self.db.execute("SELECT * FROM group_work WHERE id=?", (receipt["work"],)).fetchone()
             check(not assistant or old["requested_by"] == user, "ROLE_REQUIRED", 403)
+            if assistant and self.store.group_assistant_device and old["device"] is not None:
+                # A replay must come from the computer that actually holds this lease; a turn
+                # claimed before device binding stays on its original lease (§9 upgrade rule).
+                check(device is not None and old["device"] == device, "DEVICE_NOT_ASSIGNED", 403)
             # A stand-in was never a member of the group it answers in.
             if old["mask_owner"] is None:
                 self.store.role(old["room"], bot)
@@ -669,14 +684,52 @@ class GroupWork:
             check(old["epoch"] == receipt["epoch"] and old["status"] == "running"
                   and old["expires"] > self.clock(), "STALE_EXECUTOR", 409)
             return {"execution": view(old, self.store.access(old["room"], old["bot"]))}
-        row = self.next_job(bot,target,include_direct=include_direct,
-                            requested_by=user if assistant else None)
+        if assistant and self.store.group_assistant_device:
+            row = self._next_assistant_job(bot, target, user, device, include_direct)
+        else:
+            row = self.next_job(bot,target,include_direct=include_direct,
+                                requested_by=user if assistant else None)
         if row is None:
             return {"execution": None}
-        execution = self.start(row, executor)
+        execution = self.start(row, executor,
+                               device if assistant and self.store.group_assistant_device else None)
         self.db.execute("INSERT INTO work_claims VALUES(?,?,?,?,?,?)",
                         (bot,operation,executor,target,row["id"],row["epoch"]+1))
         return {"execution": execution}
+
+    def _next_assistant_job(self, bot, target, user, device, include_direct):
+        """Pick the oldest turn this member can run here, holding the ones with no computer."""
+        seen = []
+        while True:
+            row = self.next_job(bot, target, include_direct=include_direct, requested_by=user,
+                                exclude=seen)
+            if row is None:
+                return None
+            seen.append(row["id"])
+            bound = self.store.assistant_device_for(row["room"], user)
+            if bound is None:
+                # No computer chosen in this group yet: keep the request and tell this member.
+                self.db.execute("UPDATE group_work SET status='needs_input',updated=? WHERE id=?",
+                                (now(), row["id"]))
+                self.store.assistant_notice(row["room"], bot, user, "unbound")
+                self.notify(row["room"], bot, row["id"], "needs_input")
+                continue
+            if device is None or device != bound:
+                # This account's other computer, or a key with no device: leave it for the
+                # computer the member chose, and keep looking in other groups.
+                continue
+            return row
+
+    def release_waits(self, room, member):
+        """Let the turns held for a computer choice run now that the member chose one."""
+        rows = self.db.execute("""SELECT id,bot FROM group_work w
+            WHERE w.room=? AND w.requested_by=? AND w.status='needs_input'
+              AND w.bot IN (SELECT actor FROM room_assistants WHERE room=?)""",
+            (room, member, room)).fetchall()
+        for row in rows:
+            self.db.execute("UPDATE group_work SET status='queued',updated=? WHERE id=?", (now(), row["id"]))
+            self.notify(room, row["bot"], row["id"], "queued")
+        return len(rows)
 
     def availability(self, user, body):
         ids = body.get("botIds")
@@ -724,7 +777,9 @@ class GroupWork:
         expected = row["epoch"] + 1 if row["status"] == "queued" else row["epoch"]
         if run_epoch is not None:
             check(run_epoch == expected, "RUN_EPOCH_CONFLICT", 409, {"runEpoch": expected})
-        if row["status"] == "queued":
+        if row["status"] in ("queued", "needs_input"):
+            # A turn that never started has no lease to settle: cancel it at once. Binding a
+            # computer later must not revive it (`release_waits` only touches needs_input).
             self.finish(room, row["bot"], work, "cancelled", ends_round=True)
             self._plan_ended(work, owned_stop=True)
         else:
@@ -732,6 +787,17 @@ class GroupWork:
             self.notify(room, row["bot"], work, "stopping")
         row = self.db.execute("SELECT * FROM group_work WHERE id=?", (work,)).fetchone()
         return {"execution": view(row, self.store.access(room, row["bot"]))}
+
+    def authorize_assistant_execution(self, room, bot, work, user, device):
+        """Guard every write to a public assistant's execution before any receipt replay."""
+        row = self.db.execute("SELECT * FROM group_work WHERE id=? AND room=? AND bot=?",
+                              (work, room, bot)).fetchone()
+        check(row, "EXECUTION_NOT_FOUND", 404)
+        check(row["requested_by"] == user, "ROLE_REQUIRED", 403)
+        if self.store.group_assistant_device and row["device"] is not None:
+            # The lease belongs to the member's chosen computer; same-account devices differ.
+            # A lease claimed before device binding keeps running under the upgrade rule.
+            check(device is not None and row["device"] == device, "DEVICE_NOT_ASSIGNED", 403)
 
     def update(self, room, bot, work, body, user=None):
         row = self.db.execute("SELECT * FROM group_work WHERE id=? AND room=? AND bot=?",

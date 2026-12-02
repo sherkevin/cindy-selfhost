@@ -43,6 +43,14 @@ import {
   controllerFileConfig,
   transferRemote,
 } from './file-service.mjs';
+import {
+  FS_RPC_CTL,
+  FS_RPC_OUT,
+  InboundFileServiceRpc,
+  RelayFileServiceStream,
+  callOriginalFileService,
+  downloadOriginalFile,
+} from './file-service-rpc.mjs';
 
 const CRYPTO = nodeRelayAuthCrypto;
 const DEFAULT_JOIN_TIMEOUT_MS = 300_000;
@@ -277,7 +285,51 @@ let state = null;
 let agentIdentity = null;
 let fileService = null;
 let controllerFiles = null;
+let rpcBridge = null;
 const fsPending = new Map();
+const rpcStreams = new Map();
+const rpcPushIds = new Map();
+
+function sendDevicePush(to, payload, stream = null) {
+  if (!relaySocket || relaySocket.readyState !== WebSocket.OPEN) return false;
+  const id = `rpc-${stream ? stream.sessionId : 'out'}-${randomUUID()}`;
+  if (stream) rpcPushIds.set(id, stream);
+  try {
+    relaySocket.send(JSON.stringify({
+      v: 1,
+      kind: 'push',
+      id,
+      dst: to,
+      payload,
+    }));
+  } catch {
+    if (stream) rpcPushIds.delete(id);
+    return false;
+  }
+  return true;
+}
+
+function forgetStreamPushes(stream) {
+  for (const [id, active] of rpcPushIds) if (active === stream) rpcPushIds.delete(id);
+}
+
+function registerRpcStream(stream) {
+  if (!stream) return;
+  rpcStreams.set(stream.sessionId, stream);
+  stream.onClose(() => {
+    rpcStreams.delete(stream.sessionId);
+    forgetStreamPushes(stream);
+  });
+}
+
+function closeRpcStreams(error) {
+  for (const stream of rpcStreams.values()) {
+    if (error) stream.remoteError(error);
+    else stream.remoteClose({ code: 0, signal: null, reason: 'WORKER_CLOSED' });
+  }
+  rpcStreams.clear();
+  rpcPushIds.clear();
+}
 
 function stop(code = 0) {
   stopping = true;
@@ -298,6 +350,8 @@ function stop(code = 0) {
     entry.reject(new FileServiceError('CHANNEL_CLOSED', 'worker stopped'));
   }
   fsPending.clear();
+  closeRpcStreams();
+  rpcBridge?.closeAll();
   void fileService?.close().catch(() => undefined);
   const line = JSON.stringify({ type: 'stopped', deviceId, code }) + '\n';
   process.stdout.write(line, () => process.exit(code));
@@ -364,7 +418,27 @@ function connectRelay(snapshot) {
           clearTimeout(pending.timer);
           pending.reject(new FileServiceError(message.payload?.code ?? 'OPERATION_FAILED', 'relay rejected the file request'));
         }
+        if (typeof message.id === 'string' && message.id.startsWith('rpc-')) {
+          const stream = rpcPushIds.get(message.id);
+          if (stream) {
+            rpcPushIds.delete(message.id);
+            const dst = message.payload?.dst ?? message.dst;
+            if (!dst || dst === stream.to) {
+              stream.remoteError(new FileServiceError(
+                message.payload?.code ?? 'OPERATION_FAILED',
+                'relay rejected the file RPC stream',
+              ));
+            }
+          }
+        }
         emit('relay-error', { code: message.payload?.code, dst: message.payload?.dst ?? message.dst, id: message.id });
+        return;
+      }
+      if (message.kind === 'presence-changed') {
+        const deviceId = message.payload?.deviceId;
+        if (typeof deviceId === 'string' && message.payload?.online === false) {
+          rpcBridge?.closeSessionsForSource(deviceId, 'PEER_OFFLINE');
+        }
         return;
       }
       if (message.kind === 'invoke') {
@@ -384,6 +458,35 @@ function connectRelay(snapshot) {
       }
       if (message.kind === 'push') {
         const payload = message.payload ?? {};
+        if (payload.channel === FS_RPC_CTL) {
+          if (rpcBridge) {
+            rpcBridge.handlePush(message);
+          } else {
+            sendDevicePush(message.src, {
+              channel: FS_RPC_OUT,
+              session: payload.session,
+              kind: 'error',
+              code: 'FILE_SERVICE_DISABLED',
+              message: 'this worker exposes no file service',
+            });
+          }
+          return;
+        }
+        if (payload.channel === FS_RPC_OUT) {
+          const stream = rpcStreams.get(payload.session);
+          // Bind responses to the exact target device and session requested by this
+          // controller; a relay frame from any other source is not this transfer.
+          if (!stream || stream.sessionId !== payload.session || message.src !== stream.to) return;
+          if (payload.kind === 'data' && typeof payload.dataBase64 === 'string') {
+            stream.receive(Buffer.from(payload.dataBase64, 'base64'));
+          } else if (payload.kind === 'closed') {
+            emit('fs-rpc-stream-closed', { session: payload.session, reason: payload.reason ?? 'CLOSED', to: stream.to });
+            stream.remoteClose({ code: 0, signal: null, reason: payload.reason ?? 'CLOSED' });
+          } else if (payload.kind === 'error') {
+            stream.remoteError(new FileServiceError(payload.code ?? 'FILE_SERVICE_ERROR', payload.message ?? 'file RPC failed'));
+          }
+          return;
+        }
         emit('received', {
           channel: 'device-link',
           from: message.src,
@@ -397,6 +500,8 @@ function connectRelay(snapshot) {
       if (heartbeat) clearInterval(heartbeat);
       heartbeat = null;
       emit('closed', { channel: 'device-link', code, reason: reason.toString() });
+      closeRpcStreams();
+      rpcBridge?.closeAll();
       finish(false);
       if (stopping) return;
       if (code === 4410) {
@@ -522,6 +627,61 @@ async function runFsCommand(command, id) {
   throw new FileServiceError('BAD_REQUEST', `unknown file command ${String(command.type)}`);
 }
 
+async function handleRpcCallCommand(command) {
+  const id = command.id || `fs-rpc-${randomUUID()}`;
+  if (!controllerFiles) {
+    emit('fs-rpc-error', { id, to: command.to, code: 'FILE_SERVICE_DISABLED', message: 'fileService is not configured' });
+    return;
+  }
+  try {
+    const outcome = await callOriginalFileService({
+      sendPush: sendDevicePush,
+      to: command.to,
+      calls: Array.isArray(command.calls) ? command.calls : [],
+      onStream: registerRpcStream,
+    });
+    const connectFailure = outcome.results.find((entry) => entry.method === 'connect' && entry.ok === false);
+    if (connectFailure) {
+      emit('fs-rpc-error', {
+        id,
+        to: command.to,
+        code: connectFailure.code,
+        message: connectFailure.message,
+        results: outcome.results,
+      });
+    } else {
+      emit('fs-rpc-result', { id, to: command.to, results: outcome.results });
+    }
+  } catch (error) {
+    emit('fs-rpc-error', { id, to: command.to, code: error?.code ?? 'OPERATION_FAILED', message: error instanceof Error ? error.message : String(error) });
+  }
+}
+
+async function handleRpcDownloadCommand(command) {
+  const id = command.id || `fs-rpc-${randomUUID()}`;
+  if (!controllerFiles) {
+    emit('fs-rpc-error', { id, to: command.to, code: 'FILE_SERVICE_DISABLED', message: 'fileService is not configured' });
+    return;
+  }
+  try {
+    const result = await downloadOriginalFile({
+      sendPush: sendDevicePush,
+      to: command.to,
+      relPath: command.path,
+      dest: command.dest,
+      receiveDir: controllerFiles.receiveDir,
+      receiveRootReal: controllerFiles.receiveRootReal,
+      chunkBytes: controllerFiles.chunkBytes,
+      maxTransferBytes: controllerFiles.maxTransferBytes,
+      expectSha256: command.expectSha256,
+      onStream: registerRpcStream,
+    });
+    emit('fs-rpc-download-result', { id, to: command.to, path: command.path, ...result, verified: true });
+  } catch (error) {
+    emit('fs-rpc-error', { id, to: command.to, op: 'download', path: command.path, code: error?.code ?? 'OPERATION_FAILED', message: error instanceof Error ? error.message : String(error) });
+  }
+}
+
 async function connectAgent(snapshot) {
   agentIdentity ??= identityFromSeed(
     'aindy/device/agent-net-worker',
@@ -606,10 +766,20 @@ async function main() {
     controllerFiles = controllerFileConfig(config.fileService);
     const info = await fileService.start();
     controllerFiles.receiveRootReal = fileService.config.receiveRootReal;
+    if (config.fileService.originalRpc === true) {
+      rpcBridge = new InboundFileServiceRpc(controllerFiles, sendDevicePush, {
+        idleMs: config.fileService.rpcIdleMs,
+        onSessionOpened: (session, source) =>
+          emit('fs-rpc-session-opened', { session, from: source }),
+        onSessionClosed: (session, reason, source) =>
+          emit('fs-rpc-session-closed', { session, reason, from: source }),
+      });
+    }
     emit('file-service-ready', {
       workdir: controllerFiles.workdir,
       receiveDir: controllerFiles.receiveDir,
       schemaVersion: info.schemaVersion,
+      originalRpc: Boolean(rpcBridge),
       methods: ['list', 'preview', 'open', 'chunk'],
     });
   }
@@ -663,6 +833,25 @@ async function main() {
         payload: { channel: 'aindy.preview', text: command.text, fromDeviceId: deviceId },
       }));
       emit('sent', { channel: 'device-link', to: command.to, id, text: command.text });
+      continue;
+    }
+    if (command.type === 'fs-rpc-call') {
+      void handleRpcCallCommand(command);
+      continue;
+    }
+    if (command.type === 'fs-rpc-download') {
+      void handleRpcDownloadCommand(command);
+      continue;
+    }
+    if (command.type === 'fs-rpc-abandon') {
+      const id = command.id || `fs-rpc-${randomUUID()}`;
+      if (!controllerFiles) {
+        emit('fs-rpc-error', { id, to: command.to, code: 'FILE_SERVICE_DISABLED', message: 'fileService is not configured' });
+        continue;
+      }
+      const stream = new RelayFileServiceStream({ sendPush: sendDevicePush, to: command.to });
+      registerRpcStream(stream);
+      emit('fs-rpc-abandoned', { id, to: command.to, session: stream.sessionId });
       continue;
     }
     if (command.type === 'fs-list' || command.type === 'fs-preview' || command.type === 'fs-transfer') {

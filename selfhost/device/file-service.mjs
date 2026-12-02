@@ -56,6 +56,29 @@ function positiveInteger(value, fallback) {
   return Number.isSafeInteger(value) && value > 0 ? value : fallback;
 }
 
+/**
+ * Truncate a UTF-8 string to at most maxBytes bytes without splitting a code
+ * point.  The returned content always re-encodes to <= maxBytes bytes.
+ */
+export function truncateUtf8(content, maxBytes) {
+  const bytes = Buffer.from(content, 'utf8');
+  if (bytes.length <= maxBytes) return { content, truncated: false, bytes: bytes.length };
+  let end = maxBytes;
+  let lead = end - 1;
+  while (lead >= 0 && (bytes[lead] & 0xc0) === 0x80) lead--;
+  if (lead >= 0) {
+    const byte = bytes[lead];
+    const sequence = byte < 0x80 ? 1
+      : (byte & 0xe0) === 0xc0 ? 2
+      : (byte & 0xf0) === 0xe0 ? 3
+      : (byte & 0xf8) === 0xf0 ? 4
+      : 0;
+    if (sequence === 0 || lead + sequence > end) end = lead;
+  }
+  const cut = bytes.subarray(0, end);
+  return { content: cut.toString('utf8'), truncated: true, bytes: cut.length };
+}
+
 function fileServiceConfig(raw) {
   if (!raw || typeof raw !== 'object') return null;
   if (typeof raw.workdir !== 'string' || !path.isAbsolute(raw.workdir)) {
@@ -184,17 +207,14 @@ export class ScopedFileService {
       }
       if (op === 'preview') {
         const result = await this.rpc('readFile', { workdir: this.config.workdir, relPath });
-        let content = result.content;
-        if (Buffer.byteLength(content, 'utf8') > this.config.maxPreviewBytes) {
-          content = Buffer.from(content, 'utf8').subarray(0, this.config.maxPreviewBytes).toString('utf8');
-        }
+        const cut = truncateUtf8(result.content, this.config.maxPreviewBytes);
         return {
           relPath: result.relPath,
-          content,
+          content: cut.content,
           size: result.size,
           mtimeMs: result.mtimeMs,
-          truncated: result.truncated || Buffer.byteLength(result.content, 'utf8') > this.config.maxPreviewBytes,
-          sha256: sha256Hex(Buffer.from(content, 'utf8')),
+          truncated: result.truncated || cut.truncated,
+          sha256: sha256Hex(Buffer.from(cut.content, 'utf8')),
         };
       }
       if (op === 'open') {

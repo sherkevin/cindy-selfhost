@@ -32,11 +32,25 @@
       ]
     },
     "oldDelivery": {
-      "modules": ["test_delivery", "test_supervisor"],
+      "modules": [
+        "test_delivery",
+        "test_supervisor"
+      ],
       "tests": 9,
       "passed": 9,
       "failed": 0,
       "seconds": 205.525
+    },
+    "oldDeliveryE2E": {
+      "script": "selfhost/tests/harness/delivery_e2e.py",
+      "result": "PASS",
+      "seconds": 254.7,
+      "genuineModelTurns": 11,
+      "queuedJobs": 11,
+      "fileToolsCalled": 27,
+      "nativeSessions": 5,
+      "outsideReaderRetrievedActualFiles": true,
+      "operator": "one native Codex lead and four native Claude Code roles over the operator gateway"
     }
   },
   "assertions": [
@@ -49,12 +63,14 @@
   ],
   "evidence": {
     "worktreeLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/worktree-delivery-tests4.log",
-    "oldDeliveryLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/worktree-old-delivery-regression.log"
+    "oldDeliveryLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/worktree-old-delivery-regression.log",
+    "oldDeliveryE2ELog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/worktree-delivery-e2e.log",
+    "oldDeliveryE2EAcceptance": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/worktree-delivery-e2e/out/acceptance.json"
   },
   "notRun": [
     "remote Git push or fetch",
     "real desktop or phone UI",
-    "real model acceptance of the new Git worktree flow"
+    "real model acceptance of the new Git worktree flow (the new flow is a local fixed CLI)"
   ],
   "boundary": "local synthetic Git repositories and loopback SQLite only; fixed server-side Git operations, no shell, arbitrary Git arguments or model-generated commands; merge advances only the main branch ref and does not check out or reset the main workspace; no remote, no credentials, no real user data, no other worktree or shared service touched"
 }

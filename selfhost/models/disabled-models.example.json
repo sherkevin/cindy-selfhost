@@ -1,0 +1,6 @@
+{
+  "disabledModels": {
+    "deepseek:deepseek-v4-pro": true
+  },
+  "disabledProviders": {}
+}

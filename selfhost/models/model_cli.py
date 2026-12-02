@@ -10,6 +10,8 @@ Commands (all output one JSON object; errors go to stderr with a non-zero exit):
     model_cli.py resume --profile ID --session-id UUID --state-dir DIR --prompt-file FILE
     model_cli.py launch --profile ID --state-dir DIR --prompt-file FILE [options]
     model_cli.py restart --profile ID --state-dir DIR [--prompt-file FILE|-] [options]
+    model_cli.py catalog [--catalog FILE] [--provider-models FILE] [--overrides FILE] \
+        [--health FILE] [--disabled FILE] [--prices FILE] [--provider ID]
 
 The prompt is read from a file or stdin (``--prompt-file -``), never from argv.
 Credentials are resolved server-side from the private profile/config directory;
@@ -34,6 +36,14 @@ from typing import Any, Sequence
 if __package__ in (None, ""):  # direct script execution
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from selfhost.models.model_config import ConfigError
+    from selfhost.models.model_metadata import (
+        MetadataError,
+        build_selector_catalog,
+        load_disabled,
+        load_health,
+        load_prices,
+        load_user_overrides,
+    )
     from selfhost.models.native_claude import (
         MAX_PROMPT_CHARS,
         EngineError,
@@ -48,6 +58,14 @@ if __package__ in (None, ""):  # direct script execution
     )
 else:  # package import
     from .model_config import ConfigError
+    from .model_metadata import (
+        MetadataError,
+        build_selector_catalog,
+        load_disabled,
+        load_health,
+        load_prices,
+        load_user_overrides,
+    )
     from .native_claude import MAX_PROMPT_CHARS, EngineError, validate_prompt
     from .service import (
         INTERFACE_VERSION,
@@ -191,12 +209,38 @@ def _parser() -> argparse.ArgumentParser:
         parents=[restart_launch],
         help="resume the recorded operator session after a restart",
     )
+    catalog = subparsers.add_parser(
+        "catalog",
+        help="project model metadata, price provenance and health for the selector",
+    )
+    catalog.add_argument("--catalog", type=Path, default=None, help="provider presets JSON")
+    catalog.add_argument("--provider-models", type=Path, default=None, help="fixed model metadata JSON")
+    catalog.add_argument("--overrides", type=Path, default=None)
+    catalog.add_argument("--health", type=Path, default=None)
+    catalog.add_argument("--disabled", type=Path, default=None)
+    catalog.add_argument("--prices", type=Path, default=None)
+    catalog.add_argument("--provider", default=None)
+    catalog.add_argument("--engine", default="claude-code")
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
+        if args.command == "catalog":
+            _emit(
+                build_selector_catalog(
+                    providers_path=args.catalog,
+                    provider_models_path=args.provider_models,
+                    overrides=load_user_overrides(args.overrides) if args.overrides else None,
+                    health=load_health(args.health) if args.health else None,
+                    disabled=load_disabled(args.disabled) if args.disabled else None,
+                    prices=load_prices(args.prices) if args.prices else None,
+                    engine=args.engine,
+                    provider_filter=args.provider,
+                )
+            )
+            return 0
         service = _service(args)
         if args.command == "list":
             _emit(service.list())
@@ -271,6 +315,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             return 0
         raise ConfigError(f"unknown command: {args.command}", code="INVALID_ARGUMENT")
+    except MetadataError as exc:
+        _emit_error(
+            {
+                "schemaVersion": SCHEMA_VERSION,
+                "interfaceVersion": INTERFACE_VERSION,
+                "ok": False,
+                "error": exc.as_dict(),
+            }
+        )
+        return 2
     except ConfigError as exc:
         _emit_error(config_error_payload(exc))
         return 2

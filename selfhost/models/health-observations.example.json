@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "observations": {
+    "deepseek:deepseek-flash": {
+      "state": "available",
+      "checkedAt": "2026-12-02T00:00:00Z",
+      "httpStatus": 200
+    },
+    "deepseek:deepseek-v4-pro": {
+      "state": "unavailable",
+      "reason": "provider_unavailable",
+      "httpStatus": 503,
+      "checkedAt": "2026-12-02T00:00:00Z"
+    }
+  }
+}

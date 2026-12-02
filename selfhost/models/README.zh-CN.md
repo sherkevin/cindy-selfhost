@@ -14,7 +14,13 @@
 | `native_claude.py` | 可复用的原生 Claude Code 启动器：`start` / `resume`、显式错误、路由钉住、stdin prompt。 |
 | `service.py` | 面向预览 Agent/任务界面的稳定 `ModelService` API（`list/show/resolve/start/resume/launch/restart`）。 |
 | `launch_state.py` | 操作员 `launch.json` 记录：profile/精确模型/session id，`0600`、无凭证/端点。 |
-| `model_cli.py` | 同一接口的稳定 JSON CLI；不接收命令行密钥或 prompt 明文。 |
+| `model_cli.py` | 同一接口的稳定 JSON CLI；新增 `catalog` 选择器元数据/健康投影，不接收命令行密钥或 prompt 明文。 |
+| `model_metadata.py` | M08 元数据优先级与健康投影：固定目录、观察/force/用户覆盖、上下文/价格来源、同名身份、停用/未知状态。 |
+| `METADATA.zh-CN.md` | M08 数据契约、优先级、用户覆盖子集、健康/停用/价格来源与 CLI 用法。 |
+| `metadata-overrides.example.json` | 用户元数据覆盖示例；无凭证。 |
+| `health-observations.example.json` | 健康观测输入示例（available/unavailable）。 |
+| `disabled-models.example.json` | 独立停用轴示例。 |
+| `prices.example.json` | 独立用户参考价覆盖示例。 |
 | `verify_model.py` | 操作员可直接运行的深度验证工具。默认做健康检查、真实工具动作、同会话续聊、本地错误路径和引擎检查。 |
 | `config.example.json` | 原生 Claude Code settings 模板；凭证只写 `${DEEPSEEK_API_KEY}` 引用，不含任何真实密钥。 |
 | `profile.example.json` | 私有 profile 模板（接口 v1）；默认模型与 `allowedModels` 精确固定到已授权 DeepSeek 模型。 |
@@ -22,6 +28,7 @@
 | `../tests/model_preview_config.py` | 无网络的聚焦单元测试（34 项）。 |
 | `../tests/model_preview_engine.py` | 无网络的 profile/引擎/服务/CLI 测试（23 项）。 |
 | `../tests/model_preview_operator.py` | 无网络的 operator launch/restart、严格 pin、隔离和 artifact 测试（18 项）。 |
+| `../tests/model_preview_metadata.py` | 无网络的 M08 优先级/身份/价格/健康/停用/CLI 测试（38 项）。 |
 | `../tests/model_preview_live.py` | `verify_model.py` 的一次完整真实模型集成测试；无配置时自动跳过。 |
 | `../tests/model_preview_interface.py` | start/resume、配置拒绝和脱敏的真实集成测试。 |
 | `../tests/model_preview_operator_live.py` | launch + 新进程 restart、缺失环境、隔离和脱敏的真实集成测试。 |
@@ -103,6 +110,22 @@ python selfhost/models/model_cli.py restart --profile deepseek-preview \
 
 profile 只接受 `${ENV_NAME}` 凭证引用，`modelMatch: "exact"` 时 `allowedModels` 只能包含那一个精确模型。`launch` 把 profile/模型/session 写入 `launch.json`（`0600`，无凭证/端点）；`restart` 校验 profile、模型、路由后原会话续聊。进程内可以直接用 `ModelService`，返回结构、错误码和退出码与 CLI 相同。
 
+## 模型选择器元数据与健康（M08）
+
+```sh
+# 固定上游目录（provider-models.json / providers.json）
+python selfhost/models/model_cli.py catalog --provider deepseek
+
+# 显式合成覆盖/健康/停用/参考价；不会读取私有 profile 或凭证环境
+python selfhost/models/model_cli.py catalog \
+  --overrides /data3/.../metadata-overrides.json \
+  --health /data3/.../health.json \
+  --disabled /data3/.../disabled.json \
+  --prices /data3/.../prices.json
+```
+
+优先级从低到高：preset 回退 → 固定 provider 目录 → 供应商观察 → 带 reason 的强制修正 → 用户 `baseModels` → 用户 provider patch → `perAgent`。每行输出 context/maxOutput/status/price 等字段的来源；缺字段为 `null`/`unknown`。健康状态只接受调用方观测（`available`/`unavailable`/`unknown`）；没有观测就是 `unknown`，不伪造时间或成功。停用是独立轴，不覆盖已观测健康值。同名供应商/模型按 `providerId:modelId` 分开，不按显示名合并。详见 [METADATA.zh-CN.md](METADATA.zh-CN.md)。
+
 ## 默认验证内容
 
 | 检查 | 做法 | 通过条件 |
@@ -140,6 +163,7 @@ profile 只接受 `${ENV_NAME}` 凭证引用，`modelMatch: "exact"` 时 `allowe
 - 四个本地错误路径均得到预期分类；凭证泄漏扫描 0 次。详见 `../tests/model_preview_live_20261202.json`。
 - **接口 v1**：`model_cli.py list/show/resolve`、真实 `Write` 工具动作、同一 `stateDir`/会话编号 `--resume` 均通过；`MODEL_NOT_ALLOWED`、`PROFILE_INSECURE`、`CREDENTIAL_MISSING` 三个配置拒绝路径和本地 401 的 `AUTH_REJECTED` 脱敏路径全部通过。回执不含凭证或端点主机。详见 `../tests/model_preview_interface_20261202.json`。
 - **操作员 launch/restart**：环境引用-only profile、严格精确模型、`launch.json`（`0600`）、一次真实 `Write`、独立新进程 `restart` 同会话复述随机串、缺失环境时不生成任何状态、另一 profile 复用状态被 `LAUNCH_PROFILE_MISMATCH` 拒绝、字面凭证 profile 被 `PROFILE_INSECURE` 拒绝。状态目录/transcript 扫描未出现凭证或端点。详见 `../tests/model_preview_operator_20261202.json`。
+- **M08 元数据/健康**：38 个确定性测试通过；固定目录中 `deepseek:deepseek-flash` 投影为 context `1000000`、maxOutput `384000`、参考价 `input 0.3 / output 1.2`，来源均为 `upstream-provider-catalog`；缺字段/目录不可用/健康缺失均为 `null`/`unknown`；同名供应商两行互不合并；无效/凭证样式 override 被隔离且不进入输出。健康原因只输出 allowlist `category` + 固定 `description`，任意供应商诊断文本（含数组/对象槽位）只产生短警告且不复制原文。无网络、无真实账号、无计费。
 - 原生 Codex `codex-cli 0.171.0` 用仓库原有 `../tests/harness/codex_loopback.py` 和本地确定性 Responses 模拟模型跑通两组会话的创建与续聊（4 次请求、无工具调用、无付费模型）。PATH 上的 `codex` 是共享账号包装器，不是原生 ELF；本次显式使用 `codex-cockpit` 的原生 ELF 并隔离 `CODEX_HOME`。
 - Pi：本机没有 `pi` 可执行文件，也没有已配置的 Pi 模型；按"不下载大型依赖栈"的要求只做适配器静态检查，未运行模型。
 
@@ -159,5 +183,6 @@ profile 只接受 `${ENV_NAME}` 凭证引用，`modelMatch: "exact"` 时 `allowe
 - M02：支持按模型编号切换和上游预设选型；**没有**实现多来源路由、余额耗尽切换、思考强度联动和计费核对。
 - M03：支持 BYOK/API Key 的隔离配置与验证；**没有**实现订阅账号池、登录验证、单独禁用和配额读取。
 - M04：健康检查与"模型不可用"的原生错误分类/重选提示已覆盖；**没有**实现本地模型发现列表或 GUI 选择器。
+- M08：元数据优先级/来源、同名身份、context/参考价、停用/健康/未知投影已覆盖；辅助模型链回退、目录成员增删、真实 billing/账号和 UI 组件**未实现**。
 - 操作员 `launch`/`restart` 已在 Linux 上用独立 CLI 进程验证；systemd/容器级守护、跨机器迁移和 Windows 未验。
 - 未验证 Windows/Android/完整安装包、真实 DeepSeek 官方端点（本机无 `DEEPSEEK_API_KEY`）以及 Codex/Pi 的真实付费/订阅模型。模型身份是 CLI 的 `modelUsage` 自报，不是供应商侧证明。

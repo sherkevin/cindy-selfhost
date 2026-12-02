@@ -87,6 +87,7 @@ python selfhost/models/model_cli.py restart --profile deepseek-preview \
 - `start` 返回新 `sessionId`；`resume` 必须传同一个 `sessionId` 和同一个 `stateDir`。
 - `launch` 与 `start` 相同，但会把 `profileId/model/sessionId` 写入 `stateDir/launch.json`（`0600`，无凭证/端点）；已有记录时返回 `LAUNCH_STATE_EXISTS`。
 - `restart` 读取 `launch.json` 并用记录的 session id 续聊；profile id 或模型与记录不一致时分别返回 `LAUNCH_PROFILE_MISMATCH` / `LAUNCH_MODEL_MISMATCH`；状态路由变化返回 `STATE_ROUTE_MISMATCH`。
+- `catalog` 是只读模型选择器元数据/健康投影，读取固定上游目录或显式合成输入；不读取 profile/凭证环境、不启动模型。契约见 [METADATA.zh-CN.md](METADATA.zh-CN.md)。
 
 ### 成功响应
 

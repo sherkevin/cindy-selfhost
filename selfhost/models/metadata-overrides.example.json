@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "baseModels": {
+    "deepseek-flash": {
+      "name": "DeepSeek Flash (local label)",
+      "contextWindow": 1000000
+    }
+  },
+  "patches": {
+    "deepseek:deepseek-flash": {
+      "base": {
+        "supportsImageInput": false
+      },
+      "perAgent": {
+        "claude-code": {
+          "defaultEffort": "high"
+        }
+      }
+    }
+  }
+}

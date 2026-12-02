@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "prices": {
+    "deepseek:deepseek-flash": {
+      "inputPerMtok": 0.3,
+      "outputPerMtok": 1.2,
+      "currency": "USD",
+      "unit": "per_mtok"
+    }
+  }
+}

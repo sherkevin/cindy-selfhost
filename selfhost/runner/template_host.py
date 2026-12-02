@@ -138,6 +138,12 @@ class TemplateHost:
                             "operationId": uuid.uuid4().hex,
                             "workerId": worker,
                             "templateKeys": list(self.templates),
+                            "capabilities": {
+                                "maxWorkers": self.limit,
+                                "activeSlots": list(active.values()),
+                                "templates": {key: {"role": t["role"], "harness": t["harness"]}
+                                              for key, t in self.templates.items()},
+                            },
                         },
                     )["assignment"]
                     if item:

@@ -52,3 +52,37 @@ python selfhost/tests/harness/dynamic_e2e.py --dir /absolute/test-directory --cl
 ```
 
 真实验证会初始化隔离账号、角色、群、会话和 SQLite 数据，使用已授权模型完成纯文本任务。它不访问生产群。长任务恢复与外部工具写入的幂等性需要按实际工具分别验收。
+
+
+## 操作员查看主机与移交（2026-12-02）
+
+操作员使用现有 `recruit_admin.py` 的正常命令入口查看已登记主机、模板和当前占用，再决定是否把某个角色移交给明确批准的备用主机。所有命令都在项目数据库上本地执行；不探测网络，也不把数据库里的名额当成物理机器在线。
+
+```sh
+python selfhost/chat/recruit_admin.py --db DB list-hosts PROJECT
+python selfhost/chat/recruit_admin.py --db DB show-host PROJECT HOST_ID
+python selfhost/chat/recruit_admin.py --db DB list-templates PROJECT [--host HOST_ID]
+python selfhost/chat/recruit_admin.py --db DB show-template PROJECT TEMPLATE_KEY
+python selfhost/chat/recruit_admin.py --db DB check-handover PROJECT TEMPLATE_KEY STANDBY_HOST_ID --from-host PRIMARY_HOST_ID
+python selfhost/chat/recruit_admin.py --db DB assign-host PROJECT TEMPLATE_KEY STANDBY_HOST_ID --from-host PRIMARY_HOST_ID --operation-id REQUEST_ID
+python selfhost/chat/recruit_admin.py --db DB list-host-events PROJECT [--key TEMPLATE_KEY]
+python selfhost/chat/recruit_admin.py --db DB revoke-host PROJECT HOST_ID
+```
+
+先用 `show-template` 核对 A 的绑定、角色、harness、群、在途任务和已占用的槽。用主机现有配置启动 B 的 `template_host.py`，它每次领取时上报本地模板键、角色、harness、并发上限与仍占用的槽。`list-hosts` / `show-host` 会显示项目登记的名额 `slots`、服务端有效租约数 `used`、本机最近上报的 `reportedMaxWorkers` / `reportedBusy`、报告时间 `lastSeen` 和实际可再承接的名额 `available`。只有 90 秒内的完整报告才有 `available`。服务端和本机仍在工作的同一槽只占一次，已退休但本机还在结束工作的槽继续占用本机容量。
+
+| `check-handover` 结果 | 操作员动作 |
+| --- | --- |
+| `STANDBY_REPORT_MISSING` / `STANDBY_REPORT_STALE` | 保留 A 的槽，启动或恢复 B 的本地轮询，等有新报告再预检。 |
+| `STANDBY_CAPABILITY_UNVERIFIED` | 比对 `reportedTemplates` 的键、角色和 harness。仅上报键的旧主机显示为 `legacy`；原任务仍可按既有协议执行，移交前先升级主机并等待一次完整报告。 |
+| `HOST_AT_CAPACITY` / `PROJECT_AT_CAPACITY` | 等待名额释放。项目满额时，移交若能同时释放本模板在旧主机的有效槽，仍可使用这份容量。 |
+| `HOST_NOT_IN_PROJECT` / `SOURCE_HOST_CHANGED` | 核对凭据和当前绑定，重新选择来源和目标。 |
+| `ready: true` | 用相同 `--from-host` 和独立请求 ID 执行 `assign-host`。写入时在同一事务重新核对条件，拒绝时原运行和租约继续有效。 |
+
+请求超时后用相同参数和 `--operation-id` 重试。已完成的请求会返回原回执并标记 `replayed: true`，即使后来换回 A、停用角色或重启，也只产生一次效果。相同 ID 用于其他目标或不同来源会返回 `OPERATION_CONFLICT`。旧版无 ID 的调用按目标推导固定 ID，已记录的旧移交事件也可识别。后来需要把同一模板再次交给同一目标时，请给新的显式 ID。使用新的操作重新启用后，通过既有招募流程恢复群成员资格。
+
+`list-host-events` 可核对模板、来源、目标、请求 ID、执行该命令的本地操作系统用户及时间。历史事件可能没有用户或请求 ID。实际移交退休原槽，并让在途租约到期。备用端领取同一任务时会得到更高的租约期号，旧执行器不能再次结算。`disable-template` 与 `revoke-host` 继续独立生效。
+
+在仓库根目录用 `python -m unittest discover -s selfhost/chat -p test_host_handover.py -v` 复跑合成验收。它覆盖报告缺失、报告过期、岗位或 harness 不符、容量、旧指令和并发重放、实际服务重启以及同项目的两群分别结算。[移交验收说明](../tests/host-handover-20261202.json)
+
+这些检查使用 Linux 回环和独立合成项目。物理双机、真实模型、外部命令副作用的重试均需另外验收。

@@ -12,10 +12,15 @@ from store import check, digest, encode, string, uid
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS recruit_limits(project TEXT PRIMARY KEY REFERENCES control_projects(id), slots INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS recruit_hosts(id TEXT PRIMARY KEY, project TEXT NOT NULL REFERENCES control_projects(id),
-  label TEXT NOT NULL, secret TEXT UNIQUE, slots INTEGER NOT NULL, expires INTEGER NOT NULL, UNIQUE(project,label));
+  label TEXT NOT NULL, secret TEXT UNIQUE, slots INTEGER NOT NULL, expires INTEGER NOT NULL, last_seen INTEGER,
+  offers TEXT, capabilities TEXT, UNIQUE(project,label));
 CREATE TABLE IF NOT EXISTS recruit_templates(project TEXT NOT NULL REFERENCES control_projects(id), key TEXT NOT NULL,
   role TEXT NOT NULL, host TEXT NOT NULL REFERENCES recruit_hosts(id), harness TEXT NOT NULL,
   bot TEXT UNIQUE REFERENCES actors(id), enabled INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(project,key), UNIQUE(project,role));
+CREATE TABLE IF NOT EXISTS recruit_host_events(id TEXT PRIMARY KEY, project TEXT NOT NULL REFERENCES control_projects(id),
+  template TEXT NOT NULL, from_host TEXT, to_host TEXT NOT NULL, created TEXT NOT NULL, operation TEXT, operator TEXT);
+CREATE TABLE IF NOT EXISTS recruit_handover_receipts(project TEXT NOT NULL, key TEXT NOT NULL, operation TEXT NOT NULL,
+  fingerprint TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY(project,key,operation));
 CREATE TABLE IF NOT EXISTS recruit_receipts(grant_id TEXT NOT NULL, op TEXT NOT NULL, payload TEXT NOT NULL,
   PRIMARY KEY(grant_id,op));
 CREATE TABLE IF NOT EXISTS recruit_slots(id TEXT PRIMARY KEY, host TEXT NOT NULL REFERENCES recruit_hosts(id),
@@ -32,6 +37,7 @@ CREATE TRIGGER IF NOT EXISTS retire_removed_recruit AFTER DELETE ON members BEGI
 END;
 """
 TTL = 180
+OBSERVED_SECONDS = 90
 
 
 def role_key(value):
@@ -44,6 +50,25 @@ class Recruitment:
         self.store, self.runners, self.db = store, runners, store.db
         if initialize:
             self.db.executescript(SCHEMA)
+        # Databases created before host observation tracking need the nullable columns in place.
+        if self.db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='recruit_hosts'"
+        ).fetchone():
+            columns = {row[1] for row in self.db.execute("PRAGMA table_info(recruit_hosts)")}
+            if "last_seen" not in columns:
+                self.db.execute("ALTER TABLE recruit_hosts ADD COLUMN last_seen INTEGER")
+            if "capabilities" not in columns:
+                self.db.execute("ALTER TABLE recruit_hosts ADD COLUMN capabilities TEXT")
+            if "offers" not in columns:
+                self.db.execute("ALTER TABLE recruit_hosts ADD COLUMN offers TEXT")
+        if self.db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='recruit_host_events'"
+        ).fetchone():
+            columns = {row[1] for row in self.db.execute("PRAGMA table_info(recruit_host_events)")}
+            if "operator" not in columns:
+                self.db.execute("ALTER TABLE recruit_host_events ADD COLUMN operator TEXT")
+            if "operation" not in columns:
+                self.db.execute("ALTER TABLE recruit_host_events ADD COLUMN operation TEXT")
 
     def limit(self, project, slots):
         check(
@@ -73,7 +98,7 @@ class Recruitment:
         )
         host, key = uid(), "hst_" + secrets.token_urlsafe(48)
         self.db.execute(
-            "INSERT INTO recruit_hosts VALUES(?,?,?,?,?,?)",
+            "INSERT INTO recruit_hosts(id,project,label,secret,slots,expires) VALUES(?,?,?,?,?,?)",
             (host, project, label, digest(key), slots, int(time.time()) + days * 86400),
         )
         return host, key
@@ -258,36 +283,174 @@ class Recruitment:
         for slot in self.db.execute("SELECT * FROM recruit_slots WHERE room=? AND released=0", (room,)).fetchall():
             self._retire(slot)
 
-    def assign_host(self, project, key, new_host):
+    def preflight_handover(self, project, key, new_host, expected_host=None):
+        """Check whether an explicitly approved standby can take one role, without moving it."""
+        self._project(project)
         template = self.db.execute(
             "SELECT * FROM recruit_templates WHERE project=? AND key=?", (project, key)
         ).fetchone()
         check(template, "TEMPLATE_NOT_FOUND", 404)
-        check(
-            self.db.execute(
-                "SELECT 1 FROM recruit_hosts WHERE id=? AND project=? AND secret IS NOT NULL AND expires>?",
-                (new_host, project, int(time.time())),
-            ).fetchone(),
-            "HOST_NOT_IN_PROJECT",
-            403,
+        check(isinstance(new_host, str) and 0 < len(new_host) <= 100, "INVALID_PARAMS", 400)
+        host = self.db.execute(
+            "SELECT * FROM recruit_hosts WHERE id=? AND project=?", (new_host, project)
+        ).fetchone()
+        check(host, "HOST_NOT_IN_PROJECT", 403)
+        view = self._host_view(host, project, int(time.time()))
+        now = int(time.time())
+        counts = self.db.execute(
+            """SELECT COUNT(*) AS used, COUNT(CASE WHEN s.bot=? AND s.host<>? THEN 1 END) AS retiring
+               FROM recruit_slots s JOIN recruit_hosts h ON h.id=s.host
+               WHERE h.project=? AND s.released=0 AND s.expires>?""",
+            (template["bot"], new_host, project, now),
+        ).fetchone()
+        project_slots = self.db.execute("SELECT slots FROM recruit_limits WHERE project=?", (project,)).fetchone()[0]
+        project_free = max(0, project_slots - counts["used"])
+        reason = None
+        if expected_host is not None and expected_host != template["host"]:
+            reason = "SOURCE_HOST_CHANGED"
+        elif view["credential"] != "active":
+            reason = "HOST_NOT_IN_PROJECT"
+        elif view["reportState"] == "missing":
+            reason = "STANDBY_REPORT_MISSING"
+        elif view["reportState"] == "stale":
+            reason = "STANDBY_REPORT_STALE"
+        elif view["reportedTemplates"].get(key) != {"role": template["role"], "harness": template["harness"]}:
+            reason = "STANDBY_CAPABILITY_UNVERIFIED"
+        elif view["available"] <= 0:
+            reason = "HOST_AT_CAPACITY"
+        elif project_free + counts["retiring"] == 0:
+            reason = "PROJECT_AT_CAPACITY"
+        return {
+            "currentHostId": template["host"],
+            "projectSlots": project_slots, "projectUsed": counts["used"], "projectFree": project_free,
+            "retiringForMove": counts["retiring"],
+            "projectId": project,
+            "key": key,
+            "role": template["role"],
+            "harness": template["harness"],
+            "hostId": view["hostId"],
+            "hostLabel": view["label"],
+            "credential": view["credential"],
+            "observed": view["observed"],
+            "reportState": view["reportState"],
+            "lastSeen": view["lastSeen"],
+            "reportedTemplates": view["reportedTemplates"],
+            "reportedMaxWorkers": view["reportedMaxWorkers"],
+            "reportedBusy": view["reportedBusy"],
+            "available": view["available"],
+            "offeredTemplates": view["offeredTemplates"],
+            "used": view["used"],
+            "free": view["free"],
+            "ready": reason is None,
+            "reason": reason,
+        }
+
+    def _remember_handover(self, project, key, operation, fingerprint, result):
+        self.db.execute(
+            """INSERT OR REPLACE INTO recruit_handover_receipts(project,key,operation,fingerprint,result)
+                VALUES(?,?,?,?,?)""",
+            (project, key, operation, fingerprint, encode(result)),
         )
-        if template["host"] == new_host and template["enabled"]:
-            return
+
+    def assign_host(self, project, key, new_host, *, operation=None, operator=None, expected_host=None):
+        """Move one template to an approved standby, with operation-level retry semantics."""
+        self._project(project)
+        template = self.db.execute(
+            "SELECT * FROM recruit_templates WHERE project=? AND key=?", (project, key)
+        ).fetchone()
+        check(template, "TEMPLATE_NOT_FOUND", 404)
+        check(isinstance(new_host, str) and 0 < len(new_host) <= 100, "INVALID_PARAMS", 400)
+        # A legacy CLI call without an operation ID derives one from the target, so replaying
+        # the same move is idempotent; a genuinely new move must name a new operation.
+        legacy = operation is None
+        if legacy:
+            operation = "assign-host:" + project + ":" + key + ":" + new_host
+        check(isinstance(operation, str) and 0 < len(operation) <= 200, "INVALID_PARAMS", 400)
+        request = [project, key, new_host]
+        if expected_host is not None:
+            request.append(expected_host)
+        fingerprint = digest(encode(request))
+        prior = self.db.execute(
+            "SELECT fingerprint,result FROM recruit_handover_receipts WHERE project=? AND key=? AND operation=?",
+            (project, key, operation),
+        ).fetchone()
+        if prior:
+            check(prior["fingerprint"] == fingerprint, "OPERATION_CONFLICT", 409)
+            result = json.loads(prior["result"])
+            # The handover already happened; a replay changes nothing, including a later disable.
+            result.update(changed=False, replayed=True, retiredSlots=0, expiredWork=0)
+            return result
+        if legacy:
+            # Pre-receipt versions persisted completed moves but had no request IDs.
+            # An old CLI delivery to the same target must preserve subsequent moves.
+            old = self.db.execute(
+                """SELECT id,from_host FROM recruit_host_events WHERE project=? AND template=? AND to_host=?
+                   AND operation IS NULL ORDER BY rowid DESC LIMIT 1""", (project, key, new_host)
+            ).fetchone()
+            if old:
+                return {"projectId": project, "key": key, "fromHost": old["from_host"], "toHost": new_host,
+                        "changed": False, "replayed": True, "retiredSlots": 0, "expiredWork": 0,
+                        "eventId": old["id"], "operation": operation}
+        preflight = self.preflight_handover(project, key, new_host, expected_host)
+        check(
+            preflight["ready"],
+            preflight["reason"],
+            403 if preflight["reason"] == "HOST_NOT_IN_PROJECT" else 409,
+        )
+        from_host = template["host"]
+        if from_host == new_host and template["enabled"]:
+            # Retrying the same handover is a no-op; the operator still gets the current scope.
+            result = {
+                "projectId": project,
+                "key": key,
+                "fromHost": from_host,
+                "toHost": new_host,
+                "changed": False,
+                "replayed": False,
+                "retiredSlots": 0,
+                "expiredWork": 0,
+                "eventId": None,
+                "operation": operation,
+            }
+            self._remember_handover(project, key, operation, fingerprint, result)
+            return result
+        retired = expired = 0
         if template["bot"]:
             for old in list(
                 self.db.execute("SELECT * FROM recruit_slots WHERE bot=? AND released=0", (template["bot"],))
             ):
                 self._retire(old)
-                self.db.execute(
+                retired += 1
+                expired += self.db.execute(
                     """UPDATE group_work SET expires=0 WHERE status='running' AND id IN
                     (SELECT work FROM runner_leases WHERE grant_id=?)""",
                     (old["grant_id"],),
-                )
+                ).rowcount
             self.db.execute("INSERT OR IGNORE INTO control_bots VALUES(?,?)", (project, template["bot"]))
         self.db.execute(
             "UPDATE recruit_templates SET host=?,enabled=1 WHERE project=? AND key=?",
             (new_host, project, key),
         )
+        event = uid()
+        self.db.execute(
+            """INSERT INTO recruit_host_events(id,project,template,from_host,to_host,created,operation,operator)
+               VALUES(?,?,?,?,?,?,?,?)""",
+            (event, project, key, from_host, new_host, int(time.time()), operation, operator),
+        )
+        result = {
+            "projectId": project,
+            "key": key,
+            "fromHost": from_host,
+            "toHost": new_host,
+            "changed": True,
+            "replayed": False,
+            "retiredSlots": retired,
+            "expiredWork": expired,
+            "eventId": event,
+            "operation": operation,
+        }
+        self._remember_handover(project, key, operation, fingerprint, result)
+        return result
 
     def revoke(self, project, *, host=None, key=None):
         if host:
@@ -330,19 +493,212 @@ class Recruitment:
                 )
             self.db.execute("DELETE FROM control_bots WHERE project=? AND bot=?", (project, t["bot"]))
 
+    def _project(self, project):
+        check(
+            self.db.execute("SELECT 1 FROM control_projects WHERE id=?", (project,)).fetchone(),
+            "PROJECT_NOT_FOUND",
+            404,
+        )
+
+    def _host_view(self, host, project, now):
+        """Evidence for one registered host: capacity, last acquire and credential state."""
+        leases = {row[0] for row in self.db.execute(
+            "SELECT id FROM recruit_slots WHERE host=? AND released=0 AND expires>?", (host["id"], now)
+        )}
+        used = len(leases)
+        templates = [
+            row[0]
+            for row in self.db.execute(
+                "SELECT key FROM recruit_templates WHERE host=? AND project=? ORDER BY key",
+                (host["id"], project),
+            )
+        ]
+        credential = (
+            "revoked" if host["secret"] is None
+            else ("expired" if host["expires"] <= now else "active")
+        )
+        # What the computer last said it can run is distinct from what the project assigned.
+        offered = json.loads(host["offers"]) if host["offers"] else None
+        report = json.loads(host["capabilities"]) if host["capabilities"] else None
+        seen = host["last_seen"]
+        fresh = seen is not None and 0 <= now - seen <= OBSERVED_SECONDS
+        if seen is None:
+            state = "missing"
+        elif not fresh:
+            state = "stale"
+        else:
+            state = "current" if report else "legacy"
+        available = None
+        if fresh and report:
+            available = max(0, min(host["slots"], report["maxWorkers"]) - len(leases.union(report["activeSlots"])))
+        return {
+            "hostId": host["id"],
+            "label": host["label"],
+            "credential": credential,
+            "expiresAt": host["expires"],
+            "slots": host["slots"],
+            "used": used,
+            "free": max(host["slots"] - used, 0),
+            "lastSeen": host["last_seen"],
+            # A recent acquire is evidence the host is polling; a free slot alone is not.
+            "observed": fresh,
+            "reportState": state,
+            "reportedTemplates": report["templates"] if report else {},
+            "reportedMaxWorkers": report["maxWorkers"] if report else None,
+            "reportedBusy": len(report["activeSlots"]) if report else None,
+            "available": available,
+            "offeredTemplates": offered,
+            "templates": templates,
+        }
+
+    def hosts(self, project):
+        """Registered hosts and observable capacity, never a credential or an online claim."""
+        self._project(project)
+        now = int(time.time())
+        return {
+            "items": [
+                self._host_view(host, project, now)
+                for host in self.db.execute(
+                    "SELECT * FROM recruit_hosts WHERE project=? ORDER BY label,id", (project,)
+                )
+            ]
+        }
+
+    def host(self, project, host_id):
+        check(isinstance(host_id, str) and 0 < len(host_id) <= 100, "INVALID_PARAMS", 400)
+        self._project(project)
+        now = int(time.time())
+        for host in self.db.execute(
+            "SELECT * FROM recruit_hosts WHERE project=? AND id=?", (project, host_id)
+        ):
+            return self._host_view(host, project, now)
+        check(False, "HOST_NOT_FOUND", 404)
+
+    def _template_view(self, row, now):
+        rooms, running, occupied = [], 0, 0
+        if row["bot"]:
+            rooms = [
+                result[0]
+                for result in self.db.execute(
+                    "SELECT DISTINCT room FROM recruit_slots WHERE bot=? AND released=0 AND expires>?",
+                    (row["bot"], now),
+                )
+            ]
+            occupied = self.db.execute(
+                "SELECT COUNT(*) FROM recruit_slots WHERE bot=? AND released=0 AND expires>?",
+                (row["bot"], now),
+            ).fetchone()[0]
+            running = self.db.execute(
+                """SELECT COUNT(*) FROM group_work w JOIN runner_leases l ON l.work=w.id
+                    JOIN recruit_slots s ON s.grant_id=l.grant_id
+                    WHERE s.bot=? AND w.status='running' AND w.expires>?""",
+                (row["bot"], now),
+            ).fetchone()[0]
+        credential = (
+            "revoked" if row["host_secret"] is None
+            else ("expired" if row["host_expires"] <= now else "active")
+        )
+        return {
+            "key": row["key"],
+            "role": row["role"],
+            "hostId": row["host"],
+            "hostLabel": row["host_label"],
+            "hostCredential": credential,
+            "harness": row["harness"],
+            "botId": row["bot"],
+            "enabled": bool(row["enabled"]),
+            "rooms": rooms,
+            "occupied": occupied,
+            "running": running,
+        }
+
+    def templates(self, project, host=None):
+        """Template assignment and current occupancy for one project, optionally one host."""
+        self._project(project)
+        if host is not None:
+            check(isinstance(host, str) and 0 < len(host) <= 100, "INVALID_PARAMS", 400)
+        now = int(time.time())
+        sql = """SELECT t.*, h.label AS host_label, h.secret AS host_secret, h.expires AS host_expires
+            FROM recruit_templates t JOIN recruit_hosts h ON h.id=t.host
+            WHERE t.project=?"""
+        args = [project]
+        if host is not None:
+            sql += " AND t.host=?"
+            args.append(host)
+        sql += " ORDER BY t.key"
+        return {"items": [self._template_view(row, now) for row in self.db.execute(sql, args)]}
+
+    def template(self, project, key):
+        check(isinstance(key, str) and 0 < len(key) <= 100, "INVALID_PARAMS", 400)
+        self._project(project)
+        now = int(time.time())
+        row = self.db.execute(
+            """SELECT t.*, h.label AS host_label, h.secret AS host_secret, h.expires AS host_expires
+                FROM recruit_templates t JOIN recruit_hosts h ON h.id=t.host
+                WHERE t.project=? AND t.key=?""",
+            (project, key),
+        ).fetchone()
+        check(row, "TEMPLATE_NOT_FOUND", 404)
+        return self._template_view(row, now)
+
+    def host_events(self, project, key=None):
+        """Recorded handovers in insertion order."""
+        self._project(project)
+        if key is not None:
+            check(isinstance(key, str) and 0 < len(key) <= 100, "INVALID_PARAMS", 400)
+        sql = "SELECT * FROM recruit_host_events WHERE project=?"
+        args = [project]
+        if key is not None:
+            sql += " AND template=?"
+            args.append(key)
+        sql += " ORDER BY rowid"
+        return {
+            "items": [
+                {
+                    "eventId": row["id"],
+                    "key": row["template"],
+                    "fromHost": row["from_host"],
+                    "toHost": row["to_host"],
+                    "operation": row["operation"],
+                    "operator": row["operator"],
+                    "createdAt": row["created"],
+                }
+                for row in self.db.execute(sql, args)
+            ]
+        }
+
     @staticmethod
     def slot_key(host_token, slot):
         return "rnr_" + hmac.new(host_token.encode(), ("slot:" + slot).encode(), hashlib.sha256).hexdigest()
 
     def acquire(self, host, host_token, body):
-        check(set(body) in ({"operationId", "workerId"}, {"operationId", "workerId", "templateKeys"}))
+        check(set(body) in ({"operationId", "workerId"}, {"operationId", "workerId", "templateKeys"},
+                            {"operationId", "workerId", "templateKeys", "capabilities"}))
         op, worker = string(body["operationId"], 200), string(body["workerId"], 100)
         keys = body.get("templateKeys")
         if keys is not None:
             check(isinstance(keys, list) and len(keys) <= 64, "INVALID_TEMPLATE_LIST")
             keys = sorted({role_key(k) for k in keys})
+        report = body.get("capabilities")
+        if "capabilities" in body:
+            check(isinstance(report, dict) and set(report) == {"maxWorkers", "activeSlots", "templates"}, "INVALID_HOST_REPORT")
+            limit, active, templates = report["maxWorkers"], report["activeSlots"], report["templates"]
+            check(type(limit) is int and 1 <= limit <= 16 and isinstance(active, list) and len(active) <= limit
+                  and all(isinstance(slot, str) and 0 < len(slot) <= 100 for slot in active)
+                  and len(set(active)) == len(active), "INVALID_HOST_REPORT")
+            check(isinstance(templates, dict) and set(templates) == set(keys or []), "INVALID_HOST_REPORT")
+            for entry in templates.values():
+                check(isinstance(entry, dict) and set(entry) == {"role", "harness"}
+                      and isinstance(entry["role"], str) and 0 < len(entry["role"]) <= 100
+                      and entry["harness"] in ("claude", "codex"), "INVALID_HOST_REPORT")
         offers = encode(keys)
         now = int(time.time())
+        # An acquire is the operator-visible evidence that this host is reachable and polling,
+        # and it names the local templates the host is offering to run.
+        self.db.execute(
+            "UPDATE recruit_hosts SET last_seen=?, offers=?, capabilities=? WHERE id=?",
+            (now, offers, encode(report) if report is not None else None, host["id"]),
+        )
         for stale in list(
             self.db.execute(
                 "SELECT * FROM recruit_slots WHERE host=? AND released=0 AND expires<=?", (host["id"], now)
@@ -369,6 +725,12 @@ class Recruitment:
         project_limit = self.db.execute(
             "SELECT slots FROM recruit_limits WHERE project=?", (host["project"],)
         ).fetchone()[0]
+        if report:
+            occupied = {row[0] for row in self.db.execute(
+                "SELECT id FROM recruit_slots WHERE host=? AND released=0 AND expires>?", (host["id"], now)
+            )}.union(report["activeSlots"])
+            if len(occupied) >= min(host["slots"], report["maxWorkers"]):
+                return {"assignment": None}
         if slots["project_count"] >= project_limit or slots["host_count"] >= host["slots"]:
             return {"assignment": None}
         templates = self.db.execute(
@@ -379,6 +741,8 @@ class Recruitment:
         selected = None
         for t in templates:
             if keys is not None and t["key"] not in keys:
+                continue
+            if report and report["templates"][t["key"]] != {"role": t["role"], "harness": t["harness"]}:
                 continue
             work = self.store.work.next_job(t["bot"], project=host["project"])
             if work is not None:

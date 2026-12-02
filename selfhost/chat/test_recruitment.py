@@ -99,6 +99,13 @@ class RecruitmentTests(unittest.IsolatedAsyncioTestCase):
             "assignment"
         ]
 
+    async def report_standby_review(self, token):
+        return await self.api(token, "hosts/acquire", {
+            "operationId": uid(), "workerId": "standby", "templateKeys": ["review"],
+            "capabilities": {"maxWorkers": 1, "activeSlots": [], "templates": {
+                "review": {"role": "Review engineer", "harness": "claude"}}},
+        })
+
     async def finish(self, token, job, text="Done"):
         return await self.api(
             token,
@@ -235,6 +242,7 @@ class RecruitmentTests(unittest.IsolatedAsyncioTestCase):
         )
         admitted_host, secret = self.recruit.add_host(self.project, "Explicit alternate", 1)
         self.recruit.revoke(self.project, host=self.hid)
+        await self.report_standby_review(secret)
         self.recruit.assign_host(self.project, "review", admitted_host)
         self.assertNotIn(created, {m["id"] for m in self.store.members(self.room)})
         second = await self.trigger(self.room, self.leader, self.lead_token)
@@ -249,6 +257,7 @@ class RecruitmentTests(unittest.IsolatedAsyncioTestCase):
         other, other_token = self.recruit.add_host(self.project, "Migration destination", 1)
         old = await self.assignment(self.host)
         previous = await self.claim(old["runnerToken"])
+        await self.report_standby_review(other_token)
         self.recruit.assign_host(self.project, "review", other)
         await self.api(
             old["runnerToken"], "runner/claim", {"operationId": uid(), "executorId": "worker"}, status=401

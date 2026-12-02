@@ -1,0 +1,21 @@
+{
+  "module": "P04 approved standby handover",
+  "acceptance": "Run the suite on the candidate to generate a release receipt.",
+  "normalCommand": "python -m unittest discover -s selfhost/chat -p test_host_handover.py -v",
+  "relatedSuites": [
+    "test_recruitment",
+    "test_runner_api",
+    "test_runner_grant_management",
+    "test_runner_scoped_grant"
+  ],
+  "coverage": [
+    "G1 recent host report and exact local key/role/harness; registered, physical-worker and project capacity; source guard",
+    "G2 durable operation result, legacy event replay, authenticated OS administrator audit, return transfer, disable, concurrent retries",
+    "G3 handover with an in-flight lease, recovery and revocation; both roles in separate rooms settle across a service restart; an unrelated project continues",
+    "G4 CLI views, preflight, move and audit; normal recruitment and room grant regressions"
+  ],
+  "boundaries": [
+    "Loopback service and synthetic projects on Linux. No physical dual-host assertion or paid inference.",
+    "Host capabilities are snapshots of operator-owned local configuration over the ordinary authenticated poll, valid for up to 90 seconds."
+  ]
+}

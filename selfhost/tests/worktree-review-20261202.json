@@ -1,0 +1,60 @@
+{
+  "date": "2026-12-02",
+  "package": "single-project Git worktree review, rework, merge or abandon",
+  "baseline": "2dddbd58e81221c92c48e44486487ff2aad1506f",
+  "upstream": {
+    "git": "packages/project-context/src/git.ts",
+    "worktreePaths": "packages/maker-shared/src/worktreePaths.ts",
+    "createTaskWorktree": "packages/lizi-mcps/src/xdt-helper/create_task_worktree.ts",
+    "license": "Apache-2.0",
+    "reuse": "findRepoRoot/getCurrentHead/getDiff/getDiffText Git semantics, the .cindy-worktrees managed directory, and git worktree add on a cindy/<name> branch"
+  },
+  "changes": [
+    "selfhost/chat/worktree.py creates a fixed server-side managed Git worktree per delivery at <repo>/.cindy-worktrees/<delivery> on cindy/<delivery>, from the current main commit; uncommitted main-workspace files never enter it",
+    "write/commit accept only manifest-allowed text files with a previous-SHA compare-and-set, then create a real Git commit as the delivery version",
+    "show/diff return the review base, delivered commit, numstat and unified diff from the repository object store, plus the append-only review history",
+    "review records the reviewed commit; accepted/needs_changes/rejected with a commit guard",
+    "merge requires a current accepted review, explicit --confirm and --expect-main, then compare-and-swaps the main branch ref (the main workspace is never checked out or reset); duplicate --operation-id returns the original receipt; a moved mainline returns MAINLINE_CHANGED",
+    "abandon removes the worktree and leaves the main ref/workspace unchanged; duplicate operation returns the receipt and a merged delivery cannot be abandoned",
+    "new docs/WORKTREE-REVIEW.zh-CN.md operator page; existing delivery/supervisor records and routes untouched"
+  ],
+  "tests": {
+    "worktree": {
+      "module": "test_worktree_delivery",
+      "tests": 3,
+      "passed": 3,
+      "failed": 0,
+      "seconds": 65.912,
+      "names": [
+        "test_worktree_commit_rework_review_and_merge",
+        "test_mainline_change_refuses_merge_and_abandon_preserves_main",
+        "test_two_projects_independent_and_restart_continues"
+      ]
+    },
+    "oldDelivery": {
+      "modules": ["test_delivery", "test_supervisor"],
+      "tests": 9,
+      "passed": 9,
+      "failed": 0,
+      "seconds": 205.525
+    }
+  },
+  "assertions": [
+    "init creates a real worktree from the current main commit; the worktree contains brief.md but not the main workspace's uncommitted local-notes.txt",
+    "the developer commits v1; the reviewer sees baseCommit, headCommit and the real unified diff; needs_changes is recorded; v2 is committed and an independent accepted review is appended",
+    "merge with explicit confirmation fast-forwards the main branch ref to the accepted commit; the main workspace's local-notes.txt is still present and uncommitted; a duplicate merge operation returns the same receipt and does not merge twice; a merged delivery cannot be abandoned",
+    "when another developer advances the mainline, merge returns MAINLINE_CHANGED, the main ref is not overwritten and the delivery stays open; abandon removes only the worktree and preserves the main ref and uncommitted file",
+    "two projects with separate repositories and deliveries operate independently; a fresh process reads the open delivery and merges it; existing project/room records remain readable",
+    "the old delivery and supervisor regressions still pass"
+  ],
+  "evidence": {
+    "worktreeLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/worktree-delivery-tests4.log",
+    "oldDeliveryLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/worktree-old-delivery-regression.log"
+  },
+  "notRun": [
+    "remote Git push or fetch",
+    "real desktop or phone UI",
+    "real model acceptance of the new Git worktree flow"
+  ],
+  "boundary": "local synthetic Git repositories and loopback SQLite only; fixed server-side Git operations, no shell, arbitrary Git arguments or model-generated commands; merge advances only the main branch ref and does not check out or reset the main workspace; no remote, no credentials, no real user data, no other worktree or shared service touched"
+}

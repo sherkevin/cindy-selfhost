@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { runImport } from '../../apps/host/src/selfhost-web-import.mjs';
 const cfg = JSON.parse(fs.readFileSync(process.env.WORKER_CONFIG, 'utf8'));
-const createPlan = async (body) => {
-  const res = await fetch(cfg.chatBase + '/v1/conversations/' + cfg.room + '/plans', {
+const createPlan = async (body, planRoom = cfg.room) => {
+  const res = await fetch(cfg.chatBase + '/v1/conversations/' + planRoom + '/plans', {
     method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + cfg.token },
     body: JSON.stringify(body),
   });

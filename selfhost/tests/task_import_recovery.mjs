@@ -18,8 +18,8 @@ const config = JSON.parse(fs.readFileSync(path.join(profile, 'config.json'), 'ut
 const account = JSON.parse(fs.readFileSync(path.join(profile, 'account.json'), 'utf8'));
 const actorName = 'Inbox3 owner';
 const evidenceDir = process.env.EVIDENCE_DIR || os.tmpdir();
-const createPlan = async (body) => {
-  const res = await fetch(chatBase + '/v1/conversations/' + room + '/plans', {
+const createPlan = async (body, planRoom = room) => {
+  const res = await fetch(chatBase + '/v1/conversations/' + planRoom + '/plans', {
     method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + account.token },
     body: JSON.stringify(body),
   });
@@ -58,7 +58,7 @@ const makePackage = (title, extra = {}) => ({
   ...extra,
 });
 const db = () => new DatabaseSync(dbFile);
-const journal = (hash) => { const d = db(); try { return d.prepare('SELECT * FROM web_task_imports WHERE content_hash=?').get(hash); } finally { d.close(); } };
+const journal = (hash, targetRoom = room) => { const d = db(); try { return d.prepare('SELECT * FROM web_task_imports WHERE target_room=? AND content_hash=? ORDER BY updated DESC').get(targetRoom, hash); } finally { d.close(); } };
 const planCount = () => { const d = db(); try { return d.prepare('SELECT count(*) AS n FROM group_plans WHERE room=?').get(room).n; } finally { d.close(); } };
 const messageCount = () => { const d = db(); try { return d.prepare('SELECT count(*) AS n FROM messages WHERE room=?').get(room).n; } finally { d.close(); } };
 const messageExists = (id) => { const d = db(); try { return Boolean(d.prepare('SELECT 1 FROM messages WHERE room=? AND id=?').get(room, id)); } finally { d.close(); } };
@@ -69,7 +69,7 @@ const a = makePackage('恢复测试A' + stamp);
 const beforeA = planCount();
 const okA = await importPackage(a);
 assert.equal(okA.ok, true, JSON.stringify(okA));
-const hashA = okA.operationId.slice(4);
+const hashA = hashFor(a);
 assert.equal(planCount(), beforeA + 1);
 assert.equal(journal(hashA).state, 'done');
 evidence.normal = { taskId: okA.taskId, journal: 'done' };
@@ -90,20 +90,23 @@ evidence.canonicalDuplicate = { sameTask: true, plans: beforeDup };
 const b = makePackage('恢复测试B' + stamp);
 const lost = await importPackage(b, { CINDY_HOST_IMPORT_LOSE_RESPONSE: '1' });
 assert.equal(lost.errorCode, 'IMPORT_RESPONSE_LOST', JSON.stringify(lost));
-const hashB = lost.operationId.slice(4);
+const hashB = hashFor(b);
 assert.equal(journal(hashB).state, 'messages_committed');
 const plansAfterLost = planCount();
 const adopted = await importPackage(b);
 assert.equal(adopted.ok, true, JSON.stringify(adopted));
-assert.equal(adopted.taskId, lost.taskId);
+assert.equal(adopted.taskId.startsWith('web-plan:' + room + ':'), true);
+assert.equal('taskId' in lost, false);
 assert.equal(planCount(), plansAfterLost);
-assert.equal(journal(hashB).state, 'done');
-evidence.lostResponse = { sameTask: true, plans: plansAfterLost };
+const rowBDone = journal(hashB);
+assert.equal(rowBDone.state, 'done');
+assert.equal(adopted.taskId, 'web-plan:' + room + ':' + rowBDone.plan_id);
+evidence.lostResponse = { noTaskIdInLostResponse: true, adoptedSamePlan: true, plans: plansAfterLost };
 
 const c = makePackage('恢复测试C' + stamp);
 const failed = await importPackage(c, { CINDY_HOST_IMPORT_FAIL_PLAN: '1', CINDY_HOST_IMPORT_FAIL_CLEANUP: '1' });
 assert.equal(failed.errorCode, 'IMPORT_CLEANUP_FAILED', JSON.stringify(failed));
-const hashC = failed.operationId.slice(4);
+const hashC = hashFor(c);
 const rowC = journal(hashC);
 assert.equal(rowC.state, 'cleanup_needed');
 const orphanIds = JSON.parse(rowC.message_ids);
@@ -117,6 +120,14 @@ assert.equal(orphanIds.every((id) => !messageExists(id)), true);
 assert.equal(journal(hashC).state, 'done');
 assert.equal(planCount(), beforeRecovery + 1);
 evidence.cleanupFailureRecovery = { orphansRemoved: true, newTask: true };
+
+const createGroup = async (name) => (await (await fetch(chatBase + '/v1/conversations', {
+  method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + account.token },
+  body: JSON.stringify({ kind: 'group', operationId: 't16-group-' + name + '-' + stamp,
+    name, participants: [bot] }) })).json());
+const removeBot = async (targetRoom) => fetch(chatBase + '/v1/conversations/' + targetRoom + '/members', {
+  method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + account.token },
+  body: JSON.stringify({ operationId: 't16-rm-' + targetRoom + '-' + stamp, actorId: bot, action: 'remove' }) });
 
 const d = makePackage('恢复测试D' + stamp);
 const workers = [startWorker(d), startWorker(d)];
@@ -191,50 +202,93 @@ const plansForF = (() => { const x = db(); try {
 assert.equal(plansForF, 1);
 evidence.crashLeaseRecovery = { orphansRemoved: true, plans: plansForF };
 
-// Same content, a different requested target after completion must return the plan's
-// room, never the new requested room's task id.
-const g = makePackage('恢复测试G' + stamp);
-const gDone = await importPackage(g);
-const otherRoom = process.env.ROOM_B;
-const cross = await importPackage(g, {}, otherRoom);
-assert.equal(cross.ok, true, JSON.stringify(cross));
-assert.equal(cross.duplicate, true);
-assert.equal(cross.taskId, gDone.taskId);
-assert.equal(cross.taskId.startsWith('web-plan:' + otherRoom + ':'), false);
-evidence.crossTarget = { requested: otherRoom, returned: cross.taskId };
+// Fencing: a request frozen past its lease must not create a plan after another
+// process has recovered and imported the same content.
+const i = makePackage('恢复测试I' + stamp);
+const frozen = startWorker(i, { CINDY_HOST_IMPORT_PAUSE_MS: '2500', CINDY_HOST_IMPORT_LEASE_MS: '200' });
+await sleep(750);
+const hashI = hashFor(i);
+const rowI = journal(hashI);
+assert.equal(rowI.state, 'messages_committed');
+const frozenIds = JSON.parse(rowI.message_ids);
+const takeover = await importPackage(i, { CINDY_HOST_IMPORT_STALE_MS: '0' });
+assert.equal(takeover.ok, true, JSON.stringify(takeover));
+const frozenDone = await frozen.done;
+assert.equal(frozenDone.result.errorCode, 'IMPORT_FENCED', JSON.stringify(frozenDone));
+assert.equal(frozenIds.every((id) => !messageExists(id)), true);
+const rowIDone = journal(hashI);
+assert.equal(rowIDone.state, 'done');
+const plansForI = (() => { const x = db(); try {
+  return x.prepare('SELECT count(*) AS n FROM group_plans WHERE room=? AND source=?').get(room, rowIDone.source_id).n;
+} finally { x.close(); } })();
+assert.equal(plansForI, 1);
+evidence.fencing = { frozen: frozenDone.result, plans: plansForI, oldMessagesRemoved: true };
 
-// The journal key is account-scoped: same content/op id in two accounts must not
-// collide, while one account cannot duplicate the same content.
+// Same content, a different explicitly authorized target room: no old-room task id
+// may be returned; the new room gets its own task. A revoked old room must not leak.
+const targetRoomB = (await createGroup('Cross target B ' + stamp)).id;
+const g = makePackage('恢复测试G' + stamp);
+const gA = await importPackage(g);
+const gB = await importPackage(g, {}, targetRoomB);
+assert.equal(gA.ok, true, JSON.stringify(gA));
+assert.equal(gB.ok, true, JSON.stringify(gB));
+assert.equal(gB.taskId.startsWith('web-plan:' + targetRoomB + ':'), true);
+assert.notEqual(gB.taskId, gA.taskId);
+const gBDup = await importPackage(g, {}, targetRoomB);
+assert.equal(gBDup.ok, true, JSON.stringify(gBDup));
+assert.equal(gBDup.taskId, gB.taskId);
+const plansA = (() => { const x = db(); try {
+  return x.prepare('SELECT count(*) AS n FROM group_plans WHERE room=? AND source=?')
+    .get(room, journal(hashFor(g), room).source_id).n;
+} finally { x.close(); } })();
+const plansB = (() => { const x = db(); try {
+  return x.prepare('SELECT count(*) AS n FROM group_plans WHERE room=? AND source=?')
+    .get(targetRoomB, journal(hashFor(g), targetRoomB).source_id).n;
+} finally { x.close(); } })();
+assert.equal(plansA, 1);
+assert.equal(plansB, 1);
+evidence.crossTarget = { roomA: gA.taskId, roomB: gB.taskId, bothSeparate: true };
+
+// The exact counterexample: old row in a room that later loses the bot; request for a
+// new authorized room must create the new room's task, and retrying the revoked room
+// must fail without returning or leaking the old room's task id.
+const oldRoom = (await createGroup('Revoked old room ' + stamp)).id;
+const newRoom = (await createGroup('Authorized new room ' + stamp)).id;
+const h = makePackage('恢复测试H' + stamp);
+const hOld = await importPackage(h, {}, oldRoom);
+assert.equal(hOld.ok, true, JSON.stringify(hOld));
+await removeBot(oldRoom);
+const hNew = await importPackage(h, {}, newRoom);
+assert.equal(hNew.ok, true, JSON.stringify(hNew));
+assert.equal(hNew.taskId.startsWith('web-plan:' + newRoom + ':'), true);
+assert.notEqual(hNew.taskId, hOld.taskId);
+const hRevoked = await importPackage(h, {}, oldRoom);
+assert.equal(hRevoked.ok, false, JSON.stringify(hRevoked));
+assert.equal(hRevoked.errorCode, 'TARGET_REVOKED', JSON.stringify(hRevoked));
+assert.equal('taskId' in hRevoked, false);
+evidence.revokedOldRoom = { old: hOld.taskId, new: hNew.taskId, revokedError: hRevoked.errorCode };
+
+{ const x = db(); try {
+  assert.equal(x.prepare('SELECT count(*) AS n FROM messages WHERE room=?').get(oldRoom).n >= 1, true);
+  assert.equal(x.prepare('SELECT count(*) AS n FROM group_plans WHERE room=?').get(newRoom).n, 1);
+} finally { x.close(); } }
+
+// The journal key is account+target scoped: same content/op id can coexist across
+// accounts and target rooms, while one account cannot duplicate the same target/content.
 const schemaDbFile = path.join(evidenceDir, 't16-schema-' + stamp + '.sqlite');
 { const x = new DatabaseSync(schemaDbFile); try {
   ensureImportSchema(x);
   const insert = x.prepare(`INSERT INTO web_task_imports
     (op_id,account,target_room,content_hash,state,created,updated,lease_until,owner)
     VALUES(?,?,?,?,'done',?,?,0,NULL)`);
-  insert.run('imp-same', 'account-1', 'room-1', 'content-1', new Date().toISOString(), new Date().toISOString());
-  insert.run('imp-same', 'account-2', 'room-1', 'content-1', new Date().toISOString(), new Date().toISOString());
-  assert.throws(() => insert.run('imp-other', 'account-1', 'room-1', 'content-1',
-    new Date().toISOString(), new Date().toISOString()), /UNIQUE/);
-  assert.equal(x.prepare('SELECT count(*) AS n FROM web_task_imports').get().n, 2);
+  const now = new Date().toISOString();
+  insert.run('imp-a', 'account-1', 'room-1', 'content-1', now, now);
+  insert.run('imp-a', 'account-2', 'room-1', 'content-1', now, now);
+  insert.run('imp-b', 'account-1', 'room-2', 'content-1', now, now);
+  assert.throws(() => insert.run('imp-c', 'account-1', 'room-1', 'content-1', now, now), /UNIQUE/);
+  assert.equal(x.prepare('SELECT count(*) AS n FROM web_task_imports').get().n, 3);
 } finally { x.close(); } }
-evidence.accountScopedKey = { sharedOpAcrossAccounts: true, uniqueContentPerAccount: true };
-
-// Revoked target: removing the bot from a fresh group must fail before any write.
-const revokedRoom = await (await fetch(chatBase + '/v1/conversations', { method: 'POST',
-  headers: { 'content-type': 'application/json', authorization: 'Bearer ' + account.token },
-  body: JSON.stringify({ kind: 'group', operationId: 't16-revoke-' + stamp,
-    name: 'Revoked import target', participants: [bot] }) })).json();
-await fetch(chatBase + '/v1/conversations/' + revokedRoom.id + '/members', { method: 'POST',
-  headers: { 'content-type': 'application/json', authorization: 'Bearer ' + account.token },
-  body: JSON.stringify({ operationId: 't16-revoke-rm-' + stamp, actorId: bot, action: 'remove' }) });
-const h = makePackage('恢复测试H' + stamp);
-const revoked = await importPackage(h, {}, revokedRoom.id);
-assert.equal(revoked.errorCode, 'TARGET_REVOKED', JSON.stringify(revoked));
-{ const x = db(); try {
-  assert.equal(x.prepare('SELECT count(*) AS n FROM messages WHERE room=?').get(revokedRoom.id).n, 0);
-  assert.equal(x.prepare('SELECT count(*) AS n FROM group_plans WHERE room=?').get(revokedRoom.id).n, 0);
-} finally { x.close(); } }
-evidence.revokedTarget = { errorCode: revoked.errorCode, messages: 0, plans: 0 };
+evidence.accountTargetScopedKey = { sharedAcrossAccounts: true, sharedAcrossRooms: true, uniquePerTarget: true };
 
 const out = { ...evidence, passed: true };
 fs.writeFileSync(path.join(evidenceDir, 't16-import-recovery.json'), JSON.stringify(out, null, 2));

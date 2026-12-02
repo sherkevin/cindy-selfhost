@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "sources": {
+    "source-a": {
+      "state": "exhausted",
+      "resetAtMs": null
+    },
+    "source-b": {
+      "state": "available"
+    }
+  }
+}

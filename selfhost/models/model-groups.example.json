@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "localConfig": "/data3/.../local-endpoints.json",
+  "groups": [
+    {
+      "id": "preview-order",
+      "name": "Preview: two explicit local sources",
+      "strategy": "order",
+      "autoSwitch": true,
+      "effort": "high",
+      "sources": [
+        {
+          "id": "source-a",
+          "engine": "claude-code",
+          "providerId": "local-a",
+          "localEndpointId": "local-a",
+          "model": "qwen2.5:7b",
+          "effort": "high",
+          "efforts": ["low", "high"],
+          "credentialEnv": "SYNTHETIC_A"
+        },
+        {
+          "id": "source-b",
+          "engine": "claude-code",
+          "providerId": "local-b",
+          "localEndpointId": "local-b",
+          "model": "llama3.2:3b",
+          "effort": "high",
+          "efforts": ["low", "high"],
+          "credentialEnv": "SYNTHETIC_B"
+        }
+      ]
+    }
+  ]
+}

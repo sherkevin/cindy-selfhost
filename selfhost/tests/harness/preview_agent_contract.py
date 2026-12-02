@@ -1,206 +1,185 @@
-"""Fast contract checks for the preview operator entrypoint.
+"""Fast contract checks for the persistent preview runner.
 
-These run without a model or network. They cover the deterministic leader,
-the sanitized snapshot verifier, private file layout and project provisioning
-so a regression is visible before the real native acceptance runs.
+These run without a model or network. They cover operator config validation,
+receipt sanitization, the example config and the offline ``--check`` path.
 """
 
 import hashlib
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
-from unittest import mock
+import uuid
 
 SELFHOST = Path(__file__).resolve().parents[2]
+RUNNER = SELFHOST / "runner"
 for _part in ("runner", "chat"):
     _path = str(SELFHOST / _part)
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
 import preview_agent as preview  # noqa: E402
-from store import Store  # noqa: E402
-from supervisor import Supervisor  # noqa: E402
+
+MODEL = "tencent-cloud/deepseek-v4.1-flash-1017[1m]"
+PYTHON = sys.executable
 
 
-def current_task(text):
-    return "OPERATOR_POLICY\npolicy\nRECENT_HISTORY\n[]\nCURRENT_TASK\n" + json.dumps(
-        {"authorId": "actor", "text": text}
-    )
+def write_private(path, text):
+    path.write_text(text, encoding="utf-8")
+    path.chmod(0o600)
+    return path
 
 
-def snapshot(files, *, passed=True):
-    return {
-        "files": [
+def valid_config(root, model=MODEL):
+    settings = write_private(
+        root / "settings.json",
+        json.dumps(
             {
-                "name": name,
-                "text": text,
-                "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
-                "revision": 1,
+                "model": model,
+                "env": {
+                    "ANTHROPIC_BASE_URL": "http://127.0.0.1:1",
+                    "ANTHROPIC_AUTH_TOKEN": "local-test-only",
+                },
             }
-            for name, text in files.items()
-        ],
-        "receipts": [
-            {"action": "check_delivery", "result": {"passed": passed, "checks": []}}
-        ],
+        ),
+    )
+    return {
+        "base_url": "http://127.0.0.1:3018",
+        "actor_id": str(uuid.uuid4()),
+        "role": "Implementation engineer",
+        "harness": "claude",
+        "binary": "/bin/true",
+        "model": model,
+        "settings_file": str(settings),
+        "members": {},
+        "project_files": False,
     }
 
 
-class LeadFixture(unittest.TestCase):
-    def test_recruit_echoes_payload_and_template_key(self):
-        reply = json.loads(
-            preview.LeadFixture.reply(
-                [current_task("RECRUIT engineering: build the preview board")]
-            )
+class ConfigValidation(unittest.TestCase):
+    def test_accepts_a_complete_operator_config(self):
+        with tempfile.TemporaryDirectory() as root:
+            config = valid_config(Path(root))
+            self.assertIs(preview.validate_config(config), config)
+
+    def test_rejects_reserved_keys(self):
+        with tempfile.TemporaryDirectory() as root:
+            config = valid_config(Path(root))
+            config["_guard_key"] = "x"
+            with self.assertRaises(ValueError):
+                preview.validate_config(config)
+
+    def test_rejects_missing_fields(self):
+        with tempfile.TemporaryDirectory() as root:
+            config = valid_config(Path(root))
+            del config["role"]
+            with self.assertRaises(ValueError):
+                preview.validate_config(config)
+
+    def test_rejects_a_non_uuid_actor(self):
+        with tempfile.TemporaryDirectory() as root:
+            config = valid_config(Path(root))
+            config["actor_id"] = "not-a-uuid"
+            with self.assertRaises(ValueError):
+                preview.validate_config(config)
+
+    def test_rejects_a_model_that_differs_from_the_private_reference(self):
+        with tempfile.TemporaryDirectory() as root:
+            config = valid_config(Path(root), model=MODEL)
+            config["model"] = "another-model"
+            with self.assertRaises(ValueError):
+                preview.validate_config(config)
+
+    def test_rejects_a_duplicate_member_actor(self):
+        with tempfile.TemporaryDirectory() as root:
+            config = valid_config(Path(root))
+            config["members"] = {"Review engineer": config["actor_id"], "Lead": config["actor_id"]}
+            with self.assertRaises(ValueError):
+                preview.validate_config(config)
+
+
+class ReceiptSanitization(unittest.TestCase):
+    def test_replaces_session_job_and_room_identifiers(self):
+        event = {
+            "status": "completed",
+            "jobId": "job-1",
+            "roomId": "room-1",
+            "nativeSessionId": "session-1",
+            "nativeElapsedSeconds": 1.25,
+            "heartbeatCount": 2,
+        }
+        cleaned = preview.sanitize_event(event, "Implementation engineer")
+        self.assertEqual(cleaned["role"], "Implementation engineer")
+        self.assertEqual(cleaned["status"], "completed")
+        self.assertEqual(cleaned["nativeElapsedSeconds"], 1.25)
+        self.assertEqual(cleaned["heartbeatCount"], 2)
+        self.assertEqual(
+            cleaned["sessionHash"], hashlib.sha256(b"session-1").hexdigest()
         )
         self.assertEqual(
-            reply,
-            {
-                "text": "build the preview board",
-                "mentions": [],
-                "recruitTemplates": ["engineering"],
-            },
+            cleaned["jobHash"], hashlib.sha256(b"job-1").hexdigest()[:16]
         )
-
-    def test_non_recruit_task_is_only_acknowledged(self):
-        reply = json.loads(
-            preview.LeadFixture.reply([current_task("something unrelated")])
+        self.assertEqual(
+            cleaned["roomHash"], hashlib.sha256(b"room-1").hexdigest()[:16]
         )
-        self.assertEqual(reply, {"text": "LEAD_ACK", "mentions": []})
+        for raw in ("session-1", "job-1", "room-1"):
+            self.assertNotIn(raw, json.dumps(cleaned))
+
+    def test_none_session_stays_none(self):
+        cleaned = preview.sanitize_event({"nativeSessionId": None}, "Role")
+        self.assertIsNone(cleaned["sessionHash"])
 
 
-class SnapshotVerifier(unittest.TestCase):
-    def test_accepts_matching_bytes_and_passing_check(self):
-        files = {
-            "index.html": "<!doctype html><h1>Preview Board</h1>",
-            "theme.css": "@media (max-width: 40rem) { body { } }",
-            "status.json": '{"state": "PREVIEW_READY"}',
-            "notes.md": "Handoff",
-        }
-        result, check = preview.verify_snapshot(
-            snapshot(files), preview.PREVIEW_MANIFEST
+class CommandLine(unittest.TestCase):
+    def test_example_config_is_valid_json_with_required_fields(self):
+        result = subprocess.run(
+            [PYTHON, str(RUNNER / "preview_agent.py"), "--example-config"],
+            capture_output=True,
+            text=True,
+            timeout=30,
         )
-        self.assertEqual(set(result), set(files))
-        self.assertTrue(check["passed"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        document = json.loads(result.stdout)
+        for key in preview.REQUIRED:
+            self.assertIn(key, document)
 
-    def test_rejects_a_hash_mismatch(self):
-        files = {name: "value" for name in preview.PREVIEW_MANIFEST["files"]}
-        data = snapshot(files)
-        data["files"][0]["text"] = "tampered"
-        with self.assertRaises(AssertionError):
-            preview.verify_snapshot(data, preview.PREVIEW_MANIFEST)
-
-    def test_rejects_a_missing_file(self):
-        files = {name: "value" for name in preview.PREVIEW_MANIFEST["files"][1:]}
-        with self.assertRaises(AssertionError):
-            preview.verify_snapshot(snapshot(files), preview.PREVIEW_MANIFEST)
-
-    def test_rejects_a_failing_final_check(self):
-        files = {name: "value" for name in preview.PREVIEW_MANIFEST["files"]}
-        with self.assertRaises(AssertionError):
-            preview.verify_snapshot(
-                snapshot(files, passed=False), preview.PREVIEW_MANIFEST
+    def test_check_validates_without_claiming_work(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)
+            config = valid_config(folder)
+            config_file = write_private(
+                folder / "runner.json", json.dumps(config)
             )
-
-
-class Provisioning(unittest.TestCase):
-    def test_provisions_scoped_project_room_and_delivery(self):
-        with tempfile.TemporaryDirectory() as root:
-            folder = Path(root)
-            store = Store(folder / "preview.sqlite")
-            try:
-                settings = folder / "settings.json"
-                settings.write_text("{}", encoding="utf-8")
-                settings.chmod(0o600)
-                provisioned = preview.provision(
-                    store,
-                    owner_name="Owner",
-                    project_name="Preview",
-                    leader_role="Preview lead",
-                    template_key="engineering",
-                    template_role="Implementation engineer",
-                    harness="claude",
-                    binary=Path("/bin/true"),
-                    leader_binary=Path("/bin/true"),
-                    model="approved-model",
-                    settings_file=settings,
-                )
-                project = provisioned["project"]
-                self.assertTrue(
-                    store.db.execute(
-                        "SELECT 1 FROM control_projects WHERE id=?", (project,)
-                    ).fetchone()
-                )
-                self.assertTrue(
-                    store.db.execute(
-                        "SELECT 1 FROM control_bots WHERE project=? AND bot=?",
-                        (project, provisioned["leader"]),
-                    ).fetchone()
-                )
-                self.assertTrue(
-                    store.db.execute(
-                        "SELECT 1 FROM control_grants WHERE project=? AND role='manager'",
-                        (project,),
-                    ).fetchone()
-                )
-                self.assertTrue(
-                    store.db.execute(
-                        "SELECT 1 FROM runner_grants WHERE project=? AND bot=?",
-                        (project, provisioned["leader"]),
-                    ).fetchone()
-                )
-                template = store.db.execute(
-                    "SELECT * FROM recruit_templates WHERE project=? AND key=?",
-                    (project, "engineering"),
-                ).fetchone()
-                self.assertEqual(
-                    (template["role"], template["harness"]),
-                    ("Implementation engineer", "claude"),
-                )
-                supervisor = Supervisor(store)
-                with store.transaction(True):
-                    room = supervisor.create_room(
-                        supervisor.project(project),
-                        {
-                            "name": "Delivery",
-                            "memberIds": [provisioned["leader"]],
-                            "leaderId": provisioned["leader"],
-                        },
-                    )["roomId"]
-                preview.configure_room_delivery(
-                    store,
-                    project,
-                    room,
-                    folder / "delivery",
-                    preview.PREVIEW_MANIFEST,
-                )
-                self.assertTrue(
-                    store.db.execute(
-                        "SELECT 1 FROM delivery_rooms WHERE room=?", (room,)
-                    ).fetchone()
-                )
-                self.assertEqual(
-                    (folder / "delivery").stat().st_mode & 0o777, 0o700
-                )
-            finally:
-                store.db.close()
-
-    def test_operator_settings_are_absolute_and_private(self):
-        with tempfile.TemporaryDirectory() as root:
-            folder = Path(root)
-            environment = {
-                "ANTHROPIC_BASE_URL": "http://127.0.0.1:1",
-                "ANTHROPIC_AUTH_TOKEN": "local-test-token",
-            }
-            with mock.patch.dict(os.environ, environment, clear=False):
-                path = preview.operator_settings(folder, "approved-model")
-            self.assertTrue(path.is_absolute())
-            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
-            document = json.loads(path.read_text(encoding="utf-8"))
-            self.assertEqual(document["model"], "approved-model")
-            self.assertNotIn("local-test-token", str(document.get("model")))
+            token_file = write_private(
+                folder / "token", "rnr_" + "a" * 48
+            )
+            state = folder / "state"
+            state.mkdir(mode=0o700)
+            result = subprocess.run(
+                [
+                    PYTHON,
+                    str(RUNNER / "preview_agent.py"),
+                    "--config",
+                    str(config_file),
+                    "--token-file",
+                    str(token_file),
+                    "--state",
+                    str(state),
+                    "--check",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                env={**os.environ, "PYTHONUNBUFFERED": "1"},
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            document = json.loads(result.stdout)
+            self.assertEqual(document["status"], "ready")
+            self.assertEqual(document["model"], MODEL)
+            self.assertFalse(document["projectFiles"])
 
 
 if __name__ == "__main__":

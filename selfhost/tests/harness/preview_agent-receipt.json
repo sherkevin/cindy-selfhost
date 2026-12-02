@@ -2,160 +2,76 @@
   "result": "PASS",
   "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
   "nativeHarness": "Claude Code native CLI",
-  "projects": [
+  "tasksDispatched": 3,
+  "tasksCompleted": 3,
+  "rooms": [
     {
-      "projectId": "846c6646-1a04-4d91-ba59-b6086747fe20",
-      "rooms": [
-        {
-          "roomId": "18e4ffc2-371f-4e27-8ca2-e742932d7fc1",
-          "tasks": 3,
-          "files": [
-            "index.html",
-            "notes.md",
-            "status.json",
-            "theme.css"
-          ]
-        },
-        {
-          "roomId": "699cc066-4e5b-4ee3-aba5-494c145e33c4",
-          "tasks": 2,
-          "files": [
-            "room2.md"
-          ]
-        }
-      ]
+      "roomHash": "de26f391349b6ab9",
+      "tasks": 2,
+      "resumedAcrossRestart": true,
+      "sessionHash": "5ee964c9dacdc85498ad20f2aa4b7fe7633110806365820eab91f427867a8780"
     },
     {
-      "projectId": "b23998ef-83c4-402d-a286-33cc5cccf627",
-      "rooms": [
-        {
-          "roomId": "25aed23e-4783-4700-a684-d14365f04e40",
-          "tasks": 2,
-          "files": [
-            "changelog.md",
-            "release.json"
-          ]
-        }
-      ]
+      "roomHash": "1d49f90b652ada06",
+      "tasks": 1,
+      "resumedAcrossRestart": false,
+      "sessionHash": "a6ced1eaf95136c3cee1039c6493c5a03a0f9c60622e74c94eaab81242986d00"
     }
   ],
-  "jobsCompleted": 7,
-  "messages": 11,
-  "sameRoomSessionReused": true,
-  "engineerSessions": [
-    "725773ca-883a-4826-b4fa-217a29941b01",
-    "9df2fceb-1cd9-4c9a-8c1d-31de4d67b1e3",
-    "d8c44192-520a-431a-90a3-a1e81a1f14d7"
+  "restartCount": 1,
+  "taskMarkers": [
+    "PREVIEW_ALPHA_READY",
+    "PREVIEW_ALPHA_SECOND",
+    "PREVIEW_BETA_READY"
   ],
-  "leaderSessions": [
-    "01a234aa-1066-7233-af4c-b3dc33792186",
-    "01a234aa-118e-76d0-a4c3-2987d49f8459",
-    "01a234aa-2e95-7a60-9884-b1a0b0ba377c"
-  ],
-  "finalCheckPassed": true,
-  "firstCheckPassed": true,
-  "roomTwoCheckPassed": true,
-  "releaseCheckPassed": true,
   "finalReview": "accepted",
-  "files": [
-    {
-      "roomId": "18e4ffc2-371f-4e27-8ca2-e742932d7fc1",
-      "name": "index.html",
-      "revision": 1,
-      "sha256": "8c8d95904e6681416a57304f69f65460a37811bd66b38469694e06655a8fed02"
-    },
-    {
-      "roomId": "18e4ffc2-371f-4e27-8ca2-e742932d7fc1",
-      "name": "theme.css",
-      "revision": 1,
-      "sha256": "7b2c147e4fcacb6134a36fae290419a30bbd545bfd5ff14b7c02644339fe8f80"
-    },
-    {
-      "roomId": "18e4ffc2-371f-4e27-8ca2-e742932d7fc1",
-      "name": "status.json",
-      "revision": 2,
-      "sha256": "193c3b243b0efd4720447c454c6b2a4240b3ddaf0cfa78721eddef8c7f69778d"
-    },
-    {
-      "roomId": "18e4ffc2-371f-4e27-8ca2-e742932d7fc1",
-      "name": "notes.md",
-      "revision": 2,
-      "sha256": "14cbcd29683ae6df503c0d76506538590997cd998d6370fae99103fd1b0b1219"
-    }
-  ],
-  "revisionTrail": {
-    "notes.md": [
-      1,
-      2
-    ],
-    "status.json": [
-      1,
-      2
-    ]
+  "configCheck": {
+    "role": "Implementation engineer",
+    "harness": "claude",
+    "projectFiles": false
   },
   "workerTurns": [
     {
-      "role": "Release lead",
+      "role": "Implementation engineer",
       "status": "completed",
-      "jobId": "88f7f0b5-6aeb-4544-8559-0c18a53efe39",
-      "roomId": "25aed23e-4783-4700-a684-d14365f04e40",
-      "nativeSessionId": "01a234aa-1066-7233-af4c-b3dc33792186",
-      "nativeElapsedSeconds": 5.439,
-      "heartbeatCount": 1
-    },
-    {
-      "role": "Preview lead",
-      "status": "completed",
-      "jobId": "ef823234-b245-49c4-901a-a3339887daa4",
-      "roomId": "18e4ffc2-371f-4e27-8ca2-e742932d7fc1",
-      "nativeSessionId": "01a234aa-118e-76d0-a4c3-2987d49f8459",
-      "nativeElapsedSeconds": 5.402,
-      "heartbeatCount": 1
-    },
-    {
-      "role": "Preview lead",
-      "status": "completed",
-      "jobId": "107f8505-19b8-4181-8035-91be3bce1e19",
-      "roomId": "699cc066-4e5b-4ee3-aba5-494c145e33c4",
-      "nativeSessionId": "01a234aa-2e95-7a60-9884-b1a0b0ba377c",
-      "nativeElapsedSeconds": 5.969,
-      "heartbeatCount": 1
-    },
-    {
-      "role": "Release engineer",
-      "status": "completed",
-      "jobId": "34be4590-0136-497c-b3a9-9cf23d2618da",
-      "roomId": "25aed23e-4783-4700-a684-d14365f04e40",
-      "nativeSessionId": "725773ca-883a-4826-b4fa-217a29941b01",
-      "nativeElapsedSeconds": 8.554
+      "jobHash": "93196fe8d1d8729e",
+      "roomHash": "de26f391349b6ab9",
+      "sessionHash": "5ee964c9dacdc85498ad20f2aa4b7fe7633110806365820eab91f427867a8780",
+      "mentions": [],
+      "harness": "claude",
+      "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
+      "heartbeatCount": 1,
+      "nativeElapsedSeconds": 2.428
     },
     {
       "role": "Implementation engineer",
       "status": "completed",
-      "jobId": "53f16f29-cb61-4901-ad1e-8f3a5ea57e08",
-      "roomId": "18e4ffc2-371f-4e27-8ca2-e742932d7fc1",
-      "nativeSessionId": "d8c44192-520a-431a-90a3-a1e81a1f14d7",
-      "nativeElapsedSeconds": 11.917
+      "jobHash": "6f1015b5e8e5f7e0",
+      "roomHash": "de26f391349b6ab9",
+      "sessionHash": "5ee964c9dacdc85498ad20f2aa4b7fe7633110806365820eab91f427867a8780",
+      "mentions": [],
+      "harness": "claude",
+      "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
+      "heartbeatCount": 1,
+      "nativeElapsedSeconds": 1.907
     },
     {
       "role": "Implementation engineer",
       "status": "completed",
-      "jobId": "22480512-db12-4f9a-bb45-8fe39cdcd7d3",
-      "roomId": "699cc066-4e5b-4ee3-aba5-494c145e33c4",
-      "nativeSessionId": "9df2fceb-1cd9-4c9a-8c1d-31de4d67b1e3",
-      "nativeElapsedSeconds": 7.161
-    },
-    {
-      "role": "Implementation engineer",
-      "status": "completed",
-      "jobId": "ccfcd118-44b1-4aac-bf34-a2058c9fc253",
-      "roomId": "18e4ffc2-371f-4e27-8ca2-e742932d7fc1",
-      "nativeSessionId": "d8c44192-520a-431a-90a3-a1e81a1f14d7",
-      "nativeElapsedSeconds": 7.947
+      "jobHash": "9677639f262314fd",
+      "roomHash": "1d49f90b652ada06",
+      "sessionHash": "a6ced1eaf95136c3cee1039c6493c5a03a0f9c60622e74c94eaab81242986d00",
+      "mentions": [],
+      "harness": "claude",
+      "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
+      "heartbeatCount": 1,
+      "nativeElapsedSeconds": 2.402
     }
   ],
-  "firstTaskId": "ef823234-b245-49c4-901a-a3339887daa4",
-  "secondTaskId": "ccfcd118-44b1-4aac-bf34-a2058c9fc253",
-  "firstReleaseTaskId": "88f7f0b5-6aeb-4544-8559-0c18a53efe39",
-  "elapsedSeconds": 47.5
+  "taskHashes": [
+    "93196fe8d1d8729e",
+    "6f1015b5e8e5f7e0",
+    "9677639f262314fd"
+  ],
+  "elapsedSeconds": 11.5
 }

@@ -408,6 +408,8 @@ def stop_pids(records):
 
 def load_profile(profile):
     profile = Path(profile).resolve()
+    if (profile / ".restore-in-progress.json").exists():
+        raise LauncherError("该项目尚未恢复完成，请使用同一归档完成 restore 后重试。")
     config = read_json(profile / "config.json")
     if not config:
         raise LauncherError(f"找不到预览 profile 配置：{profile / 'config.json'}",
@@ -444,7 +446,8 @@ def create_or_find_room(profile, config, real):
     manager = Path(real.get("managerTokenFile") or "")
     if not manager.is_file():
         raise LauncherError("缺少项目 manager 令牌，无法读取/创建项目房间。",
-                            ["确认 profile 由 preview-release.py init --real 创建。"])
+                            ["如为恢复目录，请核对 restore-audit.json 并由操作员明确重新授权。",
+                             "参见 selfhost/docs/PREVIEW-BACKUP.zh-CN.md 的管理角色、期限和令牌文件说明。"])
     token = manager.read_text(encoding="utf-8").strip()
     base = f"http://127.0.0.1:{config['port']}"
     project = real["projectId"]
@@ -474,6 +477,8 @@ def command_start(args):
 
 def _command_start_locked(args):
     profile, config, account, real = load_profile(args.profile)
+    if (profile / "run.json").exists():
+        raise LauncherError("请先用 preview-release.py stop --data-dir 停止此项目的后备入口。")
     repo = Path(args.repo).resolve() if args.repo else Path(__file__).resolve().parents[2]
     backend = Path(args.backend_repo).resolve() if args.backend_repo else repo
     renderer = repo / "apps/desktop/.vite/renderer/main_window/index.html"
@@ -576,13 +581,19 @@ def _command_start_locked(args):
         wait_http(f"https://127.0.0.1:{tls_port}/api/auth/providers", timeout=30,
                   child=proxy, log_path=logs / "proxy.log", context=tls_context(ca_pem))
         runners = []
+        pending = set()
+        restored = (profile / "restore-audit.json").is_file()
         grants = {}
         for partner in real.get("partners", []):
             row = _grant_for_token(config["database"], real.get("projectId"),
                                    partner.get("partnerId"),
                                    _token_from_file(partner.get("tokenFile") or ""))
             grants[partner.get("partnerId")] = row[0] if row else None
-        for index, partner in enumerate(real["partners"], 1):
+        for partner in real["partners"]:
+            index = partner["index"]
+            if restored and not Path(partner["tokenFile"]).is_file():
+                pending.add(partner["partnerId"])
+                continue
             for key in ("runnerConfig", "tokenFile", "stateDir"):
                 path = Path(partner.get(key) or "")
                 if key == "stateDir":
@@ -604,9 +615,10 @@ def _command_start_locked(args):
                                               "grantId": grants.get(partner["partnerId"]),
                                               "configPath": partner.get("runnerConfig")})
             runners.append({"partnerId": partner["partnerId"], "partnerName": partner["partnerName"],
-                            "pid": child.pid})
+                            "pid": child.pid, "index": index})
         time.sleep(0.5)
-        for child, index in zip(started[2:], range(1, len(real["partners"]) + 1)):
+        for child, runner in zip(started[2:], runners):
+            index = runner["index"]
             if child.poll() is not None:
                 raise LauncherError(f"runner {index} 启动后立即退出。", [tail(logs / f"runner-{index}.log")])
         room = create_or_find_room(profile, config, real)
@@ -637,7 +649,8 @@ def _command_start_locked(args):
                                "apps/host/src/main.ts", "serve"],
                               cwd=repo, env=host_env, log_path=logs / "host.log")
         record(host, "host")
-        wait_http(f"http://127.0.0.1:{host_port}/health", timeout=240, child=host,
+        # Cold TypeScript imports on shared storage can outlast four minutes.
+        wait_http(f"http://127.0.0.1:{host_port}/health", timeout=600, child=host,
                   log_path=logs / "host.log")
         token = (host_profile / "host-api-token").read_text(encoding="utf-8").strip()
         health = http_json(f"http://127.0.0.1:{host_port}/health",
@@ -664,6 +677,8 @@ def _command_start_locked(args):
         links = read_links(profile)
         by_actor = {row.get("actorId"): row for row in links["links"]}
         for partner in real.get("partners", []):
+            if partner["partnerId"] in pending:
+                continue
             row = by_actor.get(partner.get("partnerId"))
             fields = {"projectId": real.get("projectId"),
                       "runnerIndex": partner.get("index"),
@@ -688,7 +703,10 @@ def _command_start_locked(args):
                   "pairUrl": pair_url, "room": room, "ports": record_data["ports"],
                   "email": email, "processes": processes, "logs": str(logs),
                   "model": real.get("model"), "hostRuntime": health.get("runtime")}
-        diagnostics = []
+        diagnostics = [
+            f"伙伴 {actor} 的原授权未恢复。请核对 restore-audit.json；需要执行时由操作员明确重新关联。"
+            for actor in sorted(pending)
+        ]
         detail = str((health.get("runtime") or {}).get("detail") or "")
         if (health.get("runtime") or {}).get("state") == "error":
             if "keyring" in detail.lower() or "credential" in detail.lower():

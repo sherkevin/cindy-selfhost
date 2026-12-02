@@ -14,12 +14,16 @@ Commands::
     restart  stop, then start again
     logs     tail the preview log
     smoke    create a group, post a message and run one synthetic task turn
+    backup   create a verifiable archive of a stopped profile
+    restore  restore an archive into a new private profile
+    backup-verify  verify every file in a backup archive
 
 Only the Python standard library is used here.  The backend itself is started
 with a Python interpreter that can import aiohttp and PyJWT; see ``--python``.
 """
 import argparse
 import contextlib
+import importlib.util
 import json
 import os
 import secrets
@@ -55,7 +59,9 @@ PREVIEW_AGENT = ROOT / "selfhost" / "runner" / "preview_agent.py"
 PREVIEW_PROVISION = ROOT / "selfhost" / "deploy" / "preview_provision.py"
 PREVIEW_ADD_PARTNER = ROOT / "selfhost" / "deploy" / "preview_add_partner.py"
 PREVIEW_HOT_ADD = ROOT / "selfhost" / "deploy" / "preview_hot_add.py"
+PREVIEW_BACKUP = ROOT / "selfhost" / "deploy" / "preview_backup.py"
 HOT_ADD_SOCKET = "runner/hot-add.sock"
+RESTORE_MARKER = ".restore-in-progress.json"
 REAL_MODEL = "tencent-cloud/deepseek-v4.1-flash-1017[1m]"
 REAL_INSTRUCTIONS = (
     "Follow CURRENT_TASK exactly. Return exactly one JSON object with two fields: "
@@ -751,6 +757,76 @@ def lifecycle_lock(home, timeout=120.0):
 
 
 @contextlib.contextmanager
+def original_web_lock(home, timeout=120.0):
+    """Compatible with original-web.py's original-web/lifecycle.lock.
+
+    Preview start/stop/add/backup take this after the root lifecycle and add
+    locks. The published original-web launcher takes the same file around its
+    own start/stop, so neither entry can inspect or mutate a half-started peer.
+    """
+    if not lock_supported():
+        raise PreviewError("当前平台没有受支持的文件锁；拒绝执行并发敏感的预览操作")
+    ensure_private(home)
+    (home / "original-web").mkdir(mode=0o700, parents=True, exist_ok=True)
+    descriptor = os.open(home / "original-web" / "lifecycle.lock",
+                         os.O_RDWR | os.O_CREAT, 0o600)
+    deadline = time.monotonic() + timeout
+    try:
+        while True:
+            try:
+                _acquire(descriptor)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise PreviewError("原版网页入口正在启动/停止；请稍后重试")
+                time.sleep(0.05)
+        yield
+    finally:
+        try:
+            _release(descriptor)
+        finally:
+            os.close(descriptor)
+
+
+def _original_web_start_time(pid):
+    try:
+        fields = (Path("/proc") / str(int(pid)) / "stat").read_text().rsplit(") ", 1)[1].split()
+        return None if fields[0] in ("Z", "X") else fields[19]
+    except (OSError, TypeError, ValueError, IndexError):
+        return None
+
+
+def original_web_live(home):
+    """Return live original-web process records, respecting its start times."""
+    path = Path(home) / "original-web" / "state.json"
+    if not path.is_file():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        # An unreadable state record cannot prove the entry is stopped.
+        return [{"pid": "unknown", "corruptState": True}]
+    live = []
+    for record in data.get("processes") or []:
+        pid, start = record.get("pid"), record.get("startTime")
+        if not is_alive(pid):
+            continue
+        actual = _original_web_start_time(pid)
+        if actual is None or start is None or actual == str(start):
+            live.append(record)
+    return live
+
+
+def require_original_web_stopped(home, action):
+    live = original_web_live(home)
+    if live:
+        pids = ", ".join(str(record.get("pid")) for record in live)
+        raise PreviewError(
+            f"原版网页入口仍在运行或状态无法确认（pid {pids}）；{action}前请先执行 "
+            f"python selfhost/deploy/original-web.py stop --profile {home}")
+
+
+@contextlib.contextmanager
 def add_lock(home, timeout=120.0):
     """Serialize provisioning writes without touching the lifecycle registry."""
     if not lock_supported():
@@ -808,13 +884,17 @@ def command_add_partner(args):
     forced_cold = bool(getattr(args, "no_runner", False))
     if forced_cold:
         # Explicit cold add: no run.json, hot state, process probe or gateway.
-        with add_lock(home):
+        with add_lock(home), original_web_lock(home):
+            require_original_web_stopped(home, "添加伙伴")
             return _add_partner_locked(home, args, python, forced_cold=True)
-    with lifecycle_lock(home), add_lock(home):
+    with lifecycle_lock(home), add_lock(home), original_web_lock(home):
+        require_original_web_stopped(home, "添加伙伴")
         return _add_partner_locked(home, args, python, forced_cold=False)
 
 
 def _add_partner_locked(home, args, python, forced_cold):
+    if (home / RESTORE_MARKER).exists():
+        raise PreviewError("预览目录有一次未完成的恢复；先完成 restore，再添加伙伴")
     runner = None        # reused or newly started runner record for the response
     spawned = None       # only a process this invocation started, after ownership verification
     created = False
@@ -1459,11 +1539,14 @@ def start_missing_runners(record, home, python, real, model_values):
 
 def command_start(args):
     home = home_path(args.data_dir)
-    with lifecycle_lock(home), add_lock(home):
+    with lifecycle_lock(home), add_lock(home), original_web_lock(home):
+        require_original_web_stopped(home, "启动预览")
         return _start_locked(home, args)
 
 
 def _start_locked(home, args):
+    if (home / RESTORE_MARKER).exists():
+        raise PreviewError("预览目录有一次未完成的恢复；先运行 restore 完成它，再 start")
     config = load_config(home)
     real = config.get("real")
     if real:
@@ -1670,7 +1753,8 @@ def stop_process(pid, timeout):
 
 def command_stop(args):
     home = home_path(args.data_dir)
-    with lifecycle_lock(home):
+    with lifecycle_lock(home), original_web_lock(home):
+        require_original_web_stopped(home, "停止预览")
         return _stop_locked(home, args, emit_output=True)
 
 
@@ -1847,7 +1931,8 @@ def command_status(args):
 
 def command_restart(args):
     home = home_path(args.data_dir)
-    with lifecycle_lock(home), add_lock(home):
+    with lifecycle_lock(home), add_lock(home), original_web_lock(home):
+        require_original_web_stopped(home, "重启预览")
         return _restart_locked(home, args)
 
 
@@ -1887,6 +1972,87 @@ def command_logs(args):
          (["== 后端日志 =="] + (lines if lines else [f"{path} 还没有内容"])
           + ["== 界面日志 =="] + (ui_lines if ui_lines else [f"{ui_path} 还没有内容"])
           + (human_runner if human_runner else ["== 真实 runner 日志 ==（未启用）"])))
+
+
+_BACKUP_MODULE = None
+
+
+def backup_module():
+    global _BACKUP_MODULE
+    if _BACKUP_MODULE is None:
+        spec = importlib.util.spec_from_file_location("preview_backup_module", PREVIEW_BACKUP)
+        module = importlib.util.module_from_spec(spec)
+        try:
+            spec.loader.exec_module(module)
+        except ImportError as error:
+            raise PreviewError(
+                "备份/恢复需要 aiohttp 和 PyJWT；请用装有 selfhost/chat/requirements.txt "
+                "的虚拟环境运行 preview-release.py") from error
+        _BACKUP_MODULE = module
+    return _BACKUP_MODULE
+
+
+def command_backup(args):
+    home = home_path(args.data_dir)
+    module = backup_module()
+    try:
+        result = module.create_backup(home, args.output)
+    except (module.BackupError, OSError) as error:
+        raise PreviewError(str(error)) from error
+    emit(result, args.json, [
+        f"备份已创建：{result['archive']}",
+        f"归档 SHA-256：{result['archiveSha256']}",
+        f"账号：{result['account']['name']}（{result['account']['actorId']}）",
+        f"群 {result['counts']['rooms']}，消息 {result['counts']['messages']}，"
+        f"已完成任务 {result['counts']['completedTasks']}",
+        "未包含运行 PID、socket、锁、日志、本地/项目凭据、模型网关环境或活动租约。",
+    ])
+    return 0
+
+
+def command_restore(args):
+    if not args.data_dir:
+        raise PreviewError("restore 需要显式 --data-dir 指定新的恢复目录")
+    target = home_path(args.data_dir)
+    module = backup_module()
+    try:
+        result = module.restore_backup(args.archive, target)
+    except (module.BackupError, OSError) as error:
+        raise PreviewError(str(error)) from error
+    reissued = result["reissued"]
+    human = [
+        f"恢复完成：{result['target']}",
+        f"归档 SHA-256：{result['archiveSha256']}",
+        f"群 {result['counts']['rooms']}，消息 {result['counts']['messages']}，"
+        f"已完成任务 {result['counts']['completedTasks']}",
+        f"已重新签发本地账号凭据、manager 凭据 {int(reissued['managerGrant'])} 个、"
+        f"runner 凭据 {reissued['runnerGrants']} 个（保留原范围和到期时间）。",
+        "未恢复运行进程、socket、活动租约或模型网关环境；运行 start 前请按需设置模型环境。",
+        "审计：restore-audit.json；原始备份清单：backup-manifest.json。",
+    ]
+    if reissued.get("reauthorizationRequired"):
+        human.append("有撤销/过期/无法映射的授权未签发；请按原项目授权流程明确重新授权后再启动。")
+    emit(result, args.json, human)
+    return 0
+
+
+def command_backup_verify(args):
+    module = backup_module()
+    try:
+        manifest, archive_sha = module.verify_archive(args.archive)
+    except (module.BackupError, OSError) as error:
+        raise PreviewError(str(error)) from error
+    result = {"ok": True, "archive": str(Path(args.archive).resolve()),
+              "archiveSha256": archive_sha, **module.summary(manifest)}
+    emit(result, args.json, [
+        f"备份归档有效：{args.archive}",
+        f"SHA-256：{archive_sha}",
+        f"格式版本：{manifest.get('formatVersion')}；文件 {len(manifest.get('files', []))} 个",
+        f"项目：{(manifest.get('project') or {}).get('projectName')}；"
+        f"伙伴：{len(manifest.get('partners') or [])}",
+        "所有文件大小与 SHA-256 均已校验。",
+    ])
+    return 0
 
 
 def _api(base, method, path, *, token=None, actor=None, body=None):
@@ -2069,6 +2235,21 @@ def parser():
     logs = commands.add_parser("logs", parents=[common], help="查看预览日志")
     logs.add_argument("--lines", type=int, default=40)
     logs.set_defaults(handler=command_logs)
+
+    backup = commands.add_parser("backup", parents=[common],
+                                 help="为已停止的预览创建可验证本地归档")
+    backup.add_argument("--output", required=True)
+    backup.set_defaults(handler=command_backup)
+
+    restore = commands.add_parser("restore", parents=[common],
+                                  help="把备份恢复到一个新的私有预览目录")
+    restore.add_argument("--archive", required=True)
+    restore.set_defaults(handler=command_restore)
+
+    verify = commands.add_parser("backup-verify", parents=[common],
+                                 help="校验备份归档及其中每个文件")
+    verify.add_argument("--archive", required=True)
+    verify.set_defaults(handler=command_backup_verify)
 
     add_partner = commands.add_parser(
         "add-partner", parents=[common],

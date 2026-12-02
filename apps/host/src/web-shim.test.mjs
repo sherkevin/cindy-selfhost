@@ -19,14 +19,14 @@ const cleanups = [];
 afterEach(() => { for (const close of cleanups.splice(0)) close(); });
 function browser(respond = () => ({}), script = source, openEvents = (_url, { signal }) => new Promise((_resolve, reject) => {
   signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-})) {
+}), boot = {}, EventSource) {
   const calls = [];
   const listeners = new Map();
   const redirects = [];
   const opened = [];
-  const window = { open: (...args) => opened.push(args), crypto: { randomUUID: () => 'test-id' }, addEventListener(name, listener) { listeners.set(name, listener); } };
+  const window = { __cindyBoot: boot, open: (...args) => opened.push(args), crypto: { randomUUID: () => 'test-id' }, addEventListener(name, listener) { listeners.set(name, listener); } };
   const context = vm.createContext({
-    window, navigator: { language: 'en', platform: 'test', clipboard: { writeText() {} } },
+    window, EventSource, navigator: { onLine: true, language: 'en', platform: 'test', clipboard: { writeText() {} } },
     document: { createElement: () => ({ dataset: {} }), head: { appendChild() {} } },
     location: { href: 'http://127.0.0.1:1234/#/cc-agent/old', replace(url) { redirects.push(url); } }, console, TextDecoder, AbortController, URL, URLSearchParams, setTimeout, clearTimeout,
     fetch: async (url, options) => {
@@ -45,6 +45,77 @@ function browser(respond = () => ({}), script = source, openEvents = (_url, { si
   cleanups.push(close);
   return { api: window.electronAPI, window, calls, redirects, opened, focus: () => listeners.get('focus')?.(), close };
 }
+
+// The original Web preview pairs a browser to a dedicated Host. That browser signs in
+// to its own Chat Server. The independent native Host owner can remain signed out.
+test('self-host connection follows the paired account through recovery and revocation', async () => {
+  const owner = { authenticated: true, canEnterApp: true, user: { id: 'owner-a' }, dataOwnerId: 'owner-a', realm: 'global' };
+  const signedOut = { authenticated: false, canEnterApp: false, user: null, dataOwnerId: null, realm: 'global' };
+  let response = signedOut;
+  let fail = false;
+  let nativeStreams = 0;
+  let pendingGroup;
+  const streams = [];
+  class RoomStream {
+    constructor(url) { this.url = url; this.closed = false; streams.push(this); }
+    close() { this.closed = true; }
+  }
+  const b = browser((url, body) => {
+    if (url !== '/selfhost-web/rpc') return {};
+    if (body.action === 'group') {
+      if (body.args[0] === 'late-room-a') return new Promise(resolve => { pendingGroup = resolve; });
+      return { ok: true, group: { selfhostCursor: '5' } };
+    }
+    if (body.action !== 'state') return {};
+    if (fail) throw Error('Chat Server unavailable');
+    return response;
+  }, source, () => { nativeStreams++; throw Error('no native owner'); }, { selfhostWeb: true }, RoomStream);
+  const states = [];
+  const authEvents = [];
+  b.api.onAuthStateChange(auth => authEvents.push(auth.dataOwnerId));
+  b.api.hostConnection.onStateChanged(state => states.push(state.status));
+  const settled = () => new Promise(resolve => setImmediate(resolve));
+  await settled();
+  assert.equal(states.at(-1), 'authorization-required');
+  response = owner;
+  await b.api.hostConnection.retry();
+  assert.equal(states.at(-1), 'connected');
+  assert.equal(b.window.__cindyBoot.auth.ownerId, 'owner-a');
+  const count = authEvents.length;
+  await b.api.hostConnection.retry();
+  await b.api.authInitialize();
+  assert.equal(authEvents.length, count, 'heartbeats with the same identity must preserve the active view');
+  assert.equal((await b.api.maker.getBotGroup('room-a')).ok, true);
+  const late = b.api.maker.getBotGroup('late-room-a');
+  fail = true;
+  await b.api.hostConnection.retry();
+  assert.equal(states.at(-1), 'disconnected');
+  fail = false;
+  await b.api.hostConnection.retry();
+  assert.equal(states.at(-1), 'connected');
+  response = Response.json({ error: 'paired_same_origin_required' }, { status: 403 });
+  await b.api.hostConnection.retry();
+  assert.equal(states.at(-1), 'authorization-required');
+  assert.equal(b.window.__cindyBoot.auth.ownerId, null);
+  assert.ok(streams.length > 0 && streams.every(s => s.closed), 'revocation closes all previous room subscriptions');
+  const oldStreams = streams.length;
+  response = { ...owner, dataOwnerId: 'owner-b', user: {id:'owner-b'} };
+  await b.api.hostConnection.retry();
+  pendingGroup({ ok: true, group: { selfhostCursor: '99' } });
+  assert.equal((await late).ok, false, 'an old response must never reattach the former room');
+  assert.equal(streams.length, oldStreams);
+  assert.equal((await b.api.maker.getBotGroup('room-b')).ok, true);
+  assert.match(streams.at(-1).url, /room=room-b&after=5$/);
+  assert.equal(b.window.__cindyBoot.auth.ownerId, 'owner-b');
+  response = owner;
+  await b.api.hostConnection.retry();
+  response = signedOut;
+  await b.api.hostConnection.retry();
+  assert.equal(states.at(-1), 'authorization-required');
+  assert.equal(b.window.__cindyBoot.auth.user, null);
+  assert.equal(nativeStreams, 0);
+  assert.ok(b.calls.filter(call => call.url === '/selfhost-web/rpc').every(call => call.credentials === 'same-origin'));
+});
 
 // Browser Files have no local filesystem authority, and opening a task must
 // stay on this Host origin. These public preload paths were missing entirely.

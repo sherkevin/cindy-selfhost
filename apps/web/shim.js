@@ -11,6 +11,7 @@
 import { createHostChannelHandlers, unsupportedHostChannel } from '@cindy/maker-shared/host-channel-contract';
 import { startHostEventStream } from '@cindy/maker-shared/host-event-stream';
 import { TAPDB_EVENT_URL_BY_REGION } from '../desktop/src/shared/endpoints.ts';
+import { observeSelfhostConnection } from './selfhost-connection.js';
 import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
 
 (function installCindyHostShim() {
@@ -146,7 +147,13 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       credentials: 'same-origin',
     });
     if (!response.ok) {
-      if (response.status === 401) eventConnection?.authorizationRequired();
+      if (boot.selfhostWeb) {
+        if (path === '/selfhost-web/rpc' && args?.action !== 'state' && [401, 403].includes(response.status)) {
+          void eventConnection?.reconnect();
+        }
+      } else if (response.status === 401) {
+        eventConnection?.authorizationRequired();
+      }
       const detail = await response.text().catch(() => '');
       const typed = typedHostError(detail);
       if (typed) throw typed;
@@ -1008,12 +1015,28 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
    * subscribers receive them through the same fan-out the preload provides.
    */
   let eventConnection = null;
+  let receiveSelfhostAuth, refreshSelfhostRoom;
   // 甲-1: the account realm only while signed in (as the boot values); signed out blocks every
   // usage-statistics collector. Host auth states always carry the stored realm.
   const signedInRealm = (state) => (state?.authenticated === true ? state.realm ?? null : null);
   let connectionState = { status: 'connecting', connection: 0, recovery: 0 };
   function ensureEventStream() {
     if (eventConnection) return;
+    if (boot.selfhostWeb) {
+      eventConnection = observeSelfhostConnection({
+        readState: signal => requestHost('/selfhost-web/rpc', { action: 'state', args: [] }, 'POST', signal),
+        online: () => navigator.onLine !== false,
+        onAuth: state => receiveSelfhostAuth(state),
+        onStatus: state => {
+          connectionState = state;
+          emit('hostConnection.onStateChanged', state);
+        },
+        onRecovery: () => refreshSelfhostRoom?.(),
+      });
+      window.addEventListener('offline', () => eventConnection.offline());
+      window.addEventListener('online', () => { void eventConnection.reconnect(); });
+      return;
+    }
     eventConnection = startHostEventStream({
       confirmations: true,
       open: (query, signal) => fetch(`/events${query}`, { credentials: 'same-origin', signal }),
@@ -1264,6 +1287,25 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
   }
   if (boot.selfhostWeb) {
     let watcher=null, watched=null, lastCursor='0', retryTimer=null;
+    let identity;
+    let roomEpoch = 0;
+    receiveSelfhostAuth = state => {
+      const auth = state ?? { authenticated: false, isAuthenticated: false, canEnterApp: false,
+        user: null, dataOwnerId: null, owner: null, mode: 'signed-out', realm: null };
+      const realm = signedInRealm(auth);
+      const next = JSON.stringify([auth.dataOwnerId, auth.authenticated, auth.canEnterApp, realm, auth.ownerGeneration]);
+      boot.auth = { ...boot.auth, user: auth.user, ownerId: auth.dataOwnerId, realm };
+      if (next === identity) return;
+      identity = next;
+      roomEpoch++;
+      const former = watcher;
+      watcher = null;
+      watched = null;
+      lastCursor = '0';
+      clearTimeout(retryTimer);
+      former?.close();
+      emit('onAuthStateChange', auth);
+    };
     const changed=()=>{if(watched) emit('maker.onBotGroupChanged',{groupId:watched,change:'message'});};
     function connect() {
       watcher?.close();
@@ -1283,7 +1325,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       };
     }
     window.addEventListener('offline',()=>{watcher?.close();clearTimeout(retryTimer);});
-    window.addEventListener('online',()=>{connect();changed();});
+    refreshSelfhostRoom=()=>{connect();changed();};
     const call=(action,args=[])=>requestHost('/selfhost-web/rpc',{action,args});
     // Read-only execution association status for this account's partners. The operator CLI
     // creates the grant; the page only renders the resulting state and the exact next command.
@@ -1342,7 +1384,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     };
     const state=async()=>{
       const info=await call('state');
-      boot.auth={...boot.auth,user:info.user,ownerId:info.dataOwnerId};
+      receiveSelfhostAuth(info);
       return info;
     };
     Object.assign(routes,{
@@ -1355,10 +1397,12 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
         }
         return result;
       },
-      authLogout:async()=>{await call('logout');location.reload();},
+      authLogout:async()=>{await call('logout');receiveSelfhostAuth(null);location.reload();},
       'maker.listBotGroups':()=>call('groups'),
       'maker.getBotGroup':async args=>{
+        const epoch = roomEpoch;
         const result=await call('group',args);
+        if (epoch !== roomEpoch) return { ok: false, errorCode: 'AUTH_REQUIRED' };
         if(result.ok && watched!==args[0]) {
           watched=args[0];lastCursor=result.group.selfhostCursor||'0';connect();
         }

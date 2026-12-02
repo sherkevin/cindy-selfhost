@@ -214,7 +214,13 @@
     renderOnboarding();
     if (!state.partners.length) $('partnerName').focus();
     else if (!state.groups.length) $('groupName').focus();
-    if (state.groups.length) await selectGroup(state.groups[0].id);
+    if (state.groups.length) {
+      // Prefer a group that already has a partner so a refresh does not land on
+      // an empty side group and make the guide look regressed.
+      const preferred = state.groups.find((group) =>
+        (group.members || []).some((member) => member.actorKind === 'bot'));
+      await selectGroup((preferred || state.groups[0]).id);
+    }
   }
   async function loadPartners() {
     const result = await api('/api/preview/partners');

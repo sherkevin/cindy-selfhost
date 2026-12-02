@@ -1,0 +1,15 @@
+{
+  "chatBaseUrl": "http://127.0.0.1:3018",
+  "stateDir": "/absolute/path/on/your/data/disk/aindy-device-state",
+  "listen": { "host": "127.0.0.1", "port": 3020 },
+  "relay": {
+    "host": "127.0.0.1",
+    "port": 0,
+    "name": "My Aindy Device Link"
+  },
+  "agentNet": {
+    "host": "127.0.0.1",
+    "port": 0,
+    "name": "My Aindy Agent-Net"
+  }
+}

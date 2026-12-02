@@ -1,0 +1,77 @@
+{
+  "result": "PASS",
+  "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
+  "nativeHarness": "Claude Code native CLI",
+  "tasksDispatched": 3,
+  "tasksCompleted": 3,
+  "rooms": [
+    {
+      "roomHash": "de26f391349b6ab9",
+      "tasks": 2,
+      "resumedAcrossRestart": true,
+      "sessionHash": "5ee964c9dacdc85498ad20f2aa4b7fe7633110806365820eab91f427867a8780"
+    },
+    {
+      "roomHash": "1d49f90b652ada06",
+      "tasks": 1,
+      "resumedAcrossRestart": false,
+      "sessionHash": "a6ced1eaf95136c3cee1039c6493c5a03a0f9c60622e74c94eaab81242986d00"
+    }
+  ],
+  "restartCount": 1,
+  "taskMarkers": [
+    "PREVIEW_ALPHA_READY",
+    "PREVIEW_ALPHA_SECOND",
+    "PREVIEW_BETA_READY"
+  ],
+  "finalReview": "accepted",
+  "configCheck": {
+    "role": "Implementation engineer",
+    "harness": "claude",
+    "projectFiles": false
+  },
+  "workerTurns": [
+    {
+      "role": "Implementation engineer",
+      "status": "completed",
+      "jobHash": "93196fe8d1d8729e",
+      "roomHash": "de26f391349b6ab9",
+      "sessionHash": "5ee964c9dacdc85498ad20f2aa4b7fe7633110806365820eab91f427867a8780",
+      "mentions": [],
+      "harness": "claude",
+      "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
+      "heartbeatCount": 1,
+      "nativeElapsedSeconds": 2.428
+    },
+    {
+      "role": "Implementation engineer",
+      "status": "completed",
+      "jobHash": "6f1015b5e8e5f7e0",
+      "roomHash": "de26f391349b6ab9",
+      "sessionHash": "5ee964c9dacdc85498ad20f2aa4b7fe7633110806365820eab91f427867a8780",
+      "mentions": [],
+      "harness": "claude",
+      "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
+      "heartbeatCount": 1,
+      "nativeElapsedSeconds": 1.907
+    },
+    {
+      "role": "Implementation engineer",
+      "status": "completed",
+      "jobHash": "9677639f262314fd",
+      "roomHash": "1d49f90b652ada06",
+      "sessionHash": "a6ced1eaf95136c3cee1039c6493c5a03a0f9c60622e74c94eaab81242986d00",
+      "mentions": [],
+      "harness": "claude",
+      "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
+      "heartbeatCount": 1,
+      "nativeElapsedSeconds": 2.402
+    }
+  ],
+  "taskHashes": [
+    "93196fe8d1d8729e",
+    "6f1015b5e8e5f7e0",
+    "9677639f262314fd"
+  ],
+  "elapsedSeconds": 11.5
+}

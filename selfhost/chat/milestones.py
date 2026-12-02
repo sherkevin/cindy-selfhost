@@ -14,7 +14,8 @@ from supervisor import Supervisor
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS milestone_plans(room TEXT PRIMARY KEY REFERENCES control_rooms(room), project TEXT NOT NULL, recipe TEXT NOT NULL,
  state TEXT NOT NULL, step INTEGER NOT NULL DEFAULT 0, budget INTEGER NOT NULL, charged INTEGER NOT NULL DEFAULT 0,
- stop_at REAL, manager TEXT, resumes INTEGER NOT NULL DEFAULT 0, reason TEXT);
+ stop_at REAL, manager TEXT, resumes INTEGER NOT NULL DEFAULT 0, reason TEXT, resume_at REAL, failure TEXT,
+ auto_resumes INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS milestone_attempts(origin TEXT PRIMARY KEY REFERENCES messages(id),room TEXT NOT NULL REFERENCES milestone_plans(room),
  step INTEGER NOT NULL, started REAL NOT NULL, baseline TEXT NOT NULL, ended REAL, result TEXT, evidence TEXT);
 CREATE INDEX IF NOT EXISTS milestone_by_room ON milestone_attempts(room,step);
@@ -24,6 +25,7 @@ CREATE TABLE IF NOT EXISTS milestone_charges(work TEXT NOT NULL, epoch INTEGER N
 CREATE TABLE IF NOT EXISTS milestone_commands(room TEXT NOT NULL, op TEXT NOT NULL, signature TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY(room,op));
 """
 KEY = re.compile(r"[a-z][a-z0-9_-]{0,39}")
+QUOTA_RETRY_SECONDS = 5
 
 
 class Milestones:
@@ -31,6 +33,15 @@ class Milestones:
         self.store, self.db = store, store.db
         self.control = Supervisor(store)
         self.db.executescript(SCHEMA)
+        columns = {row[1] for row in self.db.execute("PRAGMA table_info(milestone_plans)")}
+        if "resume_at" not in columns:
+            self.db.execute("ALTER TABLE milestone_plans ADD COLUMN resume_at REAL")
+        if "failure" not in columns:
+            self.db.execute("ALTER TABLE milestone_plans ADD COLUMN failure TEXT")
+        if "auto_resumes" not in columns:
+            self.db.execute(
+                "ALTER TABLE milestone_plans ADD COLUMN auto_resumes INTEGER NOT NULL DEFAULT 0"
+            )
         store.work.milestones = self
 
     def configure(self, project, room, recipe):
@@ -42,7 +53,11 @@ class Milestones:
         policy = json.loads(source["manifest"])
         check(
             isinstance(recipe, dict)
-            and set(recipe) == {"maxStarts", "maxSeconds", "maxResumes", "stages"}
+            and set(recipe)
+            in (
+                {"maxStarts", "maxSeconds", "maxResumes", "stages"},
+                {"maxStarts", "maxSeconds", "maxResumes", "stages", "autoResume"},
+            )
         )
         for field, lo, hi in (
             ("maxStarts", 1, 256),
@@ -50,6 +65,19 @@ class Milestones:
             ("maxResumes", 0, 3),
         ):
             check(type(recipe[field]) is int and lo <= recipe[field] <= hi)
+        auto = recipe.get("autoResume")
+        if auto is not None:
+            check(
+                isinstance(auto, dict)
+                and set(auto) == {"enabled", "delaySeconds", "backoffSeconds", "maxAttempts"}
+                and type(auto["enabled"]) is bool
+                and type(auto["delaySeconds"]) is int
+                and 0 <= auto["delaySeconds"] <= 300
+                and type(auto["backoffSeconds"]) is int
+                and 0 <= auto["backoffSeconds"] <= 300
+                and type(auto["maxAttempts"]) is int
+                and 1 <= auto["maxAttempts"] <= 10
+            )
         steps = recipe["stages"]
         check(
             isinstance(steps, list)
@@ -246,6 +274,71 @@ class Milestones:
             ).fetchone()
             if not active:
                 self.stop(p, "needs_attention", "native-start budget reached")
+        for p in self.db.execute(
+            "SELECT * FROM milestone_plans WHERE state='usage_limited' AND resume_at<=?",
+            (now,),
+        ).fetchall():
+            self._auto_resume(p, now)
+
+    def _auto_resume(self, plan, now):
+        """Continue one due quota wait on the same task when policy allows it.
+
+        Only an enabled autoResume recipe is considered; a still-authorized
+        manager, an open room, and all of the existing budgets must hold. The
+        conditional UPDATE makes concurrent sweeps single-winner, so a repeated
+        wakeup cannot requeue or execute the task twice.
+        """
+        recipe = json.loads(plan["recipe"])
+        auto = recipe.get("autoResume") or {}
+        if not auto.get("enabled"):
+            return
+        if not self.db.execute(
+            "SELECT 1 FROM control_grants WHERE project=? AND id=? AND role='manager' "
+            "AND token_hash IS NOT NULL AND expires>?",
+            (plan["project"], plan["manager"], now),
+        ).fetchone():
+            self.stop(plan, "needs_attention", "manager grant expired or revoked")
+            return
+        if self.db.execute(
+            "SELECT 1 FROM room_settings WHERE room=? AND archived=1", (plan["room"],)
+        ).fetchone() or self.db.execute(
+            "SELECT 1 FROM room_dissolutions WHERE room=?", (plan["room"],)
+        ).fetchone():
+            self.stop(plan, "needs_attention", "room closed")
+            return
+        if (
+            plan["auto_resumes"] >= auto["maxAttempts"]
+            or plan["resumes"] >= recipe["maxResumes"]
+            or plan["charged"] >= plan["budget"]
+            or now >= plan["stop_at"]
+        ):
+            self.stop(plan, "needs_attention", "auto-resume budget reached")
+            return
+        attempt = self.db.execute(
+            "SELECT * FROM milestone_attempts WHERE room=? AND result IS NULL "
+            "ORDER BY rowid DESC LIMIT 1",
+            (plan["room"],),
+        ).fetchone()
+        if not attempt:
+            self.stop(plan, "needs_attention", "no open attempt")
+            return
+        work = self.db.execute(
+            """SELECT w.id,w.bot FROM group_work w JOIN work_chain c ON c.work=w.id
+               WHERE c.origin=? AND w.status='failed' ORDER BY w.rowid DESC LIMIT 1""",
+            (attempt["origin"],),
+        ).fetchone()
+        if not work:
+            self.stop(plan, "needs_attention", "no failed task to resume")
+            return
+        changed = self.db.execute(
+            """UPDATE milestone_plans SET state='active',resumes=resumes+1,
+               auto_resumes=auto_resumes+1,reason=NULL,failure=NULL,resume_at=NULL
+               WHERE room=? AND state='usage_limited' AND auto_resumes=?""",
+            (plan["room"], plan["auto_resumes"]),
+        ).rowcount
+        if changed:
+            # Same group_work id, origin and native session lane; no new dispatch.
+            self.store.work.requeue(work["id"], plan["room"], work["bot"])
 
     def evidence(self, plan, step):
         logs = self.db.execute(
@@ -311,6 +404,25 @@ class Milestones:
             self.stop(plan, "needs_attention", "wall-clock budget reached")
             return
         if body["action"] != "complete":
+            failure = body.get("failure")
+            if failure in ("usage_limit", "disconnected"):
+                # A recognizable quota/disconnect interruption: keep the same goal,
+                # task and worktree, and wait for the reset. A configured, bounded
+                # auto-resume sweep continues it without a new dispatch.
+                auto = json.loads(plan["recipe"]).get("autoResume") or {}
+                delay = QUOTA_RETRY_SECONDS
+                if auto.get("enabled"):
+                    delay = auto["delaySeconds"]
+                    if plan["auto_resumes"]:
+                        delay = min(
+                            auto["backoffSeconds"] * (2 ** (plan["auto_resumes"] - 1)),
+                            300,
+                        )
+                self.db.execute(
+                    "UPDATE milestone_plans SET state='usage_limited',reason=?,failure=?,resume_at=? WHERE room=?",
+                    (failure, failure, now + delay, plan["room"]),
+                )
+                return
             self.stop(plan, "needs_attention", "stage task " + body["action"])
             return
         pending = self.db.execute(
@@ -351,7 +463,9 @@ class Milestones:
         )
         self.open_step(self.get(plan["room"]))
 
-    def status(self, room):
+    def status(self, room, *, project=None):
+        if project is not None:
+            self.control.room(project, room)
         p = self.get(room)
         steps = json.loads(p["recipe"])["stages"]
         attempts = self.db.execute(
@@ -373,12 +487,18 @@ class Milestones:
             "chargedStarts": p["charged"],
             "maxStarts": p["budget"],
             "resumes": p["resumes"],
+            "autoResumes": p["auto_resumes"],
+            "autoResume": json.loads(p["recipe"]).get("autoResume"),
             "stopAt": p["stop_at"],
             "reason": p["reason"],
+            "resumeAt": p["resume_at"],
+            "failure": p["failure"],
             "attempts": rows,
         }
 
-    def command(self, room, who, action, operation):
+    def command(self, room, who, action, operation, *, project=None):
+        if project is not None:
+            self.control.room(project, room)
         check(who["role"] == "manager", "NOT_AUTHORIZED", 403)
         signature = digest(encode([who["id"], action]))
         row = self.db.execute(
@@ -401,31 +521,51 @@ class Milestones:
             self.open_step(self.get(room))
         elif action == "resume":
             check(
-                p["state"] in ("paused", "needs_attention")
+                p["state"] in ("paused", "needs_attention", "usage_limited")
                 and p["resumes"] < recipe["maxResumes"]
                 and p["charged"] < p["budget"]
                 and now < p["stop_at"],
                 "STAGE_BUDGET_OR_STATE",
                 409,
             )
-            self.db.execute(
-                "UPDATE milestone_plans SET state='active',manager=?,resumes=resumes+1,reason=NULL WHERE room=?",
-                (who["id"], room),
-            )
-            self.open_step(self.get(room))
+            if p["state"] == "usage_limited":
+                check(now >= (p["resume_at"] or 0), "QUOTA_WAIT", 409)
+                attempt = self.db.execute(
+                    "SELECT * FROM milestone_attempts WHERE room=? AND result IS NULL ORDER BY rowid DESC LIMIT 1",
+                    (room,),
+                ).fetchone()
+                check(attempt, "NO_OPEN_ATTEMPT", 409)
+                work = self.db.execute(
+                    """SELECT w.id,w.bot FROM group_work w JOIN work_chain c ON c.work=w.id
+                        WHERE c.origin=? AND w.status='failed' ORDER BY w.rowid DESC LIMIT 1""",
+                    (attempt["origin"],),
+                ).fetchone()
+                check(work, "NO_FAILED_TASK", 409)
+                # Re-queue the same task identity and worktree; do not open a new dispatch.
+                self.store.work.requeue(work["id"], room, work["bot"])
+                self.db.execute(
+                    "UPDATE milestone_plans SET state='active',manager=?,resumes=resumes+1,reason=NULL,failure=NULL,resume_at=NULL WHERE room=?",
+                    (who["id"], room),
+                )
+            else:
+                self.db.execute(
+                    "UPDATE milestone_plans SET state='active',manager=?,resumes=resumes+1,reason=NULL WHERE room=?",
+                    (who["id"], room),
+                )
+                self.open_step(self.get(room))
         elif action == "pause":
-            check(p["state"] == "active", "INVALID_STAGE_STATE", 409)
+            check(p["state"] in ("active", "usage_limited"), "INVALID_STAGE_STATE", 409)
             self.stop(p, "paused", "paused by manager")
         elif action == "cancel":
             check(
-                p["state"] in ("configured", "paused", "active", "needs_attention"),
+                p["state"] in ("configured", "paused", "active", "needs_attention", "usage_limited"),
                 "INVALID_STAGE_STATE",
                 409,
             )
             self.stop(p, "cancelled", "cancelled by manager")
         else:
             check(False, "INVALID_STAGE_ACTION")
-        result = self.status(room)
+        result = self.status(room, project=project)
         self.db.execute(
             "INSERT INTO milestone_commands VALUES(?,?,?,?)",
             (room, operation, signature, encode(result)),
@@ -464,9 +604,9 @@ def install(app, service):
             service.control.room(pid, room)
             service.sweep()
             result = (
-                service.command(room, who, request.match_info["action"], operation)
+                service.command(room, who, request.match_info["action"], operation, project=pid)
                 if write
-                else service.status(room)
+                else service.status(room, project=pid)
             )
         return web.json_response(result, headers={"Cache-Control": "no-store"})
 

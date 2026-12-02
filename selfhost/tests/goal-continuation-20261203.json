@@ -1,0 +1,83 @@
+{
+  "date": "2026-12-03",
+  "package": "long-term goal execution and safe resume after a quota/disconnect interruption",
+  "baseline": "c6726dcb0d52be1110593ca6c5e73db39cfe082d",
+  "upstream": {
+    "goalModeDoc": "docs/product-rules/goal-mode.md",
+    "goalHostController": "apps/desktop/src/main/goal-host/controller.ts",
+    "usageLimitClassifier": "apps/desktop/src/main/goal-host/usageLimit.ts",
+    "usageLimitDoc": "docs/product-rules/usage-limit-auto-continue.md",
+    "license": "Apache-2.0",
+    "reuse": "usageLimited is a non-terminal state with a reset time; maxTurns/budget/noProgress guards; Claude rate_limit and Codex usageLimitExceeded recognition"
+  },
+  "changes": [
+    "goal.py and Milestones.status/command validate Supervisor.room(project, room) before any read or change; the HTTP install passes the project too",
+    "cross-project rooms return ROOM_NOT_FOUND before status/start/pause/resume/cancel; revoked and expired grants return INVALID_CREDENTIAL",
+    "milestone_plans gains a non-terminal usage_limited state, resume_at and failure (with an in-place migration for existing databases)",
+    "Milestones.after_turn maps a runner fail with failure usage_limit/disconnected to usage_limited, keeping the same attempt/origin/task and worktree and setting resume_at",
+    "Milestones.command resume on usage_limited waits for resume_at and re-queues the same group_work (same id/source) instead of dispatching a new task; maxResumes/budget/stop_at still guard; duplicate operation IDs return the stored receipt",
+    "pause/cancel accept usage_limited and make the wait terminal; reader, another project's manager and a revoked grant are rejected",
+    "RunnerAPI.update accepts failure only on action fail for usage_limit/disconnected/error",
+    "model_adapters recognizes Claude usage/rate/quota text as QuotaError; text_runner keeps the native session for usage_limit/disconnect and reports the failure, while other errors still discard the session",
+    "goal.py local operator CLI for status/start/pause/resume/cancel using the existing project grants; docs/GOAL-CONTINUATION.zh-CN.md"
+  ],
+  "tests": {
+    "milestones": {
+      "module": "test_milestones",
+      "tests": 10,
+      "passed": 10,
+      "failed": 0,
+      "seconds": 258.178,
+      "new": [
+        "test_goal_cli_checks_project_room_binding",
+        "test_usage_limit_waits_then_resumes_the_same_task",
+        "test_usage_limit_terminal_cancel_revoke_and_isolation"
+      ]
+    },
+    "runner": {
+      "module": "test_runner_text",
+      "tests": 8,
+      "passed": 8,
+      "failed": 0,
+      "seconds": 0.003,
+      "new": [
+        "test_usage_limit_text_is_recognized"
+      ]
+    },
+    "existing": {
+      "modules": [
+        "test_worktree_delivery",
+        "test_delivery",
+        "test_supervisor"
+      ],
+      "tests": 13,
+      "passed": 13,
+      "failed": 0,
+      "seconds": 257.036
+    }
+  },
+  "assertions": [
+    "the goal CLI validates the room/project binding before status/start/pause/resume/cancel; a B-project manager using room A is refused with ROOM_NOT_FOUND and does not read or change A's goal",
+    "same-project status/start/pause/resume/cancel all succeed with the project manager grant; revoked (token_hash null) and expired grants are refused with INVALID_CREDENTIAL",
+    "start dispatches the stage task; a runner fail with failure=usage_limit moves the goal to usage_limited with reason/failure and a non-null resumeAt",
+    "a resume before resumeAt is refused (QUOTA_WAIT); after the synthetic reset one operation ID re-queues the same group_work id/source, and replaying that operation returns the same receipt",
+    "the resumed leader claims the same task id; the attempt origin is unchanged, chargedStarts only grows by the new lease (budget not reset), the interrupted runner receipt remains, and the stage completes in the same worktree",
+    "a disconnected failure also enters usage_limited; explicit cancel makes it terminal and a later resume is refused",
+    "reader, another project's manager and a revoked manager grant cannot resume; existing normal/restart/budget and worktree delivery paths still pass"
+  ],
+  "evidence": {
+    "milestonesLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/goal-auth-milestones-full.log",
+    "bindingTestsLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/goal-auth-tests.log",
+    "existingLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/goal-auth-existing.log",
+    "runnerLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/goal-auth-runner.log"
+  },
+  "notRun": [
+    "real provider quota exhaustion",
+    "real desktop or phone UI",
+    "long-running real model goal over hours",
+    "Web UI"
+  ],
+  "boundary": "the acceptance uses the real runner HTTP entry, task queue, leases and SQLite, but simulates the recognizable usage_limit/disconnected failure; no model call and no real quota consumption. The real native path uses the same runner and QuotaError text recognition. The original desktop auto-resume timer and token budget are not copied as a selfhost scheduler; the operator resumes explicitly with the existing manager grant. No other seat, Web UI, public port, remote push or real user data is touched.",
+  "fix": "cross-project room authorization: the goal CLI and service now validate the room/project binding before any read or change",
+  "controllerReproducer": "goal.py --project B --room A --token-file B-manager status now exits non-zero with ROOM_NOT_FOUND before reading A's state"
+}

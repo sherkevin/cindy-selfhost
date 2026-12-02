@@ -35,6 +35,7 @@ node selfhost/device/preview.mjs file download \
 
 # 本地核验
 node selfhost/device/preview.mjs file verify \
+  --work "$WORK" \
   --path "$WORK/files/operator/received/phone/payload.bin" \
   --expect-sha256 <已知SHA256>
 

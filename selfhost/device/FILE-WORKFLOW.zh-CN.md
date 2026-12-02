@@ -76,9 +76,10 @@ node selfhost/device/preview.mjs file cancel \
   --work "$WORK" --controller alpha-operator --transfer-id <transferId>
 ```
 
-- 进度字段：`transferId`、`status`、`target`、`receivedBytes/confirmedBytes/totalBytes`、`percent`、`destination`、`source`、`error`。
-- journal 只在分片写入并 `fsync` 后推进 `confirmedBytes`；恢复从该偏移继续。分段大小、目标、路径、目的地或期望摘要不一致会拒绝续传。
-- 源文件 size/mtime 在开始、每片和结束前核对；恢复时发现内容换版会返回 `SOURCE_CHANGED`，删除旧临时片段并要求新的 transfer，绝不拼接旧残片。
+- 进度字段：`transferId`、`status`、`target`、`receivedBytes/confirmedBytes/totalBytes`、`percent`、`destination`、`source/sourceSha256`、`error`。分片写入按 512 KiB 批量 `fsync`；`confirmedBytes` 只在持久化后推进，恢复从该偏移继续。分段大小、目标、路径、目的地或期望摘要不一致会拒绝续传。
+- 默认路径不要求操作员手算摘要：控制器通过同一只读文件接口完整读取源内容并记录 `sourceSha256`。恢复前重新计算，源内容或版本不一致就返回 `SOURCE_CHANGED`，删除旧片段并要求重新开始；完成前再次计算并与待落盘内容比较，任何混合内容都不会以成功返回。显式 `--expect-sha256` 仍兼容并额外要求源/目标摘要与期望一致。
+- 本地残片记录滚动 SHA-256；恢复前检查长度与内容哈希。长度相同但内容损坏返回 `PARTIAL_INVALID` 并丢弃残片，可从零重试。每个 transfer 使用独占锁，活跃进程存在时第二个恢复返回 `TRANSFER_ACTIVE`；进程中断后旧锁可被安全接管。
+- 每个 transfer 有独占锁（`.aindy-transfers/<id>.lock`）；进程被杀后旧 pid 失效，下一次恢复可接管；仍存活的进程会返回 `TRANSFER_ACTIVE`。取消只影响该 transfer，已有目的文件和其他正在下载的 transfer 不受影响。
 - 取消会删除临时片段并把 journal 标为 `cancelled`；已有目标文件在完整校验并原子替换前保持不变。完成后的重复 `--transfer-id` 请求返回 `alreadyCompleted:true`，不重传。
 - 每个 transfer 有独立 journal/临时文件；不同操作员或不同 transfer 并行时不会共享片段。操作员同一 deviceId 的多个 CLI 进程不能同时连接 relay，请使用不同操作员身份并行。
 - 旧 `download` JSON 字段（`size`、`sha256`、`chunks`、`destination`、`source`、`integrity`）保留，新增 `transfer` 和 `receivedBytes/totalBytes/status/transferId/sourceDevice`。
@@ -93,7 +94,7 @@ node selfhost/device/preview.mjs file cancel \
   --evidence-dir /path/on/data3/.../oss-full-modules-94NL0A9N/device
 ```
 
-覆盖普通小文件路径、进度与来源/目的地/状态；读取端进程被杀后从确认偏移续传；源 worker 断开后恢复同一 transfer；内容换版拒绝旧残片并要求重来；取消、临时片段清理、已有目标文件保护、重复完成幂等和两个操作员的并行传输；旧下载 JSON 字段保持兼容。所有源数据为合成文件，全部端口回环。
+覆盖普通小文件路径、进度与来源/目的地/状态；读取端进程被杀后从确认偏移续传（默认不填摘要与显式摘要两种）；源 worker 断开后恢复同一 transfer；源内容同大小同 mtime 换版仍被内容指纹拒绝；本地残片同长度损坏被 `PARTIAL_INVALID` 拒绝；取消、取消不影响另一传输、临时片段清理、已有目标文件保护、重复完成幂等、同 ID 并发锁和两个操作员的并行传输；旧下载 JSON 字段保持兼容。测试目录必须为空或不存在，不会递归删除未知目录；`--evidence-dir` 由调用者提供。所有源数据为合成文件，全部端口回环。
 
 ## 复用与许可
 
@@ -135,7 +136,7 @@ CLI 不把不同证据混为一谈：
 | 证据 | 含义 |
 | --- | --- |
 | `expected_sha256` | 操作员提供了已知期望 SHA-256，下载内容与其一致。期望值来自操作员/合成 fixture，不是原版 daemon 签发的来源清单。 |
-| `local_only` | 未提供期望值；控制器计算了接收字节 SHA-256，并确认落盘副本与接收字节一致。只能证明“传输与落盘一致”，不能证明来源真实性。 |
+| `local_only` | 未提供期望值；控制器通过同一只读文件接口计算源内容 SHA-256，并在接收前/结束后核对落盘副本与该源指纹一致。原版 daemon 不签发来源清单，因此不是第三方签名。 |
 | `preview_local_hash_only` | 这是本次预览文本的摘要；若 `truncated=true`，摘要只覆盖截断后的文本，不是完整文件摘要。 |
 | `SOURCE_CHANGED` | 读取期间源文件 size/mtime 与初始 `stat` 不一致；CLI 报错，不写目标文件，也不声称得到快照。成功结果只表示读取期间元数据未变（`metadataStableDuringRead`），不提供原子快照保证（`snapshotGuarantee:false`）。 |
 | 中断/离线/撤权 | 目标断连、撤销或请求中断；CLI 报错，已存在的 `receiveDir` 目标文件保持不变（安全写入在完整接收、校验后才原子替换）。 |

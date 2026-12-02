@@ -32,7 +32,6 @@ SOURCE_A = "transfer-source-a"
 SOURCE_B = "transfer-source-b"
 OPERATOR_1 = "transfer-operator-1"
 OPERATOR_2 = "transfer-operator-2"
-DEFAULT_EVIDENCE = "/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/controller-review-03/followups-20261202/oss-full-modules-94NL0A9N/device"
 
 
 def sha(data):
@@ -119,7 +118,7 @@ def main():
     parser.add_argument("--upstream", type=Path, required=True)
     parser.add_argument("--deps", type=Path, required=True)
     parser.add_argument("--work", type=Path, required=True)
-    parser.add_argument("--evidence-dir", default=DEFAULT_EVIDENCE)
+    parser.add_argument("--evidence-dir", default=os.environ.get("AINDY_DEVICE_EVIDENCE_DIR"), required=not os.environ.get("AINDY_DEVICE_EVIDENCE_DIR"))
     parser.add_argument("--node", default=shutil.which("node") or "node")
     parser.add_argument("--python", default=sys.executable)
     args = parser.parse_args()
@@ -128,9 +127,9 @@ def main():
     evidence_dir.mkdir(parents=True, exist_ok=True)
 
     work = args.work.resolve()
-    if work.exists():
-        shutil.rmtree(work)
-    work.mkdir(parents=True, mode=0o700)
+    if work.exists() and any(work.iterdir()):
+        raise SystemExit(f"refusing to delete non-empty --work directory: {work}")
+    work.mkdir(parents=True, mode=0o700, exist_ok=True)
     logs = work / "logs"
     logs.mkdir(mode=0o700)
     dist = work / "dist"
@@ -171,6 +170,8 @@ def main():
             SOURCE_A: [("notes", "small.txt", b"small transfer source\n"),
                        ("data", "medium.bin", bytes((i * 31 + 7) % 256 for i in range(2_000_000))),
                        ("data", "changing.bin", bytes((i * 13 + 3) % 256 for i in range(2_000_000))),
+                       ("data", "stealth.bin", bytes((i * 41 + 9) % 256 for i in range(2_000_000))),
+                       ("data", "partial.bin", bytes((i * 43 + 13) % 256 for i in range(2_000_000))),
                        ("data", "cancel.bin", bytes((i * 17 + 5) % 256 for i in range(8_000_000)))],
             SOURCE_B: [("data", "medium2.bin", bytes((i * 37 + 11) % 256 for i in range(3_000_000)))],
         }
@@ -291,6 +292,36 @@ def main():
         })
         checks["G2_resumeAfterReaderKill"] = True
 
+        # G2: default path (no operator-supplied digest) resumes normally and
+        # proves the source content fingerprint matches the written file.
+        default_progress = work / "evidence-g2-default-progress.json"
+        default_dest = files / OPERATOR_1 / "received" / "g2" / "default.bin"
+        default_args = ["--to", SOURCE_A, "--path", "data/medium.bin", "--dest", "g2/default.bin",
+                        "--progress-file", str(default_progress)]
+        proc = start_download(work, OPERATOR_1, *default_args)
+        progress = wait_progress(default_progress,
+                                 lambda p: p["receivedBytes"] >= max(1, p["totalBytes"] // 10) and p["receivedBytes"] < p["totalBytes"])
+        default_id = progress["transferId"]
+        kill_download(proc)
+        default_resumed = cli_ok(work, OPERATOR_1, "download", *default_args, "--transfer-id", default_id)
+        assert default_dest.read_bytes() == medium_path.read_bytes()
+        assert default_resumed["sha256"] == medium_sha
+        assert default_resumed["transfer"]["resumed"] is True
+        assert default_resumed["transfer"]["resumeOffset"] > 0
+        assert default_resumed["integrity"]["mode"] == "local_only"
+        assert default_resumed["integrity"]["sourceVerified"] is True
+        assert default_resumed["integrity"]["sourceSha256"] == medium_sha
+        write_evidence(evidence_dir, "g2-default-resume.json", {
+            "transferId": default_id,
+            "resumeOffset": default_resumed["transfer"]["resumeOffset"],
+            "sha256": default_resumed["sha256"],
+            "sourceSha256": default_resumed["integrity"]["sourceSha256"],
+            "sourceVerified": default_resumed["integrity"]["sourceVerified"],
+            "mode": default_resumed["integrity"]["mode"],
+        })
+        checks["G2_defaultNormalResume"] = True
+        checks["G1_defaultSourceVersionProof"] = True
+
         # G2/G3: source device disconnect keeps a resumable journal, then resumes same transfer.
         offline_progress = work / "evidence-g2-offline-progress.json"
         offline_dest = files / OPERATOR_1 / "received" / "g2" / "offline.bin"
@@ -360,6 +391,82 @@ def main():
         checks["G2_versionChangeRejectedSafeRestart"] = True
         checks["G2_noOldFragmentSplice"] = True
 
+        # G2: same-size, preserved-mtime source replacement must not be resumed
+        # from the old partial, even without an operator-supplied digest.
+        stealth_path = files / SOURCE_A / "data" / "stealth.bin"
+        stealth_progress = work / "evidence-g2-stealth-progress.json"
+        stealth_dest = files / OPERATOR_1 / "received" / "g2" / "stealth.bin"
+        stealth_dest.parent.mkdir(parents=True, exist_ok=True)
+        stealth_sentinel = b"existing stealth destination must stay\n"
+        stealth_dest.write_bytes(stealth_sentinel)
+        stealth_args = ["--to", SOURCE_A, "--path", "data/stealth.bin", "--dest", "g2/stealth.bin",
+                        "--progress-file", str(stealth_progress)]
+        proc = start_download(work, OPERATOR_1, *stealth_args)
+        progress = wait_progress(stealth_progress,
+                                 lambda p: p["receivedBytes"] >= max(1, p["totalBytes"] // 10) and p["receivedBytes"] < p["totalBytes"])
+        stealth_id = progress["transferId"]
+        kill_download(proc)
+        before = stealth_path.stat()
+        replacement = bytes([92]) * before.st_size
+        stealth_path.write_bytes(replacement)
+        os.utime(stealth_path, ns=(before.st_atime_ns, before.st_mtime_ns))
+        assert stealth_path.stat().st_size == before.st_size
+        assert stealth_path.stat().st_mtime_ns == before.st_mtime_ns
+        code, stealth_payload, _ = run_cli(work, OPERATOR_1, "download", *stealth_args, "--transfer-id", stealth_id)
+        assert code != 0 and stealth_payload["code"] == "SOURCE_CHANGED", stealth_payload
+        assert stealth_dest.read_bytes() == stealth_sentinel
+        assert not list((files / OPERATOR_1 / "received" / ".aindy-transfers").glob(f"{stealth_id}.part"))
+        write_evidence(evidence_dir, "g2-preserved-mtime-same-size.json", {
+            "transferId": stealth_id,
+            "code": stealth_payload["code"],
+            "guidance": stealth_payload.get("guidance"),
+            "destinationUnchanged": stealth_payload.get("destinationUnchanged"),
+            "sourceSize": before.st_size,
+            "sourceMtimePreserved": True,
+        })
+        checks["G2_sameSizePreservedMtimeRejected"] = True
+        checks["G2_defaultPathSourceConsistency"] = True
+
+        # G2: a same-length but corrupted partial is detected by its recorded
+        # content hash; it is discarded and a fresh transfer can complete.
+        partial_path = files / SOURCE_A / "data" / "partial.bin"
+        partial_sha = sha(partial_path.read_bytes())
+        partial_progress = work / "evidence-g2-partial-progress.json"
+        partial_dest = files / OPERATOR_1 / "received" / "g2" / "partial.bin"
+        partial_dest.parent.mkdir(parents=True, exist_ok=True)
+        partial_sentinel = b"existing partial destination must stay\n"
+        partial_dest.write_bytes(partial_sentinel)
+        partial_args = ["--to", SOURCE_A, "--path", "data/partial.bin", "--dest", "g2/partial.bin",
+                        "--progress-file", str(partial_progress)]
+        proc = start_download(work, OPERATOR_1, *partial_args)
+        progress = wait_progress(partial_progress,
+                                 lambda p: p["receivedBytes"] >= max(1, p["totalBytes"] // 10) and p["receivedBytes"] < p["totalBytes"])
+        partial_id = progress["transferId"]
+        kill_download(proc)
+        part_file = files / OPERATOR_1 / "received" / ".aindy-transfers" / f"{partial_id}.part"
+        part_size = part_file.stat().st_size
+        assert part_size > 0
+        part_file.write_bytes(bytes(part_size))
+        code, partial_payload, _ = run_cli(work, OPERATOR_1, "download", *partial_args, "--transfer-id", partial_id)
+        assert code != 0 and partial_payload["code"] == "PARTIAL_INVALID", partial_payload
+        assert partial_dest.read_bytes() == partial_sentinel
+        assert not part_file.exists()
+        partial_retry = cli_ok(work, OPERATOR_1, "download", "--to", SOURCE_A, "--path", "data/partial.bin",
+                               "--dest", "g2/partial.bin", "--expect-sha256", partial_sha)
+        assert partial_dest.read_bytes() == partial_path.read_bytes()
+        assert partial_retry["sha256"] == partial_sha
+        write_evidence(evidence_dir, "g2-corrupt-partial.json", {
+            "transferId": partial_id,
+            "code": partial_payload["code"],
+            "guidance": partial_payload.get("guidance"),
+            "corruptedPartSize": part_size,
+            "destinationUnchanged": partial_payload.get("destinationUnchanged"),
+            "retrySucceeded": True,
+            "retrySha256": partial_retry["sha256"],
+        })
+        checks["G2_corruptPartialRejected"] = True
+        checks["G2_corruptPartialRetry"] = True
+
         # G3: cancel an active transfer, clean partial, preserve existing destination.
         cancel_source = files / SOURCE_A / "data" / "cancel.bin"
         cancel_sha = sha(cancel_source.read_bytes())
@@ -373,7 +480,26 @@ def main():
         proc = start_download(work, OPERATOR_1, *cancel_args)
         progress = wait_progress(cancel_progress, lambda p: p["receivedBytes"] >= max(1, p["totalBytes"] // 10) and p["receivedBytes"] < p["totalBytes"])
         cancel_id = progress["transferId"]
+        shared_config = work / "workers" / "operator-shared-receive.json"
+        shared = json.loads((work / "workers" / f"{OPERATOR_2}.json").read_text())
+        shared["fileService"]["receiveDir"] = str(files / OPERATOR_1 / "received")
+        write_private(shared_config, shared)
+        code, active_payload, _ = run_cli(work, OPERATOR_2, "download", *cancel_args,
+                                          "--transfer-id", cancel_id, "--config", str(shared_config))
+        assert code != 0 and active_payload["code"] == "TRANSFER_ACTIVE", active_payload
+        # Another ordinary transfer held by a different operator but the same
+        # receiveDir must survive cancelling this transfer.
+        other_proc = start_download(work, OPERATOR_2, "--to", SOURCE_A, "--path", "data/cancel.bin",
+                                    "--dest", "g3/other.bin", "--expect-sha256", cancel_sha,
+                                    "--config", str(shared_config))
+        time.sleep(0.2)
         cancelled = cli_ok(work, OPERATOR_1, "cancel", "--transfer-id", cancel_id)
+        other_out, other_err = other_proc.communicate(timeout=300)
+        assert other_proc.returncode == 0, other_out or other_err
+        other_result = json.loads(other_out)
+        other_dest = files / OPERATOR_1 / "received" / "g3" / "other.bin"
+        assert other_dest.read_bytes() == cancel_source.read_bytes()
+        assert other_result["sha256"] == cancel_sha
         out_text, err_text = proc.communicate(timeout=60)
         payload = json.loads(out_text) if out_text.strip() else None
         assert proc.returncode != 0, payload
@@ -391,14 +517,17 @@ def main():
         write_evidence(evidence_dir, "g3-cancel.json", {
             "transferId": cancel_id,
             "cancelRequest": cancelled,
+            "concurrentResumeCode": active_payload["code"],
             "exitCode": proc.returncode,
             "error": payload,
             "destinationPreserved": True,
             "retrySucceeded": True,
             "retrySha256": replaced["sha256"],
+            "otherTransferSha256": other_result["sha256"],
         })
         checks["G3_cancelAndPartialCleanup"] = True
         checks["G3_destinationNotOverwritten"] = True
+        checks["G3_cancelDoesNotHurtOther"] = True
 
         # G3: repeated completion with the same transfer id is idempotent.
         duplicate = cli_ok(work, OPERATOR_1, "download", "--to", SOURCE_A, "--path", "notes/small.txt",
@@ -407,6 +536,7 @@ def main():
         assert small_dest.read_bytes() == (files / SOURCE_A / "notes" / "small.txt").read_bytes()
         write_evidence(evidence_dir, "g3-duplicate-complete.json", duplicate)
         checks["G3_duplicateCompletionIdempotent"] = True
+        checks["G3_concurrentSameIdLocked"] = True
 
         # G3: two independent operators transfer different files in parallel.
         medium2_path = files / SOURCE_B / "data" / "medium2.bin"
@@ -435,7 +565,7 @@ def main():
         # G4: original JSON fields remain and synthetic sources were not modified.
         for key in ("size", "sha256", "chunks", "destination", "source", "integrity", "transfer"):
             assert key in small, key
-        stable_paths = {name: path for name, path in source_paths.items() if not name.endswith("changing.bin")}
+        stable_paths = {name: path for name, path in source_paths.items() if not name.endswith("changing.bin") and not name.endswith("stealth.bin")}
         after_sources = source_hashes(stable_paths)
         assert after_sources == {name: before_sources[name] for name in stable_paths}
         write_evidence(evidence_dir, "g4-json-compat.json", {
@@ -470,6 +600,8 @@ def main():
                 "cancelSha256": cancel_sha,
                 "resumeOffset": resumed["transfer"]["resumeOffset"],
                 "versionChangeCode": changed_payload["code"],
+                "stealthChangeCode": stealth_payload["code"],
+                "partialInvalidCode": partial_payload["code"],
                 "cancelledCode": payload["code"],
             },
             "endpoints": {"gateway": stack["gateway"]["url"], "chat": stack["chat"]["url"]},

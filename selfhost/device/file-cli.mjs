@@ -406,9 +406,10 @@ async function withOperator(work, controller, target, fn, configOverride) {
 }
 
 const TRANSFER_GUIDANCE = {
-  SOURCE_CHANGED: '源文件 size/mtime 已变化，旧临时片段已删除；请重新发起新的 transfer，不会拼接旧残片。',
+  SOURCE_CHANGED: '源文件内容或版本已变化（内容指纹不一致，size/mtime 也可能变化）；旧临时片段已删除；请重新发起新的 transfer，不会拼接旧残片。',
   CANCELLED: '传输已取消，临时片段已清理；可用同一目的地重新下载。',
   PARTIAL_MISSING: '临时片段缺失，无法安全续传；请重新发起新的 transfer。',
+  PARTIAL_INVALID: '临时片段与记录的哈希不一致，已丢弃；请重新发起新的 transfer。',
   TRANSFER_ACTIVE: '该 transfer 正在另一个进程运行；先等待完成或取消，再重试。',
   TRANSFER_CANCELLED: '该 transfer 已取消；请使用新的 transfer。',
   COMPLETED_FILE_MISSING: '已完成记录对应的目标文件缺失或被改动；请重新发起新的 transfer。',
@@ -424,8 +425,9 @@ const TRANSFER_GUIDANCE = {
 
 function integrityLabel(integrity) {
   if (!integrity) return '未知';
-  return integrity.mode === 'expected_sha256'
-    ? '已知期望摘要核对通过'
+  if (integrity.mode === 'expected_sha256') return '已知期望摘要核对通过';
+  return integrity.sourceVerified
+    ? '来源内容指纹与落盘内容一致（原版 daemon 无签名清单）'
     : '仅本机接收与落盘比对（原版 daemon 无来源签名清单）';
 }
 

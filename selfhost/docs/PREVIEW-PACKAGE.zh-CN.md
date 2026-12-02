@@ -205,34 +205,12 @@ Host/Web 适配器和 SQLite 数据格式保持不变。包内只增加版本/�
 
 ## 8. 本次合成验收结果
 
-本次交付在 data3 临时目录生成并安装离线包，未使用 Docker、真实用户数据、
-3018/3019、外部主机或云推理。规范化产物：
-
-- 版本：`0.1.0-preview.2`（基线 `2dddbd58`）；
-- 归档：`/media/data3/dengkw/projects/cindy-selfhost-work/releases/selfhost-v0.1.0-preview.2/aindy-browser-preview-0.1.0-preview.2.tar.gz`；
-- 源码 commit、归档 SHA-256、字节数和包内文件数以同一目录的
-  `verification.json` 和 `build.json` 为准（本文件随包发布，不能在自身中
-  固化包含自身的归档哈希）。
-
-验收命令（合成 profile 位于 data3 临时目录）：
+验收从合成账号建立项目、群和任务，先后检查升级、回退和原预览包迁移。可以在拥有 Python、Node 和前述依赖的机器上执行。将 `AINDY_PREVIEW1_ARCHIVE` 指向已下载的原版预览归档。省略时只跳过该历史归档的专门测试；其余安装和升级检查仍会运行。
 
 ```sh
-TMPDIR=/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/tmp/preview-package-e2e \
-CINDY_PREVIEW_BACKUP_TMP=$TMPDIR \
-CINDY_PREVIEW_PYTHON=/media/data3/dengkw/projects/cindy-selfhost-work/verify/venv/bin/python \
-python selfhost/tests/preview_package_e2e.py -v
+AINDY_PREVIEW1_ARCHIVE=/path/to/aindy-browser-preview-0.1.0-preview.1.tar.gz \
+CINDY_PREVIEW_BACKUP_EVIDENCE=/path/to/preview-package-evidence.json \
+python selfhost/tests/preview_package_e2e.py
 ```
 
-结果：`Ran 2 tests ... OK`。合成数据为 1 个项目、1 个群、2 条消息、1 个已完成
-任务；升级、重复升级、回退、在途任务拒绝、不兼容格式拒绝、损坏归档拒绝、
-中途失败重试、缺失 UI 修复、本地编辑拒绝、回退目标校验和备份恢复/启动全部
-通过；同时用只读官方 preview.1 归档完成 legacy 构建、升级、回退和 profile
-adopt 迁移。证据：
-
-- `/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/release/preview-package-e2e-20261202.log`
-- `/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/release/evidence-preview-package.json`
-- `/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/release/preview-package-artifact-verify.log`
-
-后备 UI 由 Node 进程提供并实际访问页面与群 API；原版 renderer 未随包提供，
-按第 5 节准备。归档只包含开源源码/许可证/清单，不含账号、数据库、令牌、
-模型环境或 Claude 二进制。
+测试核对清单和落盘文件，启动后备网页并读回群与任务，随后验证重复安装、升级、缺失文件修复、保留已编辑文件和从旧预览包回退。归档信息由构建和校验命令给出。

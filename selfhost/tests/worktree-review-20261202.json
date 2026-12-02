@@ -48,11 +48,6 @@
     "the developer runner grant must match the delivery developer; the independent reviewer grant records reviewerId/Name/Kind; the manager grant is refused for review",
     "two projects and deliveries stay independent; a fresh process continues an open delivery; a worktree commit and an already-moved main ref are reconciled after simulated interruption; existing project/room records remain readable"
   ],
-  "evidence": {
-    "worktreeLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/worktree-delivery-turn14b.log",
-    "oldDeliveryLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/worktree-old-delivery-turn14.log",
-    "operatorJourneyReceipt": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/worktree-operator-journey/receipt.json"
-  },
   "notRun": [
     "remote Git push or fetch",
     "real desktop or phone UI",
@@ -76,5 +71,10 @@
     "draftSurvived": true,
     "discardState": "abandoned",
     "discardRemovedWorktree": true
-  }
+  },
+  "reproduce": [
+    "python -m unittest discover -s selfhost/chat -p test_worktree_delivery.py",
+    "python -m unittest discover -s selfhost/chat -p test_delivery.py",
+    "python selfhost/tests/harness/worktree_operator_journey.py --dir /path/to/test-directory --output /path/to/receipt.json"
+  ]
 }

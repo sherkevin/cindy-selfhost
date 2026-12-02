@@ -26,8 +26,7 @@ from store import Store  # noqa: E402
 from supervisor import Supervisor  # noqa: E402
 PACKAGE = ROOT / "selfhost" / "deploy" / "preview_package.py"
 PYTHON = os.environ.get("CINDY_PREVIEW_PYTHON") or sys.executable
-OFFICIAL = Path("/media/data3/dengkw/projects/cindy-selfhost-work/releases/"
-                "selfhost-v0.1.0-preview.1/aindy-browser-preview-0.1.0-preview.1.tar.gz")
+OFFICIAL = os.environ.get("AINDY_PREVIEW1_ARCHIVE")
 
 
 def free_port():
@@ -433,9 +432,11 @@ class PreviewPackageTest(unittest.TestCase):
         })
 
     def test_official_preview1_archive_migration(self):
-        if not OFFICIAL.is_file():
-            self.skipTest("official preview.1 archive is unavailable")
-        official_sha = sha256(OFFICIAL)
+        if not OFFICIAL:
+            self.skipTest("Set AINDY_PREVIEW1_ARCHIVE to run the original preview.1 migration")
+        official = Path(OFFICIAL)
+        self.assertTrue(official.is_file(), f"Missing preview.1 archive: {official}")
+        official_sha = sha256(official)
         self.assertEqual(
             official_sha,
             "16a75684bd2d87c1bae74c19b77d827a90111ce6f12523c42ae208a09dd424d6")

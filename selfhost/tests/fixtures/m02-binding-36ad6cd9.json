@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "sessions": {
+    "session-1": {
+      "groupId": "group-one",
+      "binding": {
+        "sourceId": "src-a",
+        "model": "model-a",
+        "effort": "high",
+        "eventId": "legacy-start",
+        "at": "2026-12-02T00:00:00Z"
+      },
+      "decisions": [
+        {
+          "eventId": "legacy-start",
+          "at": "2026-12-02T00:00:00Z",
+          "sessionId": "session-1",
+          "groupId": "group-one",
+          "groupName": "Two synthetic sources",
+          "outcome": "routed",
+          "reason": "first_usable",
+          "sourceId": "src-a",
+          "engine": "claude-code",
+          "providerId": "local-a",
+          "model": "model-a",
+          "effort": "high",
+          "quota": null
+        }
+      ],
+      "events": {
+        "legacy-start": {
+          "fingerprint": "37447374fa2d47d32deef7739ad83fff",
+          "result": {
+            "schemaVersion": 1,
+            "interfaceVersion": 1,
+            "ok": true,
+            "dryRun": false,
+            "eventId": "legacy-start",
+            "groupId": "group-one",
+            "groupName": "Two synthetic sources",
+            "sessionId": "session-1",
+            "at": "2026-12-02T00:00:00Z",
+            "outcome": "routed",
+            "reason": "first_usable",
+            "selection": {
+              "sourceId": "src-a",
+              "engine": "claude-code",
+              "providerId": "local-a",
+              "model": "model-a",
+              "modelName": "model-a",
+              "effort": "high",
+              "quota": null
+            },
+            "offer": null,
+            "trace": [
+              {
+                "sourceId": "src-a",
+                "engine": "claude-code",
+                "providerId": "local-a",
+                "model": "model-a",
+                "state": "picked",
+                "why": "order",
+                "quota": null,
+                "modelName": "model-a"
+              },
+              {
+                "sourceId": "src-b",
+                "engine": "claude-code",
+                "providerId": "local-b",
+                "model": "model-b",
+                "state": "standby",
+                "why": "standby",
+                "quota": null,
+                "modelName": "model-b"
+              }
+            ],
+            "decisionId": "legacy-start",
+            "idempotent": false,
+            "recorded": true
+          }
+        }
+      },
+      "offers": {}
+    }
+  }
+}

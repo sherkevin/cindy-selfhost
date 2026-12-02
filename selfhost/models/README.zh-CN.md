@@ -18,6 +18,7 @@
 | `model_metadata.py` | M08 元数据优先级与健康投影：固定目录、观察/force/用户覆盖、上下文/价格来源、同名身份、停用/未知状态。 |
 | `local_models.py` | M04 显式 loopback 本地模型发现/精确选择/快照 stale/探针契约；无扫描、无凭证。 |
 | `METADATA.zh-CN.md` | M08 数据契约、优先级、用户覆盖子集、健康/停用/价格来源与 CLI 用法。 |
+| [模型组操作手册](MODEL-GROUPS.zh-CN.md) | 升级旧状态、维护两组来源和额度、确认切换，以及重启后重放事件。 |
 | `LOCAL-MODELS.zh-CN.md` | M04 本地 endpoint 配置、快照状态、精确选择、探针与 CLI 契约。 |
 | `local-endpoints.example.json` | 显式 loopback 本地 endpoint 配置示例；无凭证。 |
 | `metadata-overrides.example.json` | 用户元数据覆盖示例；无凭证。 |

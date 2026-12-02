@@ -85,6 +85,12 @@ export function createSelfhostWeb(
       accountDeletionRestored: false,
     };
   }
+  function clearAccount(s) {
+    for (const close of s.watches) close();
+    s.pair = null;
+    s.flow = null;
+    s.generation++;
+  }
   async function call(s, action, args) {
     if (action === 'state') {
       if (s.pair) {
@@ -96,9 +102,7 @@ export function createSelfhostWeb(
             s.pair = await s.client.refresh(s.pair.refreshToken);
           } catch (error) {
             if (error?.statusCode !== 401) throw error;
-            s.pair = null;
-            s.flow = null;
-            s.generation++;
+            clearAccount(s);
           }
         }
       }
@@ -179,9 +183,7 @@ export function createSelfhostWeb(
           }
         }
       }
-      s.pair = null;
-      s.flow = null;
-      s.generation++;
+      clearAccount(s);
       return { success: true };
     }
     if (!s.pair)
@@ -248,9 +250,7 @@ export function createSelfhostWeb(
           s.pair = await s.client.refresh(s.pair.refreshToken);
         } catch (error) {
           if (error?.statusCode === 401) {
-            s.pair = null;
-            s.flow = null;
-            s.generation++;
+            clearAccount(s);
           }
           throw error;
         }

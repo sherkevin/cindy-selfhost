@@ -140,6 +140,8 @@ CINDY_ORIGINAL_WEB_REPO=/path/to/original-web-integration \
 python selfhost/tests/preview_backup_original_web.py -v
 ```
 
+恢复后请用 `original-web.py pair --profile <恢复目录>` 取得新的配对链接，用原账号邮箱登录，打开原群并刷新即可查看消息。自托管网页会向自建服务核验当前账号。断网时出现连接提示，网络恢复后当前群会重新读取消息；配对过期时需重新配对，账号已退出时需重新登录。
+
 
 ## 限制
 

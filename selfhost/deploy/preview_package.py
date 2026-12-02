@@ -286,9 +286,11 @@ def _source_files(source):
     paths = [Path("LICENSE"), Path("NOTICE"), Path("selfhost/RELEASE-BASE.txt"),
              Path("selfhost/UPSTREAM.json"), Path("selfhost/README.md"),
              Path("apps/host/src/selfhost-web-groups.mjs"),
+             Path("apps/host/src/selfhost-web-inbox.mjs"),
              Path("apps/web/shim.js")]
     for relative in ("selfhost/chat", "selfhost/runner", "selfhost/deploy",
-                     "selfhost/docs", "selfhost/upstream/cindy-protocol"):
+                     "selfhost/docs", "selfhost/models", "selfhost/device",
+                     "selfhost/upstream/cindy-protocol"):
         base = source / relative
         if base.is_dir():
             paths.extend(base.rglob("*"))

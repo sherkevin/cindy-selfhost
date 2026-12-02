@@ -178,15 +178,19 @@ def main():
         "from auth import REFRESH_SECONDS\n"
         "store = Store(sys.argv[2])\n"
         "now = int(store.auth.clock())\n"
-        "issued = store.auth.issue(uid(), sys.argv[3], sys.argv[4], now, now + REFRESH_SECONDS,"
-        " client='desktop', method='email')\n"
-        "print(issued['accessToken'])\n"
+        "issued = {}\n"
+        "for device in sys.argv[4:]:\n"
+        "    issued[device] = store.auth.issue(uid(), sys.argv[3], device, now, now + REFRESH_SECONDS,"
+        " client='desktop', method='email')['accessToken']\n"
+        "print(json.dumps(issued))\n"
     )
+    session_devices = ["alpha-owner-pc", "alpha-disc-owner", "alpha-disc-phone"]
     issued_session = run_checked([
         args.python, "-c", session_probe,
-        str(REPO / "selfhost" / "chat"), str(db), accounts[0]["actorId"], "alpha-owner-pc",
+        str(REPO / "selfhost" / "chat"), str(db), accounts[0]["actorId"], *session_devices,
     ], cwd=REPO, capture_output=True)
-    alpha_session_token = issued_session.stdout.strip()
+    alpha_sessions = json.loads(issued_session.stdout)
+    alpha_session_token = alpha_sessions["alpha-owner-pc"]
 
     chat_port = free_port()
     gateway_port = free_port()
@@ -268,6 +272,33 @@ def main():
         agent_info = http_json(restarted["account"]["agentNet"]["baseUrl"] + "/api/agent-net/info")
         assert agent_info["protocolVersion"] == 2
 
+        # ── Fixed v0.1.150 account directory (relay.offers.v1 / relay.join.v1) ──
+        # This runs the pinned preference client, directory helpers and join protocol
+        # against the restarted gateway and the same selfhost chat service.
+        discovery_config = {
+            "gatewayUrl": f"http://127.0.0.1:{gateway_port}",
+            "chatBaseUrl": f"http://127.0.0.1:{chat_port}",
+            "alpha": {
+                "accountToken": accounts[0]["token"],
+                "ownerToken": alpha_sessions["alpha-disc-owner"],
+                "phoneToken": alpha_sessions["alpha-disc-phone"],
+                "actorId": accounts[0]["actorId"],
+            },
+            "beta": {"token": accounts[1]["token"], "actorId": accounts[1]["actorId"]},
+        }
+        discovery_config_path = work / "discovery.config.json"
+        discovery_config_path.write_text(json.dumps(discovery_config, indent=2) + "\n", encoding="utf-8")
+        os.chmod(discovery_config_path, 0o600)
+        try:
+            discovery_run = run_checked([
+                args.node, str(dist / "discovery.mjs"), "--config", str(discovery_config_path),
+            ], cwd=REPO, capture_output=True)
+        except subprocess.CalledProcessError as error:
+            sys.stderr.write(error.stdout or "")
+            sys.stderr.write(error.stderr or "")
+            raise
+        discovery = json.loads(discovery_run.stdout)
+
         # The gateway must not leave account secrets readable by other users.
         state_file = state / "device-state.json"
         assert state_file.is_file(), "gateway did not persist its state"
@@ -282,8 +313,9 @@ def main():
             "accounts": result["accounts"],
             "checks": result["checks"],
             "restartRecovery": True,
-            "outboundHosts": result["outboundHosts"],
-            "officialEndpointsContacted": result["officialEndpointsContacted"],
+            "discovery": discovery,
+            "outboundHosts": sorted(set(result["outboundHosts"]) | set(discovery["outboundHosts"])),
+            "officialEndpointsContacted": result["officialEndpointsContacted"] and discovery["officialEndpointsContacted"],
             "stateFileMode": oct(state_file.stat().st_mode & 0o777),
             "workDir": str(work),
         }, indent=2, ensure_ascii=False))

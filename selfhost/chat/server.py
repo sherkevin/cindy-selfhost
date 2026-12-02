@@ -11,6 +11,7 @@ from auth_http import install_auth
 from media import install_media
 from invitations import install_invitations
 from profiles import update as update_actor_profile
+from preferences import install_preferences
 from supervisor import install_supervisor
 from runner_api import install_runner
 from auth import RateLimited
@@ -319,6 +320,7 @@ def build_app(path, *, delivery=None, region=None, objects=None, share_config=No
     install_invitations(app,store,config=share_config,realm=region)
     install_supervisor(app,store)
     install_runner(app,store)
+    install_preferences(app,store)
     app.router.add_route("*", "/v1/{resource:.*}", handle)
     app.on_shutdown.append(shutdown)
     app.on_cleanup.append(cleanup)

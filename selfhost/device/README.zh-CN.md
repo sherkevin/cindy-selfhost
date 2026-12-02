@@ -12,10 +12,27 @@
 | Device Link 主人账号 | `relay init` 要求静态的 `--owner-user`、设备凭证哈希、主人公钥和证书；设备凭证只在配对流程里产生 | 用自建账号的 `/v1/me` 作为账号来源；每个自建账号自动获得一对中转，设备 ID 必须来自该账号的登录会话 |
 | Device Link 发现与配对 | `/relay/info`、加入码、申请、主人同意、长轮询、`CindyRelay` 凭证都已实现 | 网关按自建账号签发加入资料，并在账号成员明确同意后才签发成员证书 |
 | Agent-Net 网络 | `startAgentNetRelay({mode:'self-hosted', bootstrap})` 要求预先给定根公钥、主人证书和配对秘密 | 网关为每个自建账号建立私有网络，把加入码分发给账号设备，再用账号批准加入 |
-| 账号目录 | 官方客户端把 `relay.offers.v1` / `relay.join.v1` 存在 Chat Server 的 preferences；本仓库的 chat 服务尚未提供该路由 | 本网关先提供等价的账号级 REST 目录；官方桌面/手机的同账号免链接加入仍待 Chat Server preferences 路由 |
+| 账号目录 | 官方客户端把 `relay.offers.v1` / `relay.join.v1` 存在 Chat Server 的 preferences；本仓库原先没有该路由 | 新增独立的 `selfhost/chat/preferences.py`，由 `server.py` 两行挂载；网关仍负责中转配对和成员证书 |
 | 撤销 | 两个中转的 `DELETE /devices/{id}` 会断开现有会话并让旧凭证失效 | 网关把一次账号级撤销同时落到两个中转 |
 
 **网关不是中转。** 设备直接连接嵌入的、未修改的上游中转处理 WebSocket 和 REST；网关只负责账号认证、目录、签发/批准和撤销。
+
+## 固定 v0.1.150 客户端的发现契约
+
+上游客户端不读本网关的 REST 目录，而是读 Chat Server 的账号私有 preferences。现在补齐的是该契约本身：
+
+```text
+GET  /v1/preferences[?key=<key>]  -> [{"key","value","revision"}, ...]
+POST /v1/preferences              -> {"key","value","revision"}
+      body: {operationId, key, expectedRevision, value}
+```
+
+- 凭据选择账号；带不同的 `X-Chat-Actor` 会得到 `403 ACCOUNT_SCOPE_REQUIRED`，不能借用账号偏好。
+- revision 不符返回 `409 REVISION_CONFLICT`，重复的 `operationId` 加相同 body 返回原结果，加不同 body 返回 `409 OPERATION_CONFLICT`。
+- 每次成功写入向 `actor:<账号>` 追加 `preference.changed` 事件，其他同账号设备据此重读。
+- `relay.offers.v1` / `relay.join.v1` 的格式、合并和过期规则仍由上游 `packages/device-link/src/relayAccountDirectory.ts` 决定；本次没有另造格式。
+
+`selfhost/chat/preferences.py` 是独立模块；共享文件 `selfhost/chat/server.py` 只有两行接入（import 与 `install_preferences(app, store)`）。其他候选如果同时改 `server.py`，需要 controller 合并这三处上下文。
 
 ## 当前预览的信任模型
 
@@ -39,10 +56,11 @@ node selfhost/device/build.mjs \
   --out /path/on/data/disk/aindy-device-dist
 ```
 
-构建从固定提交 `49da5e4cefdedc7b486e1371c8e8bc5e5dcf2815` 的 Git 对象读取 `device-link-protocol`、`device-link`、`device-link-relay`、`agent-net-protocol`、`device-link-sharing`、`agent-net-relay`，用 esbuild 生成：
+构建从固定提交 `49da5e4cefdedc7b486e1371c8e8bc5e5dcf2815` 的 Git 对象读取 `device-link-protocol`、`device-link`、`device-link-relay`、`agent-net-protocol`、`device-link-sharing`、`agent-net-relay`，以及固定客户端的 `apps/desktop/src/main/device-link/relayAccountPreferences.ts`。该文件依赖的三个 Electron 服务在提取目录里由 `selfhost/tests/device_preview_preferences_stub.mjs` 替身提供，只用于测试，不进入网关。用 esbuild 生成：
 
 - `gateway.mjs`：账号网关；
-- `smoke.mjs`：仅用于本目录自测的驱动；
+- `smoke.mjs`：第一版中转/数据面自测；
+- `discovery.mjs`：固定客户端 preferences 发现与加入路径自测；
 - `build.json`：固定提交、依赖版本和每个产物的 SHA-256。
 
 源码目录只读，构建不会修改它。
@@ -64,6 +82,8 @@ node selfhost/device/build.mjs \
    ```
 
    `relay.port` / `agentNet.port` 为 `0` 时每个账号使用随机回环端口；端口会写回状态并出现在注册响应中。对局域网或公网设备发布时，设置 `relay.publicUrl` / `agentNet.publicUrl`，并用前置代理把这两个地址转发到网关所在机器。
+
+   两台物理机的预览还需要操作者显式放宽监听：把 `listen.host`、`relay.host`、`agentNet.host` 改为该机的局域网地址（或 `0.0.0.0`），把 `publicUrl` 写成另一台机器可达的地址，并在代理层提供 TLS。本次测试始终使用回环地址和随机端口，没有验证物理网络、防火墙、NAT 或证书。
 
 ## 账号级接口
 
@@ -93,7 +113,11 @@ node selfhost/device/build.mjs \
    - Agent-Net：`POST baseUrl/api/agent-net/join/status`。
 5. 设备拿到 `CindyRelay <凭证>` 和成员证书后，按上游线协议连接 `/api/device-link/ws`，或用 `AgentNetClient` 连接 `/api/agent-net/ws`。
 
-`selfhost/tests/device_preview.mjs` 是上述流程的可执行示例，同时是双设备、双账号冒烟。
+`selfhost/tests/device_preview.mjs` 是上述流程的可执行示例，同时是双设备、双账号冒烟。`selfhost/tests/device_preview_discovery.mjs` 则运行固定 v0.1.150 客户端的发现代码：
+
+- `apps/desktop/src/main/device-link/relayAccountPreferences.ts`：真实的 preferences HTTP 读写、revision 重试和 operationId；
+- `packages/device-link/src/relayAccountDirectory.ts`：真实的 `relay.offers.v1` / `relay.join.v1` 解析、合并和序列化；
+- `packages/device-link/src/selfHostedRelay.ts`：真实的加入链接解析、配对申请、等待批准和证书核对。
 
 ## 自测
 
@@ -114,19 +138,22 @@ node selfhost/device/build.mjs \
 - Agent-Net 目录、X25519/AES-GCM 加密数据报双向发送和重连；
 - 撤销后两个中转的在线会话都以 4410 关闭，旧 Device Link 凭证 401，旧 Agent-Net 设备 401，其他设备继续通信；
 - 网关重启后从磁盘重新打开同一对中转和账号目录，已撤销设备不复活；
+- 固定客户端 preferences 契约：写入/读取中转 offer、owner 经 `relay.join.v1` 回写链接、加入方经原版 `submitRelayPairRequest` / `waitForRelayApproval` 取回凭证、revision 冲突、operationId 幂等、`preference.changed` 推送、跨账号隔离；
 - 驱动接触过的所有主机都是回环地址，`officialEndpointsContacted: false`。
 
 测试输出只含状态、哈希和计数，不打印账号令牌、设备凭证、配对秘密或私钥。
 
 ## 已知边界
 
-- **官方客户端的账号免链接加入尚未接通。** 上游客户端从 Chat Server 的 `relay.offers.v1` / `relay.join.v1` preferences 发现自建中转；本仓库的 chat 服务还没有该路由。当前预览提供等价 REST 目录，官方桌面/手机需要后续接入 preferences 路由或本网关。
+- **固定客户端的 preferences 路径已按原版代码验证，但原生 GUI 尚未运行。** `relay.offers.v1` / `relay.join.v1` 的写入、读取、加入链接、pair 请求、等待批准和证书核对都执行了固定 v0.1.150 源文件；但桌面/手机的 Electron/Expo 界面、登录和完整安装包仍未启动。
+- **测试里的 owner 侧仍由网关签发一次性加入资料。** 正式桌面主人应在自己的电脑上生成加入码并用本地主人密钥签发证书；本预览为最小可用保留了网关代签的边界，没有把主人私钥暴露给设备。
 - **中转主人密钥在网关进程内。** 见上文信任模型；这是为了先让账号级批准可用，不代表最终安全模型。
 - **每账号一个 Device Link 中转。** 上游 Device Link 中转是单主人账号模型；跨账号共享仍走上游官方线路，本预览未实现，也不会把跨账号帧放进自建中转。
 - **只有回环/前置代理。** 网关默认监听 `127.0.0.1`，没有 TLS、ACME、推送和媒体生产配置；对外发布需要操作者自行加反向代理并设置 `publicUrl`。
-- **未验收真机界面。** 本次验证的是上游中转、上游 Agent-Net 客户端和真实 HTTP/WebSocket 数据面；桌面/手机界面、完整安装包和物理网络仍需单独验收。
+- **未验收真机/物理机。** 本次验证的是上游中转、固定客户端协议代码和真实 HTTP/WebSocket 数据面；两台物理电脑、真机界面、完整安装包和公网网络仍需单独验收。
 - **未覆盖媒体/大文件与丢包重传。** Device Link 媒体、Agent-Net 附件和 `media-v2` 没有纳入本次冒烟；Agent-Net 数据报的完整性由 X25519 + AES-GCM 在接收端校验，但本次没有模拟丢包来观察上层重传。这两项需要各自的验收记录。
 - **未实现账号删除或设备重新登记为 `revoked` 后恢复。** 撤销后需使用新的设备 ID，或由操作者清理该账号状态。
+- **共享 chat 文件冲突。** `selfhost/chat/server.py` 增加了 `from preferences import install_preferences` 和 `install_preferences(app, store)` 两行；`selfhost/chat/preferences.py` 是新文件。若与其他候选的 chat 改动同时合入，需要 controller 处理 `server.py` 的上下文合并。
 
 ## 与验收项的关系
 

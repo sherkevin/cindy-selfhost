@@ -17,10 +17,20 @@
   .login { max-width:420px; margin:9vh auto; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:22px; }
   .login h2 { margin:0 0 6px; font-size:18px; }
   .login p { color:var(--muted); margin:0 0 16px; }
+  .login ol { margin:0 0 14px 20px; padding:0; color:var(--muted); font-size:12.5px; }
+  .login li { margin:4px 0; }
   .app { display:grid; grid-template-columns:250px minmax(0,1fr) 300px; gap:14px; align-items:start; }
   @media (max-width:1050px) { .app { grid-template-columns:1fr; } }
   .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px; }
   .panel h3 { margin:0 0 8px; font-size:13px; color:var(--muted); font-weight:600; letter-spacing:.02em; }
+  .onboarding { grid-column:1/-1; border-color:var(--accent); }
+  .onboarding ol { list-style:none; margin:0; padding:0; display:grid; gap:5px; }
+  .onboarding li { color:var(--muted); font-size:12.5px; }
+  .onboarding li::before { content:'○ '; color:var(--muted); }
+  .onboarding li.done { color:var(--ink); }
+  .onboarding li.done::before { content:'✓ '; color:var(--accent); }
+  .onboarding .next { margin-top:9px; color:var(--accent); font-size:13px; }
+  .onboarding .hint { margin-top:4px; font-size:11.5px; }
   .row { display:flex; gap:6px; margin:6px 0; }
   input[type=text], textarea { width:100%; border:1px solid var(--line); border-radius:7px; padding:7px 8px; background:var(--bg); color:var(--ink); font:inherit; }
   textarea { min-height:64px; resize:vertical; }
@@ -57,14 +67,31 @@
 
 <main>
   <section id="login" class="login panel">
-    <h2>连接本机预览</h2>
-    <p>输入 <code>start</code> 在终端显示的本次启动配对码。令牌只留在本地服务进程，不会进入这个页面。</p>
-    <div class="row"><input id="code" type="text" autocomplete="one-time-code" placeholder="配对码" autofocus></div>
+    <h2>首次连接本机预览</h2>
+    <p>这是现有后备 Web。登录只读取当前 profile 的本地账号，不会重置已有群、伙伴或任务。</p>
+    <ol>
+      <li>在终端运行 <code>preview-release.py start --data-dir &lt;你的 profile&gt;</code>。</li>
+      <li>复制本次启动显示的配对码；重新 start 会生成新码。</li>
+      <li>粘贴到下方并登录，然后按页面顶部步骤添加伙伴、创建群、发送第一条合成任务。</li>
+    </ol>
+    <div class="row"><input id="code" type="text" autocomplete="one-time-code" placeholder="本次配对码" autofocus data-testid="pairing-code"></div>
     <div class="row"><button class="primary" id="loginButton">登录</button><button id="logoutButton" class="hidden">退出</button></div>
     <div class="error" id="loginError"></div>
   </section>
 
   <section id="app" class="app hidden">
+    <section class="panel onboarding" id="onboarding" data-testid="onboarding">
+      <h3>首次启动：从账号到第一个群和伙伴</h3>
+      <ol id="onboardingSteps">
+        <li data-step="login">登录本地账号</li>
+        <li data-step="partner">添加至少一个伙伴</li>
+        <li data-step="group">创建群并勾选伙伴</li>
+        <li data-step="task">在群内发送一条合成任务</li>
+      </ol>
+      <div class="next" id="onboardingNext" data-testid="onboarding-next"></div>
+      <div class="muted hint">已有账号直接登录即可，页面不会调用 init 或清空数据。所有请求只到 127.0.0.1。</div>
+    </section>
+
     <aside class="panel">
       <h3>账号</h3>
       <div id="accountName" class="muted"></div>
@@ -72,21 +99,21 @@
 
       <h3>伙伴</h3>
       <ul class="list" id="partners"></ul>
-      <div class="row" id="partnerCreateRow"><input id="partnerName" type="text" placeholder="新伙伴名称"><button id="createPartner">添加</button></div>
+      <div class="row" id="partnerCreateRow"><input id="partnerName" type="text" placeholder="例如：工程师 A" data-testid="partner-name"><button id="createPartner" data-testid="create-partner">添加伙伴</button></div>
 
       <h3>群</h3>
       <ul class="list" id="groups"></ul>
-      <div class="row"><input id="groupName" type="text" placeholder="新群名称"></div>
+      <div class="row"><input id="groupName" type="text" placeholder="例如：首个项目群" data-testid="group-name"></div>
       <div class="mentions" id="groupPartners"></div>
-      <div class="row"><button id="createGroup">建群</button></div>
+      <div class="row"><button id="createGroup" data-testid="create-group">建群</button></div>
     </aside>
 
     <section class="panel">
       <h3 id="groupTitle">未选择群</h3>
       <div class="messages" id="messages"><div class="muted">选择或创建一个群。</div></div>
       <div class="mentions" id="composeMentions"></div>
-      <textarea id="composer" placeholder="输入文字消息；勾选伙伴会由自建后端排队任务。"></textarea>
-      <div class="row"><button class="primary" id="send">发送</button><span class="muted" id="sendState"></span></div>
+      <textarea id="composer" placeholder="输入一条合成测试任务；勾选伙伴会由自建后端排队任务。" data-testid="composer"></textarea>
+      <div class="row"><button class="primary" id="send" data-testid="send">发送</button><span class="muted" id="sendState"></span></div>
       <div class="error" id="error"></div>
     </section>
 
@@ -121,6 +148,24 @@
   }
   const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   function error(message) { $('error').textContent = message || ''; }
+  function renderOnboarding() {
+    const partners = state.partners || [];
+    const groups = state.groups || [];
+    const messages = state.group?.messages || [];
+    const hasTask = messages.some((message) => message.isSelf);
+    const done = { login: !!state.session, partner: partners.length > 0,
+                   group: groups.length > 0, task: hasTask };
+    for (const item of document.querySelectorAll('#onboardingSteps [data-step]')) {
+      item.classList.toggle('done', !!done[item.dataset.step]);
+    }
+    let next = '';
+    if (!state.session) next = '下一步：使用 start 输出的本次配对码登录。';
+    else if (!partners.length) next = '下一步：在左侧“伙伴”输入名称（例如“工程师 A”），点击“添加伙伴”。';
+    else if (!groups.length) next = '下一步：输入群名，勾选一个伙伴，点击“建群”。';
+    else if (!hasTask) next = '下一步：在下方勾选伙伴，输入一条合成任务并点击“发送”。';
+    else next = '首个群和伙伴已就绪。可继续发送消息，或 stop 后重新 start 验证状态保留。';
+    $('onboardingNext').textContent = next;
+  }
   async function api(path, options = {}) {
     const response = await fetch(path, { credentials: 'same-origin', ...options });
     const text = await response.text();
@@ -138,6 +183,7 @@
     clearInterval(state.poll); state.poll = null;
     $('login').classList.remove('hidden'); $('app').classList.add('hidden');
     $('who').textContent = '';
+    renderOnboarding();
   }
   async function boot() {
     const session = await api('/api/session');
@@ -150,6 +196,9 @@
     $('who').textContent = session.account.name + ' · ' + session.account.actorId;
     $('accountName').textContent = session.account.name;
     await Promise.all([loadPartners(), loadGroups()]);
+    renderOnboarding();
+    if (!state.partners.length) $('partnerName').focus();
+    else if (!state.groups.length) $('groupName').focus();
     if (state.groups.length) await selectGroup(state.groups[0].id);
   }
   async function loadPartners() {
@@ -158,7 +207,8 @@
     if (state.real && state.realConfig) {
       state.realConfig.partners = state.partners.map((p) => ({ partnerId: p.id, partnerName: p.name }));
     }
-    $('partners').innerHTML = state.partners.map((p) => `<li data-id="${esc(p.id)}">${esc(p.name)}${p.realRunner ? ' · 真实 runner' : ''}</li>`).join('') || '<li class="muted">还没有伙伴</li>';
+    $('partners').innerHTML = state.partners.map((p) => `<li data-id="${esc(p.id)}">${esc(p.name)}${p.realRunner ? ' · 真实 runner' : ''}</li>`).join('') || '<li class="muted" data-testid="partners-empty">还没有伙伴。在下方输入名称后点击“添加伙伴”。</li>';
+    renderOnboarding();
     if (state.real) {
       $('groupPartners').innerHTML = state.partners.map((p) => `<label><input type="checkbox" data-participant="${esc(p.id)}" checked> ${esc(p.name)}（真实伙伴）</label>`).join('') || '<span class="muted">真实伙伴未配置</span>';
     } else {
@@ -168,7 +218,8 @@
   async function loadGroups() {
     const result = await rpc('groups');
     state.groups = result.groups || [];
-    $('groups').innerHTML = state.groups.map((g) => `<li data-group="${esc(g.id)}" class="${g.id === state.room ? 'active' : ''}"><span>${esc(g.name)}</span><span class="muted">${g.members.length}</span></li>`).join('') || '<li class="muted">还没有群</li>';
+    $('groups').innerHTML = state.groups.map((g) => `<li data-group="${esc(g.id)}" class="${g.id === state.room ? 'active' : ''}"><span>${esc(g.name)}</span><span class="muted">${g.members.length}</span></li>`).join('') || '<li class="muted" data-testid="groups-empty">还没有群。先添加伙伴，再填写群名并勾选伙伴建群。</li>';
+    renderOnboarding();
   }
   function renderMessages() {
     const messages = state.group?.messages || [];
@@ -204,6 +255,7 @@
     await loadGroups();
     await refreshGroup();
     await refreshTasks();
+    renderOnboarding();
     clearInterval(state.poll);
     state.poll = setInterval(async () => {
       if (!state.room) return;
@@ -219,6 +271,7 @@
     state.group = result.group;
     $('groupTitle').textContent = state.group.name;
     renderMessages();
+    renderOnboarding();
   }
   async function refreshTasks() {
     if (!state.room) return;
@@ -305,7 +358,7 @@
       state.recipients.clear();
       $('composer').value = '';
       document.querySelectorAll('[data-mention]').forEach((node) => { node.checked = false; });
-      await refreshGroup(); await refreshTasks(); error(''); $('sendState').textContent = '已发送';
+      await refreshGroup(); await refreshTasks(); renderOnboarding(); error(''); $('sendState').textContent = '已发送';
     } catch (err) { error('发送失败：' + err.message); }
     finally { $('send').disabled = false; setTimeout(() => { $('sendState').textContent = ''; }, 1800); }
   });

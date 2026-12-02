@@ -21,6 +21,8 @@ with a Python interpreter that can import aiohttp and PyJWT; see ``--python``.
 import argparse
 import json
 import os
+import secrets
+import shutil
 import signal
 import socket
 import subprocess
@@ -35,9 +37,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SERVER = ROOT / "selfhost" / "chat" / "server.py"
+UI_SERVER = ROOT / "selfhost" / "deploy" / "preview-ui-server.mjs"
+UI_PAGE = ROOT / "selfhost" / "deploy" / "preview-ui.html"
+WEB_ADAPTER = ROOT / "apps" / "host" / "src" / "selfhost-web-groups.mjs"
 DEFAULT_PORT = 3018
 HOME_ENV = "CINDY_PREVIEW_HOME"
 PYTHON_ENV = "CINDY_PREVIEW_PYTHON"
+NODE_ENV = "CINDY_PREVIEW_NODE"
 LOOPBACK = "127.0.0.1"
 SCHEMA = 1
 
@@ -84,6 +90,14 @@ def log_path(home):
     return home / "logs" / "server.log"
 
 
+def ui_log_path(home):
+    return home / "logs" / "ui.log"
+
+
+def ui_code_path(home):
+    return home / "ui-code"
+
+
 def read_json(path, default=None):
     try:
         with path.open("r", encoding="utf-8") as stream:
@@ -113,6 +127,23 @@ def write_json(path, value, mode=0o600):
 def ensure_private(path):
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(path, 0o700)
+
+
+def write_private_text(path, text):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+        stream.write(text)
+    os.chmod(path, 0o600)
+
+
+def find_free_port(preferred, avoid=()):
+    for port in range(preferred, min(preferred + 50, 65536)):
+        if port not in avoid and port_free(port):
+            return port
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind((LOOPBACK, 0))
+        return sock.getsockname()[1]
 
 
 def tail(path, limit=40):
@@ -198,17 +229,63 @@ def admin_env():
     return env
 
 
+def _node_candidates(explicit):
+    if explicit:
+        yield explicit, True
+        return
+    env = os.environ.get(NODE_ENV)
+    if env:
+        yield env, True
+    found = shutil.which("node")
+    if found:
+        yield found, False
+    yield "node", False
+
+
+def node_binary(explicit):
+    """Find Node 18+ (fetch and global crypto.randomUUID). None means unavailable."""
+    for candidate, required in _node_candidates(explicit):
+        try:
+            probe = subprocess.run([candidate, "--version"], capture_output=True, text=True, timeout=15)
+        except (OSError, subprocess.SubprocessError) as error:
+            if required:
+                raise PreviewError(f"无法运行 Node（{candidate}）：{type(error).__name__}") from error
+            continue
+        if probe.returncode != 0:
+            if required:
+                raise PreviewError(f"Node 不可用：{candidate}")
+            continue
+        version = probe.stdout.strip().lstrip("v").split(".")
+        try:
+            major = int(version[0])
+        except (ValueError, IndexError):
+            major = 0
+        if major >= 18:
+            return candidate
+        if required:
+            raise PreviewError(f"需要 Node 18 或更新版本，当前：{probe.stdout.strip()}")
+    return None
+
+
+def node_env():
+    env = {key: os.environ[key] for key in ("PATH", "HOME", "LANG", "LC_ALL", "TZ", "TMPDIR",
+                                            "SYSTEMROOT", "COMSPEC") if key in os.environ}
+    env.update(NODE_NO_WARNINGS="1")
+    return env
+
+
 def backend_env(config):
     env = {key: os.environ[key] for key in ("PATH", "HOME", "LANG", "LC_ALL", "TZ", "TMPDIR",
                                             "SYSTEMROOT", "COMSPEC") if key in os.environ}
     env.update(PYTHONUNBUFFERED="1", PYTHONDONTWRITEBYTECODE="1")
     env["OPEN_CINDY_AUTH_REGION"] = config["region"]
     env["OPEN_CINDY_EMAIL_SIGNUP"] = "0"
-    # A preview with a bootstrap account must not inherit production SMTP settings.
-    if config.get("emailSignin"):
-        for key, value in os.environ.items():
-            if key.startswith("OPEN_CINDY_SMTP_"):
-                env[key] = value
+    # Never inherit SMTP settings from the operator shell, even for an `init --email`
+    # account: a preview must not deliver real mail or use production credentials.
+    # Email registration remains an account contract; the local bootstrap account and
+    # the browser pairing code are the preview's actual sign-in paths.
+    for key in [key for key in os.environ if key.startswith("OPEN_CINDY_SMTP_")]:
+        env.pop(key, None)
     features = config.get("features", {})
     if features.get("singleSpeaker"):
         env["AINDY_SINGLE_SPEAKER"] = "1"
@@ -236,25 +313,59 @@ def is_alive(pid):
         return True
 
 
-def process_matches(pid, home):
-    """Only trust run.json when /proc says this is the server for our database."""
-    command = Path("/proc") / str(pid) / "cmdline"
+def process_cmdline(pid):
+    """Read the process command line; /proc first, then ps on systems without it."""
     try:
-        raw = command.read_bytes()
-    except (FileNotFoundError, PermissionError):
-        return is_alive(pid)
-    parts = [part.decode("utf-8", "replace") for part in raw.split(b"\0") if part]
-    return str(SERVER) in parts and str(database_path(home)) in parts
+        return (Path("/proc") / str(pid) / "cmdline").read_bytes()
+    except FileNotFoundError:
+        ps = shutil.which("ps")
+        if ps:
+            probe = subprocess.run([ps, "-p", str(pid), "-o", "command="],
+                                   capture_output=True, text=True, timeout=5)
+            if probe.returncode == 0 and probe.stdout.strip():
+                return probe.stdout.encode("utf-8", "replace")
+        raise
+
+
+def process_state(pid, expected):
+    """Classify a recorded pid without ever treating an unverifiable pid as ours.
+
+    ``dead`` may be cleaned up. ``verified`` may be stopped. ``unverified`` means
+    the process is alive but /proc (or ps) cannot prove it is the process this
+    record names; the caller must not signal it or remove its record.
+    """
+    if not is_alive(pid):
+        return "dead"
+    try:
+        raw = process_cmdline(pid).decode("utf-8", "replace")
+    except OSError:
+        return "unverified"
+    return "verified" if all(item in raw for item in expected) else "unverified"
+
+
+def database_process_state(pid, home):
+    return process_state(pid, [str(SERVER), str(database_path(home))])
+
+
+def process_matches(pid, home):
+    """Only trust run.json when /proc proves this is the server for our database."""
+    return database_process_state(pid, home) == "verified"
+
+
+def ui_process_state(pid, ui_port):
+    return process_state(pid, [str(UI_SERVER), "--port", str(ui_port)])
+
+
+def record_state(home):
+    record = read_json(run_path(home))
+    if not record:
+        return None, None
+    return record, database_process_state(record.get("pid"), home)
 
 
 def running(home):
-    record = read_json(run_path(home))
-    if not record:
-        return None
-    pid = record.get("pid")
-    if is_alive(pid) and process_matches(pid, home):
-        return record
-    return None
+    record, state = record_state(home)
+    return record if state == "verified" else None
 
 
 def http_json(base, path, *, method="GET", body=None, token=None, actor=None, timeout=3):
@@ -305,6 +416,90 @@ def authenticated_me(base, token):
     if status != 200:
         raise PreviewError(f"/v1/me 返回 HTTP {status}")
     return payload
+
+
+def ui_health(base, timeout=2):
+    try:
+        status, payload = http_json(base, "/api/health", timeout=timeout)
+    except PreviewError:
+        return False
+    return status == 200 and isinstance(payload, dict) and payload.get("ok") is True
+
+
+def ui_status(record):
+    ui = record.get("ui") if isinstance(record, dict) else None
+    if not ui or not ui.get("enabled"):
+        return {"enabled": False, "running": False, "fallback": False,
+                "reason": (ui or {}).get("reason")}
+    state = ui_process_state(ui.get("pid"), ui.get("port"))
+    result = {"enabled": True, "running": state == "verified", "state": state,
+              "pid": ui.get("pid"), "port": ui.get("port"), "url": ui.get("baseUrl"),
+              "healthy": state == "verified" and ui_health(ui.get("baseUrl"), timeout=1),
+              "fallback": True, "adapter": ui.get("adapter"),
+              "pairingCodeFile": ui.get("pairingCodeFile")}
+    if state == "unverified":
+        result["error"] = "cannot verify the recorded UI process; it will not be signalled"
+    return result
+
+
+def start_ui(home, config, base, record, args):
+    """Start the fallback browser shell, or explain why it is unavailable."""
+    explicit = getattr(args, "ui", None) is True
+    node = node_binary(getattr(args, "node", None) or config.get("node"))
+    if not node:
+        if explicit:
+            raise PreviewError(
+                "找不到 Node 18 或更新版本；安装 Node 或设置 CINDY_PREVIEW_NODE，"
+                "或用 --no-ui 只启动后端"
+            )
+        return {"enabled": False, "running": False, "fallback": False,
+                "reason": "未找到 Node 18+；只启动了后端。用 --no-ui 可显式关闭界面尝试。"}
+    for path, label in ((UI_SERVER, "preview-ui-server.mjs"), (UI_PAGE, "preview-ui.html"),
+                        (WEB_ADAPTER, "selfhost-web-groups.mjs")):
+        if not path.is_file():
+            raise PreviewError(f"缺少浏览器后备界面文件：{path}（{label}）")
+    backend_port = int(record["port"])
+    ui_port = getattr(args, "ui_port", None) or config.get("uiPort") or backend_port + 1
+    if not 1 <= int(ui_port) <= 65535:
+        raise PreviewError("--ui-port 必须是 1 到 65535")
+    ui_port = int(ui_port)
+    if ui_port == backend_port:
+        raise PreviewError("--ui-port 不能与后端端口相同")
+    if not port_free(ui_port):
+        raise PreviewError(f"界面端口 {ui_port} 已被占用；用 --ui-port 换一个回环端口")
+    code = secrets.token_urlsafe(12)
+    write_private_text(ui_code_path(home), code + "\n")
+    log = ui_log_path(home)
+    command = [node, str(UI_SERVER), "--base", base, "--port", str(ui_port),
+               "--account-file", str(account_path(home)),
+               "--code-file", str(ui_code_path(home))]
+    with log.open("a", encoding="utf-8") as stream:
+        os.chmod(log, 0o600)
+        stream.write(f"\n=== preview ui start {now()} port={ui_port} ===\n")
+        stream.flush()
+        child = subprocess.Popen(
+            command, cwd=str(ROOT), env=node_env(), stdin=subprocess.DEVNULL,
+            stdout=stream, stderr=subprocess.STDOUT,
+            start_new_session=(os.name != "nt"), close_fds=True,
+        )
+    ui = {"enabled": True, "running": True, "pid": child.pid, "port": ui_port,
+          "baseUrl": f"http://{LOOPBACK}:{ui_port}", "log": str(log),
+          "pairingCodeFile": str(ui_code_path(home)), "startedAt": now(),
+          "fallback": True, "adapter": str(WEB_ADAPTER)}
+    deadline = time.monotonic() + 12
+    while time.monotonic() < deadline:
+        if child.poll() is not None:
+            break
+        if ui_health(ui["baseUrl"], timeout=1):
+            ui["healthy"] = True
+            return ui
+        time.sleep(0.15)
+    exit_code = child.poll()
+    if is_alive(child.pid):
+        stop_process(child.pid, 5)
+    ui_code_path(home).unlink(missing_ok=True)
+    detail = "" if exit_code is None else f"（退出码 {exit_code}）"
+    raise PreviewError("浏览器界面启动失败" + detail + "。日志末尾：\n" + "\n".join(tail(log, 20)))
 
 
 def load_config(home):
@@ -404,41 +599,115 @@ def command_init(args):
     features = {"singleSpeaker": args.single_speaker,
                 "groupAssistant": args.group_assistant,
                 "groupAssistantDevice": args.group_assistant_device}
+    ui_enabled = not args.no_ui
+    ui_port = None
+    node = None
+    ui_note = None
+    if args.email and ui_enabled:
+        # The fallback page pairs with the local bootstrap token; an email account
+        # deliberately has none because the preview never receives SMTP settings.
+        ui_enabled = False
+        ui_note = "邮箱账号没有本地 bootstrap 令牌，最小界面登录不可用；只启动后端"
+    if ui_enabled:
+        ui_port = args.ui_port or find_free_port(port + 1, avoid={port})
+        if not 1 <= ui_port <= 65535:
+            raise PreviewError("--ui-port 必须是 1 到 65535")
+        if ui_port == port:
+            raise PreviewError("--ui-port 不能与后端端口相同")
+        if not port_free(ui_port):
+            raise PreviewError(f"界面端口 {ui_port} 已被占用；用 --ui-port 换一个回环端口")
+        node = node_binary(args.node)
     config = {"schemaVersion": SCHEMA, "createdAt": now(), "port": port,
               "baseUrl": f"http://{LOOPBACK}:{port}", "region": args.region,
               "emailSignin": bool(args.email), "features": features,
-              "python": python, "accountName": args.name, "profile": str(home),
+              "python": python, "node": node, "uiEnabled": ui_enabled,
+              "uiPort": ui_port, "accountName": args.name, "profile": str(home),
               "database": str(db), "log": str(log_path(home))}
     write_json(config_path(home), config)
     payload = {"ok": True, "profile": str(home), "database": str(db),
                "baseUrl": config["baseUrl"], "port": port, "region": args.region,
                "account": {"kind": account["kind"], "actorId": actor, "name": args.name,
                            "email": args.email},
-               "features": features, "next": "start"}
-    emit(payload, args.json, [
+               "features": features,
+               "ui": {"enabled": ui_enabled, "port": ui_port,
+                      "url": f"http://{LOOPBACK}:{ui_port}" if ui_port else None,
+                      "nodeFound": bool(node), "fallback": ui_enabled,
+                      "reason": ui_note or (None if not ui_enabled or node else
+                      "未找到 Node 18+；start 只会启动后端，安装 Node 后可启用后备界面")},
+               "next": "start"}
+    human = [
         f"已创建隔离预览：{home}",
         f"账号：{args.name}（{actor}）",
         "本地令牌只保存在 account.json（0600），不会打印。",
         "下一步：start",
-    ])
+    ]
+    if args.email:
+        human.append("注意：预览不读取 SMTP 配置；邮箱账号只登记身份，不能用验证码登录或发信。")
+    if ui_enabled and not node:
+        human.append("注意：未找到 Node 18+；start 只启动后端。安装 Node 后可启用最小浏览器界面。")
+    emit(payload, args.json, human)
+
+
+def want_ui(args, config):
+    if getattr(args, "ui", None) is True:
+        return True
+    if getattr(args, "no_ui", False):
+        return False
+    return bool(config.get("uiEnabled", False))
+
+
+def ui_payload(ui):
+    if not ui:
+        return {"enabled": False, "running": False, "fallback": False}
+    return {key: ui.get(key) for key in
+            ("enabled", "running", "healthy", "url", "port", "pid",
+             "fallback", "reason", "pairingCodeFile", "state", "error")
+            if ui.get(key) is not None}
+
+
+def pairing_code(home):
+    try:
+        return ui_code_path(home).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
 
 
 def command_start(args):
     home = home_path(args.data_dir)
     config = load_config(home)
-    record = running(home)
-    if record:
+    record, state = record_state(home)
+    if state == "unverified":
+        raise PreviewError(
+            f"运行记录里的进程 {record.get('pid')} 无法验证属于本预览；"
+            "为安全起见不会停止或覆盖它。确认后手动检查/删除 run.json，或换一个 --data-dir。"
+        )
+    if state == "verified":
         base = record["baseUrl"]
         provider = health(base)
-        emit({"ok": True, "alreadyRunning": True, "pid": record["pid"],
-              "port": record["port"], "baseUrl": base, "provider": provider,
-              "account": account_summary(home, config)}, args.json,
-             [f"预览已在运行（pid {record['pid']}）：{base}"])
+        ui = ui_status(record)
+        if want_ui(args, config) and not ui.get("healthy"):
+            if ui.get("state") == "unverified":
+                raise PreviewError("运行记录里的界面进程无法验证；不会停止或覆盖它。")
+            ui = start_ui(home, config, base, record, args)
+            record["ui"] = ui
+            write_json(run_path(home), record)
+        payload = {"ok": True, "alreadyRunning": True, "pid": record["pid"],
+                   "port": record["port"], "baseUrl": base, "provider": provider,
+                   "account": account_summary(home, config),
+                   "ui": ui_payload({**ui, "url": ui.get("url") or
+                                     (ui.get("baseUrl") if ui.get("enabled") else None)})}
+        human = [f"预览已在运行（pid {record['pid']}）：{base}"]
+        if ui.get("healthy"):
+            human += [f"浏览器界面（最小后备）：{ui.get('baseUrl')}",
+                      "配对码见本预览目录的 ui-code 文件；重新 start 会生成新码。"]
+        emit(payload, args.json, human)
         return 0
-
-    stale = run_path(home)
-    if stale.exists():
-        stale.unlink()
+    if state == "dead":
+        ui = record.get("ui") or None
+        ui_state = ui_process_state(ui.get("pid"), ui.get("port")) if ui else None
+        if ui_state in ("verified", "unverified"):
+            raise PreviewError("后端进程已结束，但界面进程记录仍存在；先运行 stop 清理，或人工核对。")
+        run_path(home).unlink(missing_ok=True)
 
     port = args.port or config["port"]
     if not 1 <= port <= 65535:
@@ -463,6 +732,7 @@ def command_start(args):
               "log": str(log), "server": str(SERVER), "database": str(database_path(home))}
     write_json(run_path(home), record)
     base = record["baseUrl"]
+    ui = None
     try:
         provider = health(base, limit=args.timeout)
         me = None
@@ -471,26 +741,45 @@ def command_start(args):
             me = authenticated_me(base, account["token"])
             if me.get("actor", {}).get("id") != account.get("actorId"):
                 raise PreviewError("服务返回的账号与本地记录不一致")
+        if want_ui(args, config):
+            ui = start_ui(home, config, base, record, args)
+            record["ui"] = ui
+            write_json(run_path(home), record)
     except BaseException:
         exit_code = child.poll()
+        if ui and ui.get("running") and is_alive(ui.get("pid")):
+            stop_process(ui["pid"], 5)
+        ui_code_path(home).unlink(missing_ok=True)
         if is_alive(child.pid):
             stop_process(child.pid, 5)
             exit_code = child.poll()
         run_path(home).unlink(missing_ok=True)
         log_tail = tail(log, 20)
+        ui_tail = tail(ui_log_path(home), 10) if ui else []
         detail = "" if exit_code is None else f"（退出码 {exit_code}）"
-        raise PreviewError("服务启动失败" + detail + "。日志末尾：\n" + "\n".join(log_tail))
+        raise PreviewError("服务启动失败" + detail + "。日志末尾：\n"
+                           + "\n".join(log_tail + (["--- ui ---"] + ui_tail if ui_tail else [])))
     payload = {"ok": True, "alreadyRunning": False, "pid": child.pid, "port": port,
                "baseUrl": base, "provider": provider, "log": str(log),
                "authenticated": bool(me), "actorId": (me or {}).get("actor", {}).get("id"),
                "account": account_summary(home, config),
+               "ui": ui_payload({**ui, "url": (ui or {}).get("baseUrl")} if ui else None),
                "webUi": web_ui_state()}
-    emit(payload, args.json, [
+    human = [
         f"预览已启动：{base}（pid {child.pid}）",
         f"日志：{log}",
         "健康：/api/auth/providers 和 /v1/me 均已应答。",
-        "下一步：status / smoke / logs / stop",
-    ])
+    ]
+    if ui and ui.get("healthy"):
+        human += [
+            f"浏览器界面（最小后备，非原版 renderer）：{ui['baseUrl']}",
+            f"配对码：{pairing_code(home)}",
+            "配对码只由本机 start 输出并保存在 0600 的 ui-code 文件；重新 start 会更换。",
+        ]
+    elif ui:
+        human.append("浏览器界面未启动：" + str(ui.get("reason", "未知原因")))
+    human.append("下一步：status / smoke / logs / stop")
+    emit(payload, args.json, human)
     return 0
 
 
@@ -528,43 +817,80 @@ def stop_process(pid, timeout):
 def command_stop(args):
     home = home_path(args.data_dir)
     load_config(home)
-    record = running(home)
-    if not record:
-        stale = run_path(home)
-        if stale.exists():
-            stale.unlink()
+    record, state = record_state(home)
+    if record is None:
         emit({"ok": True, "stopped": False, "alreadyStopped": True,
               "portListening": False}, args.json, ["预览没有在运行。"])
         return 0
-    pid = record["pid"]
-    stopped = stop_process(pid, args.timeout)
+    if state == "unverified":
+        raise PreviewError(
+            f"运行记录里的进程 {record.get('pid')} 无法验证属于本预览；"
+            "为安全起见没有发送任何信号。确认后手动检查/删除 run.json。"
+        )
+    ui = record.get("ui") or None
+    ui_state = ui_process_state(ui.get("pid"), ui.get("port")) if ui else None
+    if ui_state == "unverified":
+        raise PreviewError(
+            f"界面进程 {ui.get('pid')} 无法验证属于本预览；"
+            "为安全起见没有停止后端或界面。确认后手动检查/删除 run.json。"
+        )
+    ui_stopped = False
+    if ui_state == "verified":
+        ui_stopped = stop_process(ui["pid"], args.timeout)
+        if not ui_stopped:
+            raise PreviewError(f"界面进程 {ui['pid']} 未能在 {args.timeout:g} 秒内停止")
+    if state == "verified":
+        stopped = stop_process(record["pid"], args.timeout)
+        if not stopped:
+            raise PreviewError(f"进程 {record['pid']} 未能在 {args.timeout:g} 秒内停止")
     run_path(home).unlink(missing_ok=True)
-    if not stopped:
-        raise PreviewError(f"进程 {pid} 未能在 {args.timeout:g} 秒内停止")
-    payload = {"ok": True, "stopped": True, "pid": pid, "port": record.get("port"),
+    ui_code_path(home).unlink(missing_ok=True)
+    payload = {"ok": True, "stopped": state == "verified", "alreadyStopped": state != "verified",
+               "pid": record.get("pid"), "port": record.get("port"),
+               "uiStopped": ui_stopped,
                "portListening": port_listening(int(record.get("port", 0)))}
-    emit(payload, args.json, [f"已停止预览进程 {pid}。"])
+    human = [f"已停止预览进程 {record.get('pid')}。" if state == "verified"
+             else "预览进程已不在运行。"]
+    if ui_stopped:
+        human.append("界面进程也已停止。")
+    emit(payload, args.json, human)
     return 0
 
 
 def command_status(args):
     home = home_path(args.data_dir)
     config = load_config(home)
-    record = running(home)
+    record, state = record_state(home)
     account = account_summary(home, config)
     result = {"ok": False, "profile": str(home), "database": str(database_path(home)),
               "account": account, "webUi": web_ui_state(),
               "features": config.get("features", {})}
-    if not record:
-        stale = run_path(home).exists()
-        result.update(process=False, healthy=False, staleRunFile=stale)
-        if stale:
-            run_path(home).unlink(missing_ok=True)
+    if record is None:
+        result.update(process=False, healthy=False)
         emit(result, args.json, [f"预览未运行：{home}"])
+        return 3
+    if state == "unverified":
+        result.update(process=False, healthy=False, pid=record.get("pid"),
+                      runRecordUnverified=True,
+                      error="运行记录里的进程无法验证属于本预览；不会停止它，也不会删除记录。")
+        emit(result, args.json, [f"预览运行记录无法验证：pid {record.get('pid')}"])
+        return 3
+    ui = ui_status(record)
+    if state == "dead":
+        result.update(process=False, healthy=False, pid=record.get("pid"), ui=ui)
+        if ui.get("state") == "unverified":
+            result["error"] = "后端已结束，但界面进程无法验证；记录保留。"
+        elif ui.get("state") == "verified":
+            result["error"] = "后端已结束，但界面进程仍在运行；请运行 stop。"
+        else:
+            run_path(home).unlink(missing_ok=True)
+            if ui.get("state") in (None, "dead"):
+                ui_code_path(home).unlink(missing_ok=True)
+        emit(result, args.json, ["预览未运行。"])
         return 3
     base = record["baseUrl"]
     result.update(process=True, pid=record["pid"], port=record["port"], baseUrl=base,
-                  startedAt=record.get("startedAt"))
+                  startedAt=record.get("startedAt"), ui=ui)
     try:
         provider = health(base, limit=2)
         result.update(healthy=True, provider=provider)
@@ -578,10 +904,16 @@ def command_status(args):
             result["authenticated"] = False
     except PreviewError as error:
         result.update(healthy=False, error=str(error))
-    result["ok"] = bool(result.get("healthy"))
+    result["ok"] = bool(result.get("healthy")) and (
+        not ui.get("enabled") or ui.get("healthy") is True)
     human = [f"预览 {'健康' if result['ok'] else '异常'}：{base}",
              f"进程：pid {record['pid']}；账号：{account.get('name')}（{account.get('actorId')}）",
              f"数据库：{database_path(home)}"]
+    if ui.get("enabled"):
+        human.append(f"浏览器界面（最小后备）：{ui.get('url')}（"
+                     + ("健康" if ui.get("healthy") else "异常") + "）")
+    else:
+        human.append("浏览器界面未启用：" + str(ui.get("reason") or "init/start 时关闭"))
     if result.get("error"):
         human.append("错误：" + result["error"])
     emit(result, args.json, human)
@@ -591,21 +923,36 @@ def command_status(args):
 def command_restart(args):
     home = home_path(args.data_dir)
     load_config(home)
-    record = running(home)
+    record, state = record_state(home)
+    if state == "unverified":
+        raise PreviewError("运行记录里的进程无法验证属于本预览；不会停止它。")
     if record:
-        stop_process(record["pid"], args.timeout)
+        ui = record.get("ui") or None
+        ui_state = ui_process_state(ui.get("pid"), ui.get("port")) if ui else None
+        if ui_state == "unverified":
+            raise PreviewError("界面进程无法验证属于本预览；不会停止任何进程。")
+        if ui_state == "verified":
+            stop_process(ui["pid"], args.timeout)
+        if state == "verified":
+            stop_process(record["pid"], args.timeout)
         run_path(home).unlink(missing_ok=True)
+        ui_code_path(home).unlink(missing_ok=True)
     return command_start(args)
 
 
 def command_logs(args):
     home = home_path(args.data_dir)
     load_config(home)
-    record = running(home) or {}
+    record, _state = record_state(home)
+    record = record or {}
     path = Path(record.get("log") or log_path(home))
     lines = tail(path, args.lines)
-    emit({"ok": True, "path": str(path), "lines": lines}, args.json,
-         lines if lines else [f"{path} 还没有内容"])
+    ui_path = Path((record.get("ui") or {}).get("log") or ui_log_path(home))
+    ui_lines = tail(ui_path, args.lines)
+    emit({"ok": True, "path": str(path), "lines": lines,
+          "uiPath": str(ui_path), "uiLines": ui_lines}, args.json,
+         (["== 后端日志 =="] + (lines if lines else [f"{path} 还没有内容"])
+          + ["== 界面日志 =="] + (ui_lines if ui_lines else [f"{ui_path} 还没有内容"])))
 
 
 def _api(base, method, path, *, token=None, actor=None, body=None):
@@ -729,17 +1076,28 @@ def parser():
     init = commands.add_parser("init", parents=[common],
                                help="创建预览目录和一个明确的本地账号")
     init.add_argument("--name", required=True, help="这个账号的显示名")
-    init.add_argument("--email", help="改用邮箱账号；服务启动时读取 OPEN_CINDY_SMTP_*")
+    init.add_argument("--email", help="登记邮箱身份；预览不读取 SMTP，不能用验证码发信/登录")
     init.add_argument("--port", type=int, default=DEFAULT_PORT)
+    init.add_argument("--ui-port", type=int, help="最小浏览器界面的回环端口")
+    init.add_argument("--no-ui", action="store_true", help="不准备最小浏览器界面")
+    init.add_argument("--node", help="Node 18+ 可执行文件；也可用 CINDY_PREVIEW_NODE")
     init.add_argument("--region", choices=("global", "cn"), default="global")
     init.add_argument("--single-speaker", action="store_true")
     init.add_argument("--group-assistant", action="store_true")
     init.add_argument("--group-assistant-device", action="store_true")
     init.set_defaults(handler=command_init)
 
-    start = commands.add_parser("start", parents=[common], help="启动后端并等待健康")
+    start = commands.add_parser("start", parents=[common],
+                                help="启动后端（默认同时启动最小浏览器界面）并等待健康")
     start.add_argument("--port", type=int)
     start.add_argument("--timeout", type=float, default=25.0)
+    start_ui = start.add_mutually_exclusive_group()
+    start_ui.add_argument("--ui", dest="ui", action="store_true", default=None,
+                          help="强制启动最小浏览器界面")
+    start_ui.add_argument("--no-ui", dest="no_ui", action="store_true",
+                          help="只启动后端，不启动浏览器界面")
+    start.add_argument("--ui-port", type=int)
+    start.add_argument("--node", help="Node 18+ 可执行文件")
     start.set_defaults(handler=command_start)
 
     status = commands.add_parser("status", parents=[common], help="查看进程和 HTTP 健康")
@@ -755,6 +1113,11 @@ def parser():
     restart = commands.add_parser("restart", parents=[common], help="停止后重新启动")
     restart.add_argument("--port", type=int)
     restart.add_argument("--timeout", type=float, default=25.0)
+    restart_ui = restart.add_mutually_exclusive_group()
+    restart_ui.add_argument("--ui", dest="ui", action="store_true", default=None)
+    restart_ui.add_argument("--no-ui", dest="no_ui", action="store_true")
+    restart.add_argument("--ui-port", type=int)
+    restart.add_argument("--node", help="Node 18+ 可执行文件")
     restart.set_defaults(handler=command_restart)
 
     logs = commands.add_parser("logs", parents=[common], help="查看预览日志")

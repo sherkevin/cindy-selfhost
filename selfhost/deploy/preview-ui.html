@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cindy 自建预览 · 最小浏览器界面</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f5f6f8; --panel:#fff; --line:#d9dde4; --ink:#1d2530; --muted:#687384; --accent:#2f6fed; --warn:#8a4b00; --warnbg:#fff3d6; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14181e; --panel:#1c222b; --line:#333d4b; --ink:#e8edf4; --muted:#9aa7b8; --accent:#7aa2ff; --warn:#ffd79a; --warnbg:#3a2c12; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,"Segoe UI","Noto Sans SC",sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:12px 18px; border-bottom:1px solid var(--line); background:var(--panel); display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; }
+  .badge { font-size:12px; border:1px solid var(--line); border-radius:999px; padding:2px 9px; color:var(--muted); }
+  .notice { margin:10px 18px 0; padding:9px 12px; border:1px solid #e5c27a; border-radius:8px; background:var(--warnbg); color:var(--warn); font-size:12.5px; }
+  main { padding:14px 18px 24px; }
+  .login { max-width:420px; margin:9vh auto; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:22px; }
+  .login h2 { margin:0 0 6px; font-size:18px; }
+  .login p { color:var(--muted); margin:0 0 16px; }
+  .app { display:grid; grid-template-columns:250px minmax(0,1fr) 300px; gap:14px; align-items:start; }
+  @media (max-width:1050px) { .app { grid-template-columns:1fr; } }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px; }
+  .panel h3 { margin:0 0 8px; font-size:13px; color:var(--muted); font-weight:600; letter-spacing:.02em; }
+  .row { display:flex; gap:6px; margin:6px 0; }
+  input[type=text], textarea { width:100%; border:1px solid var(--line); border-radius:7px; padding:7px 8px; background:var(--bg); color:var(--ink); font:inherit; }
+  textarea { min-height:64px; resize:vertical; }
+  button { border:1px solid var(--line); border-radius:7px; padding:6px 10px; background:var(--panel); color:var(--ink); font:inherit; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button:disabled { opacity:.45; cursor:default; }
+  .list { list-style:none; margin:0; padding:0; max-height:34vh; overflow:auto; }
+  .list li { padding:7px 8px; border-radius:7px; cursor:pointer; display:flex; gap:8px; align-items:center; }
+  .list li:hover { background:var(--bg); }
+  .list li.active { background:var(--bg); outline:1px solid var(--line); }
+  .muted { color:var(--muted); font-size:12px; }
+  .messages { height:48vh; overflow:auto; border:1px solid var(--line); border-radius:8px; padding:10px; background:var(--bg); }
+  .msg { margin:0 0 9px; }
+  .msg .meta { font-size:11.5px; color:var(--muted); }
+  .msg .body { white-space:pre-wrap; overflow-wrap:anywhere; }
+  .msg.self .body { color:var(--accent); }
+  .mentions { display:flex; gap:10px; flex-wrap:wrap; margin:8px 0; }
+  .mentions label { color:var(--muted); font-size:12.5px; }
+  .tasks { max-height:52vh; overflow:auto; }
+  .task { border:1px solid var(--line); border-radius:8px; padding:8px; margin-bottom:8px; }
+  .task b { font-size:12.5px; }
+  .error { color:#c62828; min-height:18px; font-size:12.5px; margin:8px 0; }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Cindy 自建预览</h1>
+  <span class="badge">最小浏览器界面 · 后备</span>
+  <span class="muted" id="who"></span>
+</header>
+<div class="notice">此页面不是原版 v0.1.150 renderer。它由 <code>selfhost/deploy/preview-ui.html</code> 提供，群列表、时间线和发送复用现有 Web 群聊适配器 <code>apps/host/src/selfhost-web-groups.mjs</code>；伙伴和任务按钮只调用本机自建后端。所有请求仅到 127.0.0.1。</div>
+
+<main>
+  <section id="login" class="login panel">
+    <h2>连接本机预览</h2>
+    <p>输入 <code>start</code> 在终端打印的一次性配对码。令牌只留在本地服务进程，不会进入这个页面。</p>
+    <div class="row"><input id="code" type="text" autocomplete="one-time-code" placeholder="配对码" autofocus></div>
+    <div class="row"><button class="primary" id="loginButton">登录</button><button id="logoutButton" class="hidden">退出</button></div>
+    <div class="error" id="loginError"></div>
+  </section>
+
+  <section id="app" class="app hidden">
+    <aside class="panel">
+      <h3>账号</h3>
+      <div id="accountName" class="muted"></div>
+      <div class="row"><button id="appLogout">退出登录</button></div>
+
+      <h3>伙伴</h3>
+      <ul class="list" id="partners"></ul>
+      <div class="row"><input id="partnerName" type="text" placeholder="新伙伴名称"><button id="createPartner">添加</button></div>
+
+      <h3>群</h3>
+      <ul class="list" id="groups"></ul>
+      <div class="row"><input id="groupName" type="text" placeholder="新群名称"></div>
+      <div class="mentions" id="groupPartners"></div>
+      <div class="row"><button id="createGroup">建群</button></div>
+    </aside>
+
+    <section class="panel">
+      <h3 id="groupTitle">未选择群</h3>
+      <div class="messages" id="messages"><div class="muted">选择或创建一个群。</div></div>
+      <div class="mentions" id="composeMentions"></div>
+      <textarea id="composer" placeholder="输入文字消息；勾选伙伴会由自建后端排队任务。"></textarea>
+      <div class="row"><button class="primary" id="send">发送</button><span class="muted" id="sendState"></span></div>
+      <div class="error" id="error"></div>
+    </section>
+
+    <aside class="panel">
+      <h3>当前群的任务</h3>
+      <div class="muted" style="margin-bottom:8px">队列来自自建后端的真实 execution 记录。领取和完成由本页按伙伴身份提交，便于验证任务链路；不会调用模型。</div>
+      <div class="tasks" id="tasks"><div class="muted">选择群后显示。</div></div>
+    </aside>
+  </section>
+</main>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const state = { session: null, partners: [], groups: [], room: null, group: null, tasks: [], poll: null };
+  const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function error(message) { $('error').textContent = message || ''; }
+  async function api(path, options = {}) {
+    const response = await fetch(path, { credentials: 'same-origin', ...options });
+    const text = await response.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+    if (!response.ok || data?.ok === false) {
+      throw new Error(data?.error?.code || ('HTTP ' + response.status));
+    }
+    return data;
+  }
+  function rpc(action, args = []) {
+    return api('/api/rpc', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, args }) });
+  }
+  function showLogin() {
+    clearInterval(state.poll); state.poll = null;
+    $('login').classList.remove('hidden'); $('app').classList.add('hidden');
+    $('who').textContent = '';
+  }
+  async function boot() {
+    const session = await api('/api/session');
+    if (!session.authenticated) { showLogin(); return; }
+    state.session = session;
+    $('login').classList.add('hidden'); $('app').classList.remove('hidden');
+    $('who').textContent = session.account.name + ' · ' + session.account.actorId;
+    $('accountName').textContent = session.account.name;
+    await Promise.all([loadPartners(), loadGroups()]);
+    if (state.groups.length) await selectGroup(state.groups[0].id);
+  }
+  async function loadPartners() {
+    const result = await api('/api/preview/partners');
+    state.partners = result.partners || [];
+    $('partners').innerHTML = state.partners.map((p) => `<li data-id="${esc(p.id)}">${esc(p.name)}</li>`).join('') || '<li class="muted">还没有伙伴</li>';
+    $('groupPartners').innerHTML = state.partners.map((p) => `<label><input type="checkbox" data-participant="${esc(p.id)}"> ${esc(p.name)}</label>`).join('') || '<span class="muted">先添加伙伴</span>';
+  }
+  async function loadGroups() {
+    const result = await rpc('groups');
+    state.groups = result.groups || [];
+    $('groups').innerHTML = state.groups.map((g) => `<li data-group="${esc(g.id)}" class="${g.id === state.room ? 'active' : ''}"><span>${esc(g.name)}</span><span class="muted">${g.members.length}</span></li>`).join('') || '<li class="muted">还没有群</li>';
+  }
+  function renderMessages() {
+    const messages = state.group?.messages || [];
+    $('messages').innerHTML = messages.length
+      ? messages.map((m) => `<div class="msg ${m.isSelf ? 'self' : ''}"><div class="meta">${esc(m.authorName)}${m.isSelf ? ' · 我' : ''} · ${new Date(m.createdAt).toLocaleString()}</div><div class="body">${esc(m.content)}</div></div>`).join('')
+      : '<div class="muted">这个群还没有消息。</div>';
+    $('messages').scrollTop = $('messages').scrollHeight;
+    const bots = (state.group?.members || []).filter((m) => m.actorKind === 'bot');
+    $('composeMentions').innerHTML = bots.map((m) => `<label><input type="checkbox" data-mention="${esc(m.actorId)}"> @${esc(m.name)}</label>`).join('') || '<span class="muted">这个群没有伙伴</span>';
+  }
+  function renderTasks() {
+    const byId = new Map((state.group?.members || []).map((m) => [m.actorId, m.name]));
+    $('tasks').innerHTML = state.tasks.length
+      ? state.tasks.map((t) => {
+          const name = byId.get(t.bot_id) || t.bot_id;
+          const canClaim = t.status === 'queued' || t.status === 'needs_input';
+          const canComplete = t.status === 'running' || t.status === 'stopping';
+          return `<div class="task"><b>${esc(name)}</b> <span class="muted">${esc(t.status)} · epoch ${t.epoch}</span><div class="muted">来源 ${esc(t.source_message_id)}</div><div class="row">${canClaim ? `<button data-claim="${esc(t.bot_id)}" data-execution="${esc(t.id)}">领取</button>` : ''}${canComplete ? `<button data-complete="${esc(t.id)}" data-bot="${esc(t.bot_id)}" data-epoch="${t.epoch}">完成</button>` : ''}</div></div>`;
+        }).join('')
+      : '<div class="muted">这个群没有任务。</div>';
+  }
+  async function selectGroup(id) {
+    state.room = id;
+    await loadGroups();
+    await refreshGroup();
+    await refreshTasks();
+    clearInterval(state.poll);
+    state.poll = setInterval(async () => {
+      if (!state.room) return;
+      try { await refreshGroup(); await refreshTasks(); } catch { /* next poll retries */ }
+    }, 1800);
+  }
+  async function refreshGroup() {
+    if (!state.room) return;
+    const result = await rpc('group', [state.room]);
+    if (!result.ok) throw new Error(result.errorCode || 'GROUP_FAILED');
+    state.group = result.group;
+    $('groupTitle').textContent = state.group.name;
+    renderMessages();
+  }
+  async function refreshTasks() {
+    if (!state.room) return;
+    const result = await api('/api/preview/tasks?room=' + encodeURIComponent(state.room));
+    state.tasks = result.executions || [];
+    renderTasks();
+  }
+  async function login() {
+    $('loginError').textContent = '';
+    try {
+      await api('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: $('code').value.trim() }) });
+      $('code').value = '';
+      await boot();
+    } catch (e) { $('loginError').textContent = '登录失败：' + e.message; }
+  }
+  async function logout() {
+    try { await api('/api/logout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); } catch {}
+    state.session = null; state.room = null; state.group = null; state.tasks = [];
+    showLogin();
+  }
+  $('loginButton').addEventListener('click', login);
+  $('code').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
+  $('logoutButton').addEventListener('click', logout);
+  $('appLogout').addEventListener('click', logout);
+  $('partners').addEventListener('click', () => {});
+  $('groups').addEventListener('click', async (e) => {
+    const row = e.target.closest('[data-group]');
+    if (!row) return;
+    try { await selectGroup(row.dataset.group); error(''); } catch (err) { error('打开群失败：' + err.message); }
+  });
+  $('createPartner').addEventListener('click', async () => {
+    const name = $('partnerName').value.trim();
+    if (!name) return;
+    try {
+      await api('/api/preview/partners', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) });
+      $('partnerName').value = '';
+      await loadPartners(); error('');
+    } catch (err) { error('添加伙伴失败：' + err.message); }
+  });
+  $('createGroup').addEventListener('click', async () => {
+    const name = $('groupName').value.trim();
+    if (!name) { error('请输入群名称'); return; }
+    const participants = [...document.querySelectorAll('[data-participant]:checked')].map((node) => node.dataset.participant);
+    try {
+      const result = await api('/api/preview/groups', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, participants }) });
+      $('groupName').value = '';
+      document.querySelectorAll('[data-participant]').forEach((node) => { node.checked = false; });
+      await loadGroups(); await selectGroup(result.roomId); error('');
+    } catch (err) { error('建群失败：' + err.message); }
+  });
+  $('send').addEventListener('click', async () => {
+    const text = $('composer').value.trim();
+    if (!state.room) { error('先选择一个群'); return; }
+    if (!text) return;
+    const botIds = [...document.querySelectorAll('[data-mention]:checked')].map((node) => node.dataset.mention);
+    $('send').disabled = true;
+    try {
+      const result = await rpc('send', [{ groupId: state.room, text, clientId: crypto.randomUUID(), mentions: { botIds } }]);
+      if (!result.ok) throw new Error(result.errorCode || 'SEND_FAILED');
+      $('composer').value = '';
+      document.querySelectorAll('[data-mention]').forEach((node) => { node.checked = false; });
+      await refreshGroup(); await refreshTasks(); error(''); $('sendState').textContent = '已发送';
+    } catch (err) { error('发送失败：' + err.message); }
+    finally { $('send').disabled = false; setTimeout(() => { $('sendState').textContent = ''; }, 1800); }
+  });
+  $('tasks').addEventListener('click', async (e) => {
+    const claim = e.target.closest('[data-claim]');
+    const complete = e.target.closest('[data-complete]');
+    try {
+      if (claim) {
+        const result = await api('/api/preview/tasks/claim', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ botId: claim.dataset.claim, executionId: claim.dataset.execution }) });
+        if (!result.execution) error('没有可领取的任务');
+        await refreshTasks(); await refreshGroup();
+      } else if (complete) {
+        const text = window.prompt('作为伙伴提交的完成文本：', '预览任务已完成。');
+        if (text === null || !text.trim()) return;
+        await api('/api/preview/tasks/complete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ roomId: state.room, executionId: complete.dataset.complete, botId: complete.dataset.bot, epoch: Number(complete.dataset.epoch), text }) });
+        await refreshTasks(); await refreshGroup();
+      }
+      error('');
+    } catch (err) { error('任务操作失败：' + err.message); }
+  });
+  boot().catch((e) => { showLogin(); $('loginError').textContent = '无法连接本地预览：' + e.message; });
+})();
+</script>
+</body>
+</html>

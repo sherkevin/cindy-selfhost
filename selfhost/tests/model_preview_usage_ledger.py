@@ -220,6 +220,25 @@ class ImportQueryTests(LedgerBase):
         self.assertEqual(row["reportedCost"]["currency"], "USD")
         self.assertEqual(row["reportedCost"]["amount"], 0.02)
 
+    def test_native_usage_payload_is_sanitized(self) -> None:
+        from selfhost.models.native_claude import _usage_payload
+        payload = _usage_payload({
+            "usage": {"input_tokens": 3, "output_tokens": 4,
+                      "cache_read_input_tokens": 5, "cache_creation_input_tokens": 6,
+                      "credential": SECRET},
+            "modelUsage": {
+                "model-a": {"inputTokens": 3, "outputTokens": 4, "costUSD": 0.01,
+                            "baseUrl": "https://private.invalid"},
+                "model-empty": {"canonicalModel": "model-empty"},
+            },
+            "messages": [{"content": "private"}],
+        })
+        self.assertEqual(payload["input_tokens"], 3)
+        self.assertEqual(payload["modelUsage"]["model-a"]["costUSD"], 0.01)
+        self.assertNotIn("credential", payload)
+        self.assertNotIn("baseUrl", payload["modelUsage"]["model-a"])
+        self.assertNotIn("model-empty", payload["modelUsage"])
+
     def test_jsonl_input(self) -> None:
         path = self.root / "receipts.jsonl"
         path.write_text("\n".join(json.dumps(self.receipt(f"jsonl-{index}", round_id=f"round-{index}"))

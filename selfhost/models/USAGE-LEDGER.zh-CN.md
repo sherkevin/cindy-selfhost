@@ -26,7 +26,7 @@
 支持三种普通入口：
 
 1. `model_cli.py start/resume/launch/restart` 的完整 JSON 输出（含 `result.modelUsage`、
-   `result.total_cost_usd`）；
+   `result.total_cost_usd`，以及原生引擎新增的脱敏 `result.usage` token 字段）；
 2. Claude Code 原生结果对象（`modelUsage`、`total_cost_usd`、`usage`）；
 3. 任务执行端已经整理好的 S08 回执对象，推荐包含：
 

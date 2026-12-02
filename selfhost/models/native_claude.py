@@ -121,6 +121,7 @@ class TurnResult:
     transcript_sha256: str | None
     artifacts_scanned: int = 0
     credential_occurrences: int = 0
+    usage: dict[str, Any] | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -138,6 +139,7 @@ class TurnResult:
                 "filesScanned": self.artifacts_scanned,
                 "credentialOccurrences": self.credential_occurrences,
             },
+            "usage": self.usage,
             "interfaceVersion": INTERFACE_VERSION,
         }
 
@@ -433,6 +435,51 @@ def _model_keys(result: Mapping[str, Any] | None) -> list[str]:
         return []
     usage = result.get("modelUsage")
     return [str(key) for key in usage] if isinstance(usage, dict) else []
+
+
+_USAGE_TOKEN_KEYS = (
+    "inputTokens", "outputTokens", "cacheReadTokens", "cacheCreateTokens",
+    "input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens",
+    "cacheReadInputTokens", "cacheCreationInputTokens", "totalTokens", "total_tokens",
+)
+
+
+def _usage_payload(result: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """Copy only numeric provider usage counters into the safe result payload.
+
+    Prompts, messages, paths, endpoint addresses and credentials are never
+    copied.  A modelUsage entry worth keeping must contain at least one numeric
+    token or cost field; model names are bounded strings.
+    """
+    if not isinstance(result, Mapping):
+        return None
+    usage = result.get("usage")
+    payload: dict[str, Any] = {}
+    if isinstance(usage, Mapping):
+        for key in _USAGE_TOKEN_KEYS:
+            value = usage.get(key)
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                payload[key] = value
+    models = result.get("modelUsage")
+    per_model: dict[str, dict[str, Any]] = {}
+    if isinstance(models, Mapping):
+        for model, value in models.items():
+            if not isinstance(model, str) or not model or len(model) > 256 or not isinstance(value, Mapping):
+                continue
+            row: dict[str, Any] = {}
+            for key in _USAGE_TOKEN_KEYS:
+                item = value.get(key)
+                if isinstance(item, int) and not isinstance(item, bool) and item >= 0:
+                    row[key] = item
+            for key in ("costUSD", "costUsd"):
+                item = value.get(key)
+                if isinstance(item, (int, float)) and not isinstance(item, bool) and item >= 0:
+                    row[key] = float(item)
+            if row:
+                per_model[model] = row
+    if per_model:
+        payload["modelUsage"] = per_model
+    return payload or None
 
 
 def _find_transcript(config_dir: str, session_id: str) -> Path | None:
@@ -778,6 +825,7 @@ class NativeClaudeEngine:
             transcript_sha256=transcript_sha,
             artifacts_scanned=artifacts_scanned,
             credential_occurrences=occurrences,
+            usage=_usage_payload(result),
         )
 
     def _error_from_text(

@@ -29,6 +29,12 @@ try:  # package import and direct script import
         load_profile,
         load_profile_metadata,
     )
+    from .launch_state import (
+        new_launch_record,
+        read_launch_record,
+        updated_launch_record,
+        write_launch_record,
+    )
     from .native_claude import (
         EngineError,
         NativeClaudeEngine,
@@ -43,6 +49,12 @@ except ImportError:  # pragma: no cover - direct script execution
         list_profiles,
         load_profile,
         load_profile_metadata,
+    )
+    from launch_state import (  # type: ignore[no-redef]
+        new_launch_record,
+        read_launch_record,
+        updated_launch_record,
+        write_launch_record,
     )
     from native_claude import (  # type: ignore[no-redef]
         EngineError,
@@ -169,14 +181,105 @@ class ModelService:
         )
         return self._result(metadata, config, result, state_dir)
 
+    def launch(
+        self,
+        profile_id: str,
+        prompt: str,
+        *,
+        state_dir: str | os.PathLike[str],
+        workspace: str | os.PathLike[str] | None = None,
+        tools: Sequence[str] | str | None = None,
+        model: str | None = None,
+        timeout: float | None = None,
+        budget: float | None = None,
+        max_retries: int | None = None,
+    ) -> dict[str, Any]:
+        """Start a new operator session and persist a restart record."""
+        existing = read_launch_record(state_dir)
+        if existing is not None:
+            raise EngineError(
+                "LAUNCH_STATE_EXISTS",
+                "state directory already has a launch record; use restart or a fresh state directory",
+            )
+        metadata = load_profile_metadata(self.config_dir, profile_id)
+        config = load_profile(self.config_dir, profile_id, model=model, environ=self.environ)
+        result = self.engine.start(
+            config,
+            prompt,
+            state_dir=state_dir,
+            workspace=workspace,
+            tools=tools,
+            timeout=timeout,
+            budget=budget,
+            max_retries=max_retries,
+        )
+        record = new_launch_record(
+            profile_id=metadata.id,
+            model=config.model,
+            model_match=config.model_match,
+            session_id=result.session_id,
+            operation="launch",
+        )
+        write_launch_record(state_dir, record)
+        return self._result(metadata, config, result, state_dir, launch=record)
+
+    def restart(
+        self,
+        profile_id: str,
+        prompt: str,
+        *,
+        state_dir: str | os.PathLike[str],
+        workspace: str | os.PathLike[str] | None = None,
+        tools: Sequence[str] | str | None = None,
+        model: str | None = None,
+        timeout: float | None = None,
+        budget: float | None = None,
+        max_retries: int | None = None,
+    ) -> dict[str, Any]:
+        """Resume the recorded session after an operator/process restart."""
+        record = read_launch_record(state_dir)
+        if record is None:
+            raise EngineError(
+                "LAUNCH_STATE_MISSING",
+                "state directory has no operator launch record; use launch first",
+            )
+        metadata = load_profile_metadata(self.config_dir, profile_id)
+        config = load_profile(self.config_dir, profile_id, model=model, environ=self.environ)
+        if record.get("profileId") != metadata.id:
+            raise EngineError(
+                "LAUNCH_PROFILE_MISMATCH",
+                "launch record belongs to a different profile",
+            )
+        if record.get("model") != config.model or record.get("modelMatch", "exact") != config.model_match:
+            raise EngineError(
+                "LAUNCH_MODEL_MISMATCH",
+                "launch record is pinned to a different model",
+            )
+        result = self.engine.resume(
+            config,
+            str(record["sessionId"]),
+            prompt,
+            state_dir=state_dir,
+            workspace=workspace,
+            tools=tools,
+            timeout=timeout,
+            budget=budget,
+            max_retries=max_retries,
+        )
+        updated = updated_launch_record(record, operation="restart")
+        write_launch_record(state_dir, updated)
+        return self._result(metadata, config, result, state_dir, launch=updated)
+
     @staticmethod
     def _result(
         metadata: Any,
         config: ProviderConfig,
         result: TurnResult,
         state_dir: str | os.PathLike[str],
+        *,
+        launch: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        return {
+        payload = {
             "schemaVersion": SCHEMA_VERSION,
             "interfaceVersion": INTERFACE_VERSION,
             "ok": True,
@@ -186,6 +289,9 @@ class ModelService:
             "result": result.as_dict(),
             "finishedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
+        if launch is not None:
+            payload["launch"] = launch
+        return payload
 
 
 def engine_error_payload(error: EngineError) -> dict[str, Any]:

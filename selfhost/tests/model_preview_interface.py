@@ -359,9 +359,11 @@ class ModelInterfaceLiveTest(unittest.TestCase):
             bad_document["name"] = "Loopback rejected credential"
             bad_document["env"] = {
                 "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{mock.server_port}",
-                "ANTHROPIC_AUTH_TOKEN": fake_secret,
+                "ANTHROPIC_AUTH_TOKEN": "${PREVIEW_SYNTHETIC_KEY}",
             }
             _write_profile(cls.config_dir, "bad-credential", bad_document)
+            bad_env = cls._env()
+            bad_env["PREVIEW_SYNTHETIC_KEY"] = fake_secret
             bad = cls._cli(
                 [
                     "start",
@@ -377,6 +379,7 @@ class ModelInterfaceLiveTest(unittest.TestCase):
                 ],
                 stdin="Say hello.",
                 timeout=60,
+                env=bad_env,
             )
             assert bad.returncode == 3, bad.stderr[-1000:]
             bad_error = json.loads(bad.stderr)["error"]

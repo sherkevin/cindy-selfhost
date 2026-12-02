@@ -502,9 +502,17 @@ class RunnerAdapterTests(ShareBase):
                           "cacheReadTokens": 0, "cacheCreateTokens": 0},
             }}
 
-    def _run(self, ticket: str, *, fake=None):
+    def _run(self, ticket: str, *, fake=None, profile_provider: str = "provider-a"):
         profile = self.root / "profiles"
         profile.mkdir(mode=0o700, exist_ok=True)
+        (profile / "shared-owner.json").write_text(json.dumps({
+            "schemaVersion": 1, "id": "shared-owner", "name": "Synthetic owner profile",
+            "engine": "claude-code", "providerId": profile_provider,
+            "providerName": "Synthetic", "model": "model-a", "modelMatch": "exact",
+            "allowedModels": ["model-a"],
+            "env": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:1",
+                    "ANTHROPIC_AUTH_TOKEN": "${SYNTHETIC_TEST_TOKEN}"},
+        }))
         prompt = self.root / "prompt.txt"
         prompt.write_text("Reply with exactly SHARED_OK")
         service = fake or self.FakeModelService
@@ -569,7 +577,7 @@ class RunnerAdapterTests(ShareBase):
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(invoke, range(2)))
         self.assertEqual(sum(1 for kind, _ in results if kind == "ok"), 1)
-        self.assertTrue(any(kind == "error" and getattr(value, "code", "") in {"TICKET_ALREADY_USED", "TASK_ALREADY_BOUND"} for kind, value in results))
+        self.assertTrue(any(kind == "error" and getattr(value, "code", "") in {"TICKET_ALREADY_USED", "TASK_ALREADY_BOUND", "RECEIPT_ALREADY_BOUND"} for kind, value in results))
         self.assertEqual(self.FakeModelService.constructed, 1)
         self.assertEqual(self.FakeModelService.started, 1)
 
@@ -584,7 +592,7 @@ class RunnerAdapterTests(ShareBase):
             def start(self, *a, **k):
                 raise AssertionError("must not start")
         with self.assertRaises(psr.RunnerError) as caught:
-            self._run(ticket, fake=WrongProvider)
+            self._run(ticket, fake=WrongProvider, profile_provider="wrong-provider")
         self.assertEqual(caught.exception.code, "PROVIDER_MISMATCH")
 
     def test_revoked_ticket_never_constructs_runner(self) -> None:

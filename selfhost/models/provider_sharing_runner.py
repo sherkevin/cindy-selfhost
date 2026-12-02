@@ -15,12 +15,12 @@ import uuid
 from typing import Any, Mapping
 
 try:  # package import and direct script import
-    from .model_config import ConfigError
+    from .model_config import ConfigError, load_profile_metadata
     from .native_claude import EngineError
     from .provider_sharing import ShareError, claim_execution, complete_admission, record
     from .service import ModelService
 except ImportError:  # pragma: no cover - direct script execution
-    from model_config import ConfigError  # type: ignore[no-redef]
+    from model_config import ConfigError, load_profile_metadata  # type: ignore[no-redef]
     from native_claude import EngineError  # type: ignore[no-redef]
     from provider_sharing import ShareError, claim_execution, complete_admission, record  # type: ignore[no-redef]
     from service import ModelService  # type: ignore[no-redef]
@@ -75,6 +75,20 @@ def run_shared_task(
         config_path, state_path, auth_key_path, execution_ticket,
         receipt_id=rid, profile_id=profile_id, now=now,
     )
+    # Verify the owner-local profile identity before constructing any model
+    # service.  The profile id is explicit in the share binding and the
+    # provider identity is checked against the same binding.
+    try:
+        metadata = load_profile_metadata(profile_dir, profile_id)
+    except ConfigError as exc:
+        complete_admission(state_path, admission["ticketId"], rid, failed=True, error_code="PROFILE_INVALID", now=now)
+        raise RunnerError(getattr(exc, "code", "PROFILE_INVALID"), "owner-local profile is not usable") from None
+    if metadata.model != admission["model"]:
+        complete_admission(state_path, admission["ticketId"], rid, failed=True, error_code="MODEL_MISMATCH", now=now)
+        raise RunnerError("MODEL_MISMATCH", "owner-local profile model does not match the execution ticket")
+    if metadata.provider_id != admission["ownerProviderId"]:
+        complete_admission(state_path, admission["ticketId"], rid, failed=True, error_code="PROVIDER_MISMATCH", now=now)
+        raise RunnerError("PROVIDER_MISMATCH", "owner-local profile provider does not match the share binding")
     service = ModelService(profile_dir, timeout=timeout, budget=max_budget_usd)
     try:
         selection = service.resolve(profile_id, model=admission["model"])
@@ -86,9 +100,6 @@ def run_shared_task(
     if selected_model != admission["model"]:
         complete_admission(state_path, admission["ticketId"], rid, failed=True, error_code="MODEL_MISMATCH", now=now)
         raise RunnerError("MODEL_MISMATCH", "owner-local profile does not match the execution ticket")
-    if selection_data.get("providerId") != admission["ownerProviderId"]:
-        complete_admission(state_path, admission["ticketId"], rid, failed=True, error_code="PROVIDER_MISMATCH", now=now)
-        raise RunnerError("PROVIDER_MISMATCH", "owner-local profile provider does not match the share binding")
     try:
         payload = service.start(
             profile_id, prompt, state_dir=state_dir, workspace=workspace,

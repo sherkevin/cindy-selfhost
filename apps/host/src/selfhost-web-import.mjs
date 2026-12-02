@@ -12,11 +12,31 @@ import { createHash } from 'node:crypto';
 import { canonicalImportPackage, validateImportPackage } from './selfhost-web-history.mjs';
 
 export function ensureImportSchema(database) {
-  database.exec(`CREATE TABLE IF NOT EXISTS web_task_imports (
-    op_id TEXT PRIMARY KEY, account TEXT NOT NULL, target_room TEXT NOT NULL,
+  const columns = database.prepare('PRAGMA table_info(web_task_imports)').all().map((row) => row.name);
+  const create = `CREATE TABLE IF NOT EXISTS web_task_imports (
+    op_id TEXT NOT NULL, account TEXT NOT NULL, target_room TEXT NOT NULL,
     content_hash TEXT NOT NULL, state TEXT NOT NULL, source_id TEXT,
     message_ids TEXT NOT NULL DEFAULT '[]', plan_id TEXT, created TEXT NOT NULL,
-    updated TEXT NOT NULL, error TEXT, UNIQUE(account, content_hash))`);
+    updated TEXT NOT NULL, error TEXT, lease_until INTEGER NOT NULL DEFAULT 0,
+    owner TEXT, PRIMARY KEY(account, op_id), UNIQUE(account, content_hash))`;
+  if (columns.length && (!columns.includes('lease_until') || !columns.includes('owner'))) {
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      database.exec(create.replace('web_task_imports (', 'web_task_imports_new ('));
+      database.exec(`INSERT OR IGNORE INTO web_task_imports_new
+        (op_id,account,target_room,content_hash,state,source_id,message_ids,plan_id,created,updated,error,lease_until,owner)
+        SELECT op_id,account,target_room,content_hash,state,source_id,message_ids,plan_id,created,updated,error,0,NULL
+        FROM web_task_imports`);
+      database.exec('DROP TABLE web_task_imports');
+      database.exec('ALTER TABLE web_task_imports_new RENAME TO web_task_imports');
+      database.exec('COMMIT');
+    } catch (error) {
+      database.exec('ROLLBACK');
+      throw error;
+    }
+    return;
+  }
+  database.exec(create);
 }
 
 export function importPlanForSource(database, room, sourceId) {
@@ -55,7 +75,10 @@ export async function runImport({ databasePath, accountId, actorName, package: v
   const database = new DatabaseSync(databasePath, { readOnly: false });
   database.exec('PRAGMA busy_timeout=5000');
   const nowIso = () => new Date().toISOString();
-  const taskIdFor = (planId) => 'web-plan:' + room + ':' + planId;
+  const taskIdFor = (roomId, planId) => 'web-plan:' + roomId + ':' + planId;
+  const leaseMs = Number(env.CINDY_HOST_IMPORT_LEASE_MS || 120000);
+  const owner = crypto.randomUUID();
+  const lease = () => Date.now() + leaseMs;
   try {
     ensureImportSchema(database);
     const staleMs = Number(env.CINDY_HOST_IMPORT_STALE_MS || 15000);
@@ -69,16 +92,18 @@ export async function runImport({ databasePath, accountId, actorName, package: v
       for (const row of staleRows) {
         const plan = importPlanForSource(database, row.target_room, row.source_id);
         if (plan) {
-          database.prepare("UPDATE web_task_imports SET state='done', plan_id=?, error=NULL, updated=? WHERE op_id=?")
-            .run(plan.id, nowIso(), row.op_id);
+          database.prepare("UPDATE web_task_imports SET state='done', plan_id=?, error=NULL, lease_until=0, updated=? WHERE account=? AND op_id=?")
+            .run(plan.id, nowIso(), row.account, row.op_id);
           continue;
         }
+        const leaseUntil = Number(row.lease_until || 0);
+        if (leaseUntil > Date.now()) continue; // the first request is still active
         const age = Date.now() - Date.parse(row.updated || row.created || 0);
-        if (age < staleMs) continue;
+        if (leaseUntil === 0 && age < staleMs) continue;
         let ids = [];
         try { ids = JSON.parse(row.message_ids || '[]'); } catch { ids = []; }
         deleteImportMessages(database, row.target_room, ids);
-        database.prepare('DELETE FROM web_task_imports WHERE op_id=?').run(row.op_id);
+        database.prepare('DELETE FROM web_task_imports WHERE account=? AND op_id=?').run(row.account, row.op_id);
       }
       database.exec('COMMIT');
     } catch (error) {
@@ -89,15 +114,15 @@ export async function runImport({ databasePath, accountId, actorName, package: v
       .get(accountId, hash);
     if (existing) {
       if (existing.state === 'done' && existing.plan_id) {
-        return { ok: true, taskId: taskIdFor(existing.plan_id), duplicate: true,
+        return { ok: true, taskId: taskIdFor(existing.target_room, existing.plan_id), duplicate: true,
                  operationId: existing.op_id };
       }
       const adopted = existing.source_id
         ? importPlanForSource(database, existing.target_room, existing.source_id) : null;
       if (adopted) {
-        database.prepare("UPDATE web_task_imports SET state='done', plan_id=?, error=NULL, updated=? WHERE op_id=?")
-          .run(adopted.id, nowIso(), existing.op_id);
-        return { ok: true, taskId: taskIdFor(adopted.id), duplicate: true,
+        database.prepare("UPDATE web_task_imports SET state='done', plan_id=?, error=NULL, lease_until=0, updated=? WHERE account=? AND op_id=?")
+          .run(adopted.id, nowIso(), accountId, existing.op_id);
+        return { ok: true, taskId: taskIdFor(existing.target_room, adopted.id), duplicate: true,
                  operationId: existing.op_id };
       }
       return { ok: false, errorCode: 'IMPORT_IN_PROGRESS', operationId: existing.op_id };
@@ -111,7 +136,7 @@ export async function runImport({ databasePath, accountId, actorName, package: v
       if (raced) {
         database.exec('ROLLBACK');
         if (raced.state === 'done' && raced.plan_id) {
-          return { ok: true, taskId: taskIdFor(raced.plan_id), duplicate: true,
+          return { ok: true, taskId: taskIdFor(raced.target_room, raced.plan_id), duplicate: true,
                    operationId: raced.op_id };
         }
         return { ok: false, errorCode: 'IMPORT_IN_PROGRESS', operationId: raced.op_id };
@@ -150,10 +175,10 @@ export async function runImport({ databasePath, accountId, actorName, package: v
         inserted.push(id);
       }
       database.prepare(`INSERT INTO web_task_imports
-        (op_id,account,target_room,content_hash,state,source_id,message_ids,plan_id,created,updated,error)
-        VALUES(?,?,?,?,'messages_committed',?,?,NULL,?,?,NULL)`)
+        (op_id,account,target_room,content_hash,state,source_id,message_ids,plan_id,created,updated,error,lease_until,owner)
+        VALUES(?,?,?,?,'messages_committed',?,?,NULL,?,?,NULL,?,?)`)
         .run(operationId, accountId, room, hash, sourceId, JSON.stringify(inserted),
-          nowIso(), nowIso());
+          nowIso(), nowIso(), lease(), owner);
       database.exec('COMMIT');
     } catch (error) {
       try { database.exec('ROLLBACK'); } catch {}
@@ -161,12 +186,16 @@ export async function runImport({ databasePath, accountId, actorName, package: v
       const raced = database.prepare('SELECT * FROM web_task_imports WHERE account=? AND content_hash=?')
         .get(accountId, hash);
       if (raced?.state === 'done' && raced.plan_id) {
-        return { ok: true, taskId: taskIdFor(raced.plan_id), duplicate: true,
+        return { ok: true, taskId: taskIdFor(raced.target_room, raced.plan_id), duplicate: true,
                  operationId: raced.op_id };
       }
       if (raced) return { ok: false, errorCode: 'IMPORT_IN_PROGRESS', operationId: raced.op_id };
       return { ok: false, errorCode: 'IMPORT_FAILED', operationId };
     }
+    database.prepare('UPDATE web_task_imports SET lease_until=?, owner=?, updated=? WHERE account=? AND op_id=?')
+      .run(lease(), owner, nowIso(), accountId, operationId);
+    const pauseMs = Number(env.CINDY_HOST_IMPORT_PAUSE_MS || 0);
+    if (pauseMs > 0) await new Promise((resolve) => setTimeout(resolve, pauseMs));
     let plan = importPlanForSource(database, room, sourceId);
     if (!plan) {
       try {
@@ -182,12 +211,14 @@ export async function runImport({ databasePath, accountId, actorName, package: v
     }
     if (plan) {
       if (env.CINDY_HOST_IMPORT_LOSE_RESPONSE === '1') {
+        database.prepare('UPDATE web_task_imports SET lease_until=0, updated=? WHERE account=? AND op_id=?')
+          .run(nowIso(), accountId, operationId);
         return { ok: false, errorCode: 'IMPORT_RESPONSE_LOST', operationId,
-                 taskId: taskIdFor(plan.id), retry: true };
+                 taskId: taskIdFor(room, plan.id), retry: true };
       }
-      database.prepare("UPDATE web_task_imports SET state='done', plan_id=?, error=NULL, updated=? WHERE op_id=?")
-        .run(plan.id, nowIso(), operationId);
-      return { ok: true, taskId: taskIdFor(plan.id), operationId, duplicate: false };
+      database.prepare("UPDATE web_task_imports SET state='done', plan_id=?, error=NULL, lease_until=0, updated=? WHERE account=? AND op_id=?")
+        .run(plan.id, nowIso(), accountId, operationId);
+      return { ok: true, taskId: taskIdFor(room, plan.id), operationId, duplicate: false };
     }
     // No plan references the source: compensate exactly the messages written above.
     try {
@@ -195,19 +226,19 @@ export async function runImport({ databasePath, accountId, actorName, package: v
       database.exec('BEGIN IMMEDIATE');
       const latePlan = importPlanForSource(database, room, sourceId);
       if (latePlan) {
-        database.prepare("UPDATE web_task_imports SET state='done', plan_id=?, error=NULL, updated=? WHERE op_id=?")
-          .run(latePlan.id, nowIso(), operationId);
+        database.prepare("UPDATE web_task_imports SET state='done', plan_id=?, error=NULL, lease_until=0, updated=? WHERE account=? AND op_id=?")
+          .run(latePlan.id, nowIso(), accountId, operationId);
         database.exec('COMMIT');
-        return { ok: true, taskId: taskIdFor(latePlan.id), operationId, duplicate: true };
+        return { ok: true, taskId: taskIdFor(room, latePlan.id), operationId, duplicate: true };
       }
       deleteImportMessages(database, room, inserted);
-      database.prepare('DELETE FROM web_task_imports WHERE op_id=?').run(operationId);
+      database.prepare('DELETE FROM web_task_imports WHERE account=? AND op_id=?').run(accountId, operationId);
       database.exec('COMMIT');
       return { ok: false, errorCode: 'IMPORT_FAILED', operationId };
     } catch (cleanupError) {
       try {
-        database.prepare("UPDATE web_task_imports SET state='cleanup_needed', error=?, updated=? WHERE op_id=?")
-          .run(String(cleanupError).slice(0, 300), nowIso(), operationId);
+        database.prepare("UPDATE web_task_imports SET state='cleanup_needed', error=?, lease_until=0, updated=? WHERE account=? AND op_id=?")
+          .run(String(cleanupError).slice(0, 300), nowIso(), accountId, operationId);
       } catch { /* reported below; the journal row remains for recovery */ }
       return { ok: false, errorCode: 'IMPORT_CLEANUP_FAILED', operationId };
     }

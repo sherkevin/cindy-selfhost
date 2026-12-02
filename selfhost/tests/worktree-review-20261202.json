@@ -1,34 +1,32 @@
 {
   "date": "2026-12-02",
-  "package": "single-project Git worktree review, rework, merge or abandon",
+  "package": "single-project Git worktree review, rework, merge or abandon (checked-out merge and protected abandon)",
+  "previousCandidate": "39e10ac47750792a4cc14d86a0e42e35f1083a33",
   "baseline": "2dddbd58e81221c92c48e44486487ff2aad1506f",
-  "upstream": {
-    "git": "packages/project-context/src/git.ts",
-    "worktreePaths": "packages/maker-shared/src/worktreePaths.ts",
-    "createTaskWorktree": "packages/lizi-mcps/src/xdt-helper/create_task_worktree.ts",
-    "license": "Apache-2.0",
-    "reuse": "findRepoRoot/getCurrentHead/getDiff/getDiffText Git semantics, the .cindy-worktrees managed directory, and git worktree add on a cindy/<name> branch"
-  },
+  "defectsFixed": [
+    "merge only moved the main ref, leaving the checked-out main file stale and a staged reverse modification in the index",
+    "abandon force-removed a worktree containing uncommitted/untracked in-progress edits",
+    "reviewer identity was a free-form --reviewer string instead of the existing project reviewer grant"
+  ],
   "changes": [
-    "selfhost/chat/worktree.py creates a fixed server-side managed Git worktree per delivery at <repo>/.cindy-worktrees/<delivery> on cindy/<delivery>, from the current main commit; uncommitted main-workspace files never enter it",
-    "write/commit accept only manifest-allowed text files with a previous-SHA compare-and-set, then create a real Git commit as the delivery version",
-    "show/diff return the review base, delivered commit, numstat and unified diff from the repository object store, plus the append-only review history",
-    "review records the reviewed commit; accepted/needs_changes/rejected with a commit guard",
-    "merge requires a current accepted review, explicit --confirm and --expect-main, then compare-and-swaps the main branch ref (the main workspace is never checked out or reset); duplicate --operation-id returns the original receipt; a moved mainline returns MAINLINE_CHANGED",
-    "abandon removes the worktree and leaves the main ref/workspace unchanged; duplicate operation returns the receipt and a merged delivery cannot be abandoned",
-    "new docs/WORKTREE-REVIEW.zh-CN.md operator page; existing delivery/supervisor records and routes untouched"
+    "manage merge: when the main branch is checked out, run git merge --ff-only so the checked-out files and index become the accepted revision; unrelated uncommitted, staged and untracked content is preserved; related local edits return MAINLINE_DIRTY and leave the original file/branch/state; bare or unchecked-out main uses a compare-and-swap ref update and returns checkedOut=false",
+    "manage abandon: inspect the delivery worktree, return WORKTREE_DIRTY with the path and a save action when uncommitted/untracked edits exist, and require explicit --discard; only the delivery worktree is removed, never the main ref/workspace or other worktrees",
+    "identities: init/merge/abandon resolve the existing manager grant; commit/write resolve the developer's existing runner grant and must match the delivery developer; review resolves the existing reviewer grant and records reviewerId/Name/Kind, never a free-form name",
+    "interruption recovery: commit adopts a worktree HEAD that landed before the record; merge adopts a main ref already at the accepted commit and completes the record; duplicate operation IDs settle once",
+    "two projects, room/project records and old delivery/supervisor modules remain compatible; docs updated with the real CLI, upstream reuse and recovery instructions"
   ],
   "tests": {
     "worktree": {
       "module": "test_worktree_delivery",
-      "tests": 3,
-      "passed": 3,
+      "tests": 4,
+      "passed": 4,
       "failed": 0,
-      "seconds": 65.912,
+      "seconds": 48.563,
       "names": [
-        "test_worktree_commit_rework_review_and_merge",
-        "test_mainline_change_refuses_merge_and_abandon_preserves_main",
-        "test_two_projects_independent_and_restart_continues"
+        "test_checked_out_merge_updates_main_and_preserves_local_work",
+        "test_related_local_edit_is_refused_and_retry_succeeds",
+        "test_abandon_protects_in_progress_edits_and_supports_discard",
+        "test_role_identities_two_projects_and_interruption_recovery"
       ]
     },
     "oldDelivery": {
@@ -39,38 +37,25 @@
       "tests": 9,
       "passed": 9,
       "failed": 0,
-      "seconds": 205.525
-    },
-    "oldDeliveryE2E": {
-      "script": "selfhost/tests/harness/delivery_e2e.py",
-      "result": "PASS",
-      "seconds": 254.7,
-      "genuineModelTurns": 11,
-      "queuedJobs": 11,
-      "fileToolsCalled": 27,
-      "nativeSessions": 5,
-      "outsideReaderRetrievedActualFiles": true,
-      "operator": "one native Codex lead and four native Claude Code roles over the operator gateway"
+      "seconds": 92.794
     }
   },
   "assertions": [
-    "init creates a real worktree from the current main commit; the worktree contains brief.md but not the main workspace's uncommitted local-notes.txt",
-    "the developer commits v1; the reviewer sees baseCommit, headCommit and the real unified diff; needs_changes is recorded; v2 is committed and an independent accepted review is appended",
-    "merge with explicit confirmation fast-forwards the main branch ref to the accepted commit; the main workspace's local-notes.txt is still present and uncommitted; a duplicate merge operation returns the same receipt and does not merge twice; a merged delivery cannot be abandoned",
-    "when another developer advances the mainline, merge returns MAINLINE_CHANGED, the main ref is not overwritten and the delivery stays open; abandon removes only the worktree and preserves the main ref and uncommitted file",
-    "two projects with separate repositories and deliveries operate independently; a fresh process reads the open delivery and merges it; existing project/room records remain readable",
-    "the old delivery and supervisor regressions still pass"
+    "after merge git show main:brief.md and the checked-out repo/brief.md both contain the accepted revision; git status has no staged or unstaged brief.md reverse change",
+    "unrelated staged (A  staged.txt), untracked (?? untracked.txt) and uncommitted local notes survive the merge",
+    "a related local edit to brief.md makes merge return MAINLINE_DIRTY, leaves the local file and main ref unchanged, keeps the delivery open, and a new operation succeeds after the edit is restored",
+    "abandon on a worktree with an untracked draft returns WORKTREE_DIRTY and keeps the draft; explicit --discard removes it; the main ref and local notes stay; a duplicate operation returns the same receipt and a new one is DELIVERY_NOT_OPEN",
+    "the developer runner grant must match the delivery developer; the independent reviewer grant records reviewerId/Name/Kind; the manager grant is refused for review",
+    "two projects and deliveries stay independent; a fresh process continues an open delivery; a worktree commit and an already-moved main ref are reconciled after simulated interruption; existing project/room records remain readable"
   ],
   "evidence": {
-    "worktreeLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/worktree-delivery-tests4.log",
-    "oldDeliveryLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/worktree-old-delivery-regression.log",
-    "oldDeliveryE2ELog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/worktree-delivery-e2e.log",
-    "oldDeliveryE2EAcceptance": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/worktree-delivery-e2e/out/acceptance.json"
+    "worktreeLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/worktree-delivery-turn14b.log",
+    "oldDeliveryLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/worktree-old-delivery-turn14.log"
   },
   "notRun": [
     "remote Git push or fetch",
     "real desktop or phone UI",
-    "real model acceptance of the new Git worktree flow (the new flow is a local fixed CLI)"
+    "real model acceptance of the new Git worktree flow (the flow is a local fixed CLI)"
   ],
-  "boundary": "local synthetic Git repositories and loopback SQLite only; fixed server-side Git operations, no shell, arbitrary Git arguments or model-generated commands; merge advances only the main branch ref and does not check out or reset the main workspace; no remote, no credentials, no real user data, no other worktree or shared service touched"
+  "boundary": "local synthetic Git repositories and loopback SQLite only; fixed server-side Git operations, no shell, arbitrary Git arguments or model-generated commands; merge updates the checked-out main only when that branch is checked out, otherwise it updates the ref and reports checkedOut=false; no remote, no credentials, no real user data, no other worktree or shared service touched"
 }

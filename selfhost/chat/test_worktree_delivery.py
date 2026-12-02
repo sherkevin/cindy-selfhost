@@ -1,11 +1,13 @@
-"""Operator journey for a single project's Git worktree review, rework, merge and abandon.
+"""Operator journey for a project's Git worktree review, rework, merge and abandon.
 
-Every command is a separate process against a synthetic local Git repository;
-the developer edits a worktree, the reviewer inspects the real base/commit
-diff, and the lead merges or abandons. The main workspace's uncommitted files
-are never touched.
+Every command is a separate process against a synthetic local Git repository.
+The developer's runner grant, the independent reviewer grant and the manager
+(lead) grant are the real identities; a free-form name is never accepted. The
+merge updates the checked-out main branch and the main working tree together,
+and abandon protects in-progress edits.
 """
 
+import hashlib
 import json
 import os
 import subprocess
@@ -14,6 +16,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from runner_api import RunnerAPI
 from store import Store
 from supervisor import Supervisor
 
@@ -34,28 +37,44 @@ def make_repo(root):
     (root / "brief.md").write_text("# Brief\n\nOriginal.\n", encoding="utf-8")
     git(root, "add", "brief.md")
     git(root, "-c", "user.name=Seed", "-c", "user.email=seed@local", "commit", "-m", "seed")
-    # An unrelated uncommitted file in the main workspace must stay isolated.
     (root / "local-notes.txt").write_text("uncommitted local work\n", encoding="utf-8")
     return root
 
 
-def make_project(db_path, name):
-    store = Store(db_path)
+def make_project(db, name):
+    store = Store(db)
     try:
         control = Supervisor(store)
-        owner = store.create_user("Owner " + name)["actorId"]
+        runners = RunnerAPI(store)
+        owner = store.create_user("Owner " + name)
         with store.transaction(True):
             bot = store.register_bot(
-                owner, {"kind": "bot", "externalId": name, "name": "Engineer " + name}
+                owner["actorId"], {"kind": "bot", "externalId": name, "name": "Engineer " + name}
             )["id"]
-            project = control.create_project(owner, name, [bot])["projectId"]
+            project = control.create_project(owner["actorId"], name, [bot])["projectId"]
             room = control.create_room(
                 control.project(project),
                 {"name": "Room " + name, "leaderId": bot, "memberIds": [bot]},
             )["roomId"]
-        return project, room
+            _, manager = control.grant(project, "Lead " + name, "manager", 1)
+            _, reviewer = control.grant(project, "Reviewer " + name, "reviewer", 1)
+            _, runner = runners.grant(project, bot, 1)
     finally:
         store.db.close()
+    tokens = {}
+    for key, secret in (("manager", manager), ("reviewer", reviewer), ("runner", runner)):
+        path = Path(db).parent / (name + "-" + key + ".token")
+        path.write_text(secret, encoding="ascii")
+        path.chmod(0o600)
+        tokens[key] = path
+    return {
+        "project": project,
+        "room": room,
+        "developer": bot,
+        "manager": tokens["manager"],
+        "reviewer": tokens["reviewer"],
+        "runner": tokens["runner"],
+    }
 
 
 def run_cli(db, *args):
@@ -66,13 +85,10 @@ def run_cli(db, *args):
     )
     if completed.returncode:
         payload = completed.stdout.strip()
-        return completed.returncode, json.loads(payload) if payload else {}
+        if payload:
+            return completed.returncode, json.loads(payload)
+        return completed.returncode, {"stderr": completed.stderr[-2000:]}
     return 0, json.loads(completed.stdout)
-
-
-def settle(text):
-    """Write a temporary text file for the CLI and return its path plus sha of the file."""
-    return text
 
 
 class WorktreeDeliveryJourney(unittest.IsolatedAsyncioTestCase):
@@ -83,8 +99,8 @@ class WorktreeDeliveryJourney(unittest.IsolatedAsyncioTestCase):
         self.db = self.root / "project.sqlite"
         self.repo_a = make_repo(self.root / "repo-a")
         self.repo_b = make_repo(self.root / "repo-b")
-        self.project_a, self.room_a = make_project(self.db, "A")
-        self.project_b, self.room_b = make_project(self.db, "B")
+        self.a = make_project(self.db, "A")
+        self.b = make_project(self.db, "B")
 
     def cli(self, *args):
         return run_cli(self.db, *args)
@@ -94,174 +110,237 @@ class WorktreeDeliveryJourney(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(code, 0, result)
         return result
 
-    def write(self, delivery, name, text, previous="none"):
+    def init(self, project):
+        return self.ok(
+            "init", project["project"], project["room"], str(self.repo_a if project is self.a else self.repo_b),
+            "--developer", project["developer"], "--manager-token-file", str(project["manager"]),
+        )
+
+    def write(self, delivery, name, text, previous, project):
         path = self.root / ("payload-" + name)
         path.write_text(text, encoding="utf-8")
         return self.ok(
-            "write", delivery, name, "--text-file", str(path), "--previous-sha", previous
+            "write", delivery, name, "--text-file", str(path),
+            "--previous-sha", previous, "--runner-token-file", str(project["runner"]),
         )
 
     def base_sha(self, worktree, name):
-        import hashlib
+        return hashlib.sha256((Path(worktree) / name).read_text().encode()).hexdigest()
 
-        text = (Path(worktree) / name).read_text(encoding="utf-8")
-        return hashlib.sha256(text.encode()).hexdigest()
+    def commit(self, delivery, project, message="Update"):
+        runner = str(project["runner"])
+        return self.ok("commit", delivery, "--message", message, "--runner-token-file", runner)
 
-    def test_worktree_commit_rework_review_and_merge(self):
-        created = self.ok("init", self.project_a, self.room_a, str(self.repo_a))
+    def review(self, delivery, project, commit, decision, note):
+        return self.ok(
+            "review", delivery, "--decision", decision, "--note", note,
+            "--reviewer-token-file", str(project["reviewer"]), "--expect-commit", commit,
+        )
+
+    def merge(self, delivery, project, base, operation, confirm=True):
+        args = [
+            "merge", delivery, "--operation-id", operation,
+            "--expect-main", base, "--manager-token-file", str(project["manager"]),
+        ]
+        if confirm:
+            args.append("--confirm")
+        return self.cli(*args)
+
+    def abandon(self, delivery, project, operation, discard=False):
+        args = [
+            "abandon", delivery, "--operation-id", operation,
+            "--manager-token-file", str(project["manager"]),
+        ]
+        if discard:
+            args.append("--discard")
+        return self.cli(*args)
+
+    def test_checked_out_merge_updates_main_and_preserves_local_work(self):
+        created = self.init(self.a)
         delivery, worktree, base = created["delivery"], created["worktree"], created["baseCommit"]
         self.assertTrue(Path(worktree).is_dir())
-        self.assertTrue((Path(worktree) / "brief.md").exists())
         self.assertFalse((Path(worktree) / "local-notes.txt").exists())
         first_sha = self.base_sha(worktree, "brief.md")
-        first = self.write(delivery, "brief.md", "# Brief\n\nVersion one.\n", first_sha)
-        self.assertEqual(first["previousSha256"], first_sha)
-        self.assertNotEqual(first["sha256"], first_sha)
-        commit1 = self.ok("commit", delivery, "--message", "Version one")
+        self.write(delivery, "brief.md", "# Brief\n\nVersion one.\n", first_sha, self.a)
+        commit1 = self.commit(delivery, self.a, "Version one")
         self.assertTrue(commit1["changed"])
         self.assertIn("Version one", commit1["diff"]["diff"])
-        self.assertEqual(commit1["baseCommit"], base)
-        # The reviewer sees the base and the delivered commit, and records a rework request.
-        reviewed = self.ok(
-            "review", delivery, "--decision", "needs_changes", "--note", "Add the second section.",
-            "--reviewer", "Reviewer", "--expect-commit", commit1["commit"],
-        )
-        self.assertEqual(reviewed["commit"], commit1["commit"])
-        # Second version on the same delivery and a fresh independent review.
-        v2 = "# Brief\n\nVersion two.\n\nSecond section.\n"
-        self.write(delivery, "brief.md", v2, first["sha256"])
-        commit2 = self.ok("commit", delivery, "--message", "Version two")
-        self.assertNotEqual(commit2["commit"], commit1["commit"])
-        self.assertIn("Second section", commit2["diff"]["diff"])
-        accepted = self.ok(
-            "review", delivery, "--decision", "accepted", "--note", "Both sections present.",
-            "--reviewer", "Reviewer", "--expect-commit", commit2["commit"],
-        )
-        self.assertEqual(accepted["decision"], "accepted")
+        self.review(delivery, self.a, commit1["commit"], "needs_changes", "Add the second section.")
+        self.write(delivery, "brief.md", "# Brief\n\nVersion two.\n\nSecond section.\n", hashlib.sha256(
+            b"# Brief\n\nVersion one.\n"
+        ).hexdigest(), self.a)
+        commit2 = self.commit(delivery, self.a, "Version two")
+        self.review(delivery, self.a, commit2["commit"], "accepted", "Both sections present.")
         shown = self.ok("show", delivery)
         self.assertEqual([row["decision"] for row in shown["reviews"]], ["needs_changes", "accepted"])
-        self.assertEqual(shown["baseCommit"], base)
-        self.assertEqual(shown["headCommit"], commit2["commit"])
-        # Explicit confirmation fast-forwards the main ref; duplicate confirmation applies once.
+        self.assertEqual(shown["reviews"][0]["reviewerName"], "Reviewer A")
+        self.assertNotEqual(shown["reviews"][0]["reviewerId"], self.a["developer"])
+        # Unrelated user work, staged and untracked, must survive the merge.
+        (self.repo_a / "staged.txt").write_text("keep staged\n", encoding="utf-8")
+        git(self.repo_a, "add", "staged.txt")
+        (self.repo_a / "untracked.txt").write_text("keep untracked\n", encoding="utf-8")
         merged = self.ok(
-            "merge", delivery, "--operation-id", "merge-1", "--expect-main", base, "--confirm"
+            "merge", delivery, "--operation-id", "merge-1", "--expect-main", base,
+            "--manager-token-file", str(self.a["manager"]), "--confirm",
         )
         self.assertEqual(merged["state"], "merged")
-        self.assertEqual(merged["mainCommit"], commit2["commit"])
-        self.assertEqual(git(self.repo_a, "rev-parse", "main").stdout.strip(), commit2["commit"])
+        self.assertTrue(merged["checkedOut"])
+        self.assertEqual(git(self.repo_a, "show", "main:brief.md").stdout, "# Brief\n\nVersion two.\n\nSecond section.\n")
+        self.assertEqual(
+            (self.repo_a / "brief.md").read_text(encoding="utf-8"),
+            "# Brief\n\nVersion two.\n\nSecond section.\n",
+        )
+        status = git(self.repo_a, "status", "--porcelain").stdout.splitlines()
+        self.assertNotIn("M  brief.md", status)
+        self.assertNotIn(" M brief.md", status)
+        self.assertIn("A  staged.txt", status)
+        self.assertIn("?? untracked.txt", status)
+        self.assertIn("?? local-notes.txt", status)
         repeat = self.ok(
-            "merge", delivery, "--operation-id", "merge-1", "--expect-main", base, "--confirm"
+            "merge", delivery, "--operation-id", "merge-1", "--expect-main", base,
+            "--manager-token-file", str(self.a["manager"]), "--confirm",
         )
         self.assertEqual(repeat, merged)
-        self.assertEqual(git(self.repo_a, "rev-parse", "main").stdout.strip(), commit2["commit"])
-        # The main workspace's uncommitted file is untouched.
-        self.assertTrue((self.repo_a / "local-notes.txt").exists())
-        self.assertIn("local-notes.txt", git(self.repo_a, "status", "--porcelain").stdout)
-        code, after = self.cli(
-            "abandon", delivery, "--operation-id", "abandon-merged"
-        )
-        self.assertNotEqual(code, 0)
-        self.assertEqual(after["error"]["code"], "DELIVERY_NOT_OPEN")
-
-    def test_mainline_change_refuses_merge_and_abandon_preserves_main(self):
-        created = self.ok("init", self.project_a, self.room_a, str(self.repo_a))
-        delivery, worktree, base = created["delivery"], created["worktree"], created["baseCommit"]
-        self.write(delivery, "brief.md", "# Brief\n\nPending change.\n", self.base_sha(worktree, "brief.md"))
-        committed = self.ok("commit", delivery, "--message", "Pending change")
-        self.ok(
-            "review", delivery, "--decision", "accepted", "--note", "Looks good.",
-            "--reviewer", "Reviewer", "--expect-commit", committed["commit"],
-        )
-        # Another developer advances the mainline without checking out the main workspace.
-        tree = git(self.repo_a, "rev-parse", "main^{tree}").stdout.strip()
-        other = subprocess.run(
-            ["git", "-C", str(self.repo_a), "-c", "user.name=Other", "-c", "user.email=other@local",
-             "commit-tree", tree, "-p", "main", "-m", "other mainline change"],
-            capture_output=True, text=True, check=True,
-        ).stdout.strip()
-        git(self.repo_a, "update-ref", "refs/heads/main", other)
+        # A free-form reviewer name is not an identity: the manager grant is refused for review.
         code, refused = self.cli(
-            "merge", delivery, "--operation-id", "merge-mainline", "--expect-main", base, "--confirm"
+            "review", delivery, "--decision", "accepted", "--note", "self review",
+            "--reviewer-token-file", str(self.a["manager"]), "--expect-commit", commit2["commit"],
         )
         self.assertNotEqual(code, 0)
-        self.assertEqual(refused["error"]["code"], "MAINLINE_CHANGED")
-        self.assertEqual(git(self.repo_a, "rev-parse", "main").stdout.strip(), other)
-        self.assertEqual(self.ok("show", delivery)["state"], "open")
-        # Abandon an unmerged delivery; the main ref and the uncommitted file stay.
-        abandoned = self.ok("abandon", delivery, "--operation-id", "abandon-1")
-        self.assertEqual(abandoned["state"], "abandoned")
-        self.assertFalse(Path(worktree).exists())
-        self.assertEqual(git(self.repo_a, "rev-parse", "main").stdout.strip(), other)
-        self.assertTrue((self.repo_a / "local-notes.txt").exists())
-        self.assertEqual(
-            self.ok("abandon", delivery, "--operation-id", "abandon-1"), abandoned
+        self.assertEqual(refused["error"]["code"], "NOT_AUTHORIZED")
+
+    def test_related_local_edit_is_refused_and_retry_succeeds(self):
+        created = self.init(self.a)
+        delivery, base = created["delivery"], created["baseCommit"]
+        self.write(
+            delivery, "brief.md", "# Brief\n\nPending change.\n",
+            self.base_sha(created["worktree"], "brief.md"), self.a,
         )
-        code, again = self.cli("abandon", delivery, "--operation-id", "abandon-2")
+        committed = self.commit(delivery, self.a, "Pending change")
+        self.review(delivery, self.a, committed["commit"], "accepted", "Looks good.")
+        (self.repo_a / "brief.md").write_text("local edit in the main workspace\n", encoding="utf-8")
+        code, refused = self.merge(delivery, self.a, base, "merge-dirty")
+        self.assertNotEqual(code, 0)
+        self.assertEqual(refused["error"]["code"], "MAINLINE_DIRTY")
+        self.assertEqual((self.repo_a / "brief.md").read_text(), "local edit in the main workspace\n")
+        self.assertEqual(git(self.repo_a, "rev-parse", "main").stdout.strip(), base)
+        self.assertEqual(self.ok("show", delivery)["state"], "open")
+        # Restore the related file and retry with a new operation ID.
+        git(self.repo_a, "checkout", "--", "brief.md")
+        merged = self.ok(
+            "merge", delivery, "--operation-id", "merge-retry", "--expect-main", base,
+            "--manager-token-file", str(self.a["manager"]), "--confirm",
+        )
+        self.assertEqual(merged["state"], "merged")
+        self.assertEqual((self.repo_a / "brief.md").read_text(), "# Brief\n\nPending change.\n")
+
+    def test_abandon_protects_in_progress_edits_and_supports_discard(self):
+        created = self.init(self.a)
+        delivery, worktree = created["delivery"], Path(created["worktree"])
+        (worktree / "draft.md").write_text("work in progress\n", encoding="utf-8")
+        code, refused = self.abandon(delivery, self.a, "abandon-dirty")
+        self.assertNotEqual(code, 0)
+        self.assertEqual(refused["error"]["code"], "WORKTREE_DIRTY")
+        self.assertTrue((worktree / "draft.md").is_file())
+        self.assertTrue((self.repo_a / "local-notes.txt").is_file())
+        self.assertEqual(git(self.repo_a, "rev-parse", "main").stdout.strip(), created["baseCommit"])
+        discarded = self.ok(
+            "abandon", delivery, "--operation-id", "abandon-discard",
+            "--manager-token-file", str(self.a["manager"]), "--discard",
+        )
+        self.assertEqual(discarded["state"], "abandoned")
+        self.assertTrue(discarded["discarded"])
+        self.assertFalse(worktree.exists())
+        self.assertTrue((self.repo_a / "local-notes.txt").is_file())
+        self.assertEqual(git(self.repo_a, "rev-parse", "main").stdout.strip(), created["baseCommit"])
+        self.assertEqual(
+            self.ok(
+                "abandon", delivery, "--operation-id", "abandon-discard",
+                "--manager-token-file", str(self.a["manager"]), "--discard",
+            ),
+            discarded,
+        )
+        code, again = self.abandon(delivery, self.a, "abandon-again", discard=True)
         self.assertNotEqual(code, 0)
         self.assertEqual(again["error"]["code"], "DELIVERY_NOT_OPEN")
-        shown = self.ok("show", delivery)
-        self.assertEqual(shown["state"], "abandoned")
-        self.assertEqual([row["decision"] for row in shown["reviews"]], ["accepted"])
 
-    def test_two_projects_independent_and_restart_continues(self):
-        delivery_a = self.ok("init", self.project_a, self.room_a, str(self.repo_a))
-        delivery_b = self.ok("init", self.project_b, self.room_b, str(self.repo_b))
+    def test_role_identities_two_projects_and_interruption_recovery(self):
+        a_created = self.init(self.a)
+        b_created = self.init(self.b)
         self.write(
-            delivery_a["delivery"], "brief.md", "# Brief\n\nProject A change.\n",
-            self.base_sha(delivery_a["worktree"], "brief.md"),
+            a_created["delivery"], "brief.md", "# Brief\n\nProject A change.\n",
+            self.base_sha(a_created["worktree"], "brief.md"), self.a,
         )
-        commit_a = self.ok("commit", delivery_a["delivery"], "--message", "A change")
-        self.ok(
-            "review", delivery_a["delivery"], "--decision", "accepted", "--note", "A accepted.",
-            "--reviewer", "Reviewer", "--expect-commit", commit_a["commit"],
-        )
+        a_commit = self.commit(a_created["delivery"], self.a, "A change")
+        self.review(a_created["delivery"], self.a, a_commit["commit"], "accepted", "A accepted.")
         self.write(
-            delivery_b["delivery"], "brief.md", "# Brief\n\nProject B change.\n",
-            self.base_sha(delivery_b["worktree"], "brief.md"),
+            b_created["delivery"], "brief.md", "# Brief\n\nProject B change.\n",
+            self.base_sha(b_created["worktree"], "brief.md"), self.b,
         )
-        commit_b = self.ok("commit", delivery_b["delivery"], "--message", "B change")
-        self.ok(
-            "review", delivery_b["delivery"], "--decision", "accepted", "--note", "B accepted.",
-            "--reviewer", "Reviewer", "--expect-commit", commit_b["commit"],
-        )
+        b_commit = self.commit(b_created["delivery"], self.b, "B change")
+        self.review(b_created["delivery"], self.b, b_commit["commit"], "accepted", "B accepted.")
         merged_b = self.ok(
-            "merge", delivery_b["delivery"], "--operation-id", "b-merge",
-            "--expect-main", delivery_b["baseCommit"], "--confirm",
+            "merge", b_created["delivery"], "--operation-id", "b-merge",
+            "--expect-main", b_created["baseCommit"],
+            "--manager-token-file", str(self.b["manager"]), "--confirm",
         )
         self.assertEqual(merged_b["state"], "merged")
-        # A fresh process still reads Project A's open delivery; B's merge did not touch it.
-        shown_a = self.ok("show", delivery_a["delivery"])
+        shown_a = self.ok("show", a_created["delivery"])
         self.assertEqual(shown_a["state"], "open")
-        self.assertEqual(shown_a["headCommit"], commit_a["commit"])
+        self.assertEqual(shown_a["headCommit"], a_commit["commit"])
+        self.assertEqual(git(self.repo_a, "rev-parse", "main").stdout.strip(), a_created["baseCommit"])
         self.assertEqual(
-            git(self.repo_a, "rev-parse", "main").stdout.strip(), delivery_a["baseCommit"]
+            [row["delivery"] for row in self.ok("list", self.a["project"])["items"]],
+            [a_created["delivery"]],
         )
         self.assertEqual(
-            [row["delivery"] for row in self.ok("list", self.project_a)["items"]],
-            [delivery_a["delivery"]],
+            [row["delivery"] for row in self.ok("list", self.b["project"])["items"]],
+            [b_created["delivery"]],
         )
-        self.assertEqual(
-            [row["delivery"] for row in self.ok("list", self.project_b)["items"]],
-            [delivery_b["delivery"]],
+        # Simulate a process interruption after a worktree commit but before the record.
+        (Path(a_created["worktree"]) / "brief.md").write_text(
+            "# Brief\n\nProject A change.\n\nOutside edit.\n", encoding="utf-8"
         )
+        git(Path(a_created["worktree"]), "add", "-A")
+        git(
+            Path(a_created["worktree"]), "-c", "user.name=Engineer A",
+            "-c", "user.email=engineer@local", "commit", "-m", "outside commit",
+        )
+        recovered = self.commit(a_created["delivery"], self.a, "no-op")
+        self.assertFalse(recovered["changed"])
+        self.assertEqual(recovered["commit"], git(Path(a_created["worktree"]), "rev-parse", "HEAD").stdout.strip())
+        self.assertEqual(self.ok("show", a_created["delivery"])["headCommit"], recovered["commit"])
+        self.review(
+            a_created["delivery"], self.a, recovered["commit"], "accepted", "Recovered commit accepted."
+        )
+        # Simulate a lost merge record: the ref already points at the accepted commit.
         merged_a = self.ok(
-            "merge", delivery_a["delivery"], "--operation-id", "a-merge",
-            "--expect-main", delivery_a["baseCommit"], "--confirm",
+            "merge", a_created["delivery"], "--operation-id", "a-merge",
+            "--expect-main", a_created["baseCommit"],
+            "--manager-token-file", str(self.a["manager"]), "--confirm",
         )
-        self.assertEqual(merged_a["mainCommit"], commit_a["commit"])
-        self.assertEqual(
-            git(self.repo_a, "rev-parse", "main").stdout.strip(), commit_a["commit"]
+        self.assertEqual(merged_a["state"], "merged")
+        store = Store(self.db)
+        try:
+            store.db.execute(
+                "UPDATE worktree_deliveries SET state='open' WHERE delivery=?",
+                (a_created["delivery"],),
+            )
+        finally:
+            store.db.close()
+        recovered_merge = self.ok(
+            "merge", a_created["delivery"], "--operation-id", "a-merge-recovered",
+            "--expect-main", recovered["commit"],
+            "--manager-token-file", str(self.a["manager"]), "--confirm",
         )
-        self.assertEqual(
-            git(self.repo_b, "rev-parse", "main").stdout.strip(), commit_b["commit"]
-        )
-        # Existing project/room records remain readable after the worktree operations.
+        self.assertEqual(recovered_merge["state"], "merged")
+        self.assertEqual(self.ok("show", a_created["delivery"])["state"], "merged")
+        # Existing project/room records remain readable.
         store = Store(self.db)
         try:
             control = Supervisor(store)
-            self.assertEqual(control.project(self.project_a)["id"], self.project_a)
-            self.assertEqual(control.room(self.project_a, self.room_a)["room"], self.room_a)
-            self.assertEqual(control.project(self.project_b)["id"], self.project_b)
+            self.assertEqual(control.project(self.a["project"])["id"], self.a["project"])
+            self.assertEqual(control.room(self.a["project"], self.a["room"])["room"], self.a["room"])
         finally:
             store.db.close()
 

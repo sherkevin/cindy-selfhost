@@ -62,7 +62,7 @@ FORBIDDEN_CONFIG_FIELDS = frozenset({
 PROVIDER_FIELDS = frozenset({"label", "engine", "credentialEnv"})
 SHARE_FIELDS = frozenset({"shareId", "ownerAccountId", "providerId", "models", "status", "expiresAt", "members"})
 MEMBER_FIELDS = frozenset({"memberId", "status", "expiresAt", "revokedAt", "grantedAt", "budget"})
-BUDGET_FIELDS = frozenset({"unit", "limit", "windowDays"})
+BUDGET_FIELDS = frozenset({"kind", "unit", "limit", "windowDays"})
 
 
 class ShareError(Exception):
@@ -170,6 +170,43 @@ def _read_config(path: str | os.PathLike[str]) -> dict[str, Any]:
 def _validate_budget(raw: Any) -> dict[str, Any]:
     if isinstance(raw, (int, float)) and not isinstance(raw, bool):
         raw = {"limit": raw}
+    if isinstance(raw, Mapping) and raw.get("basis") == "member-input-output-7d":
+        allowed = {"kind", "basis", "enabled", "recommendedModel", "rules", "windowDays"}
+        if set(raw) - allowed:
+            raise ShareError("SHARE_CONFIG_INVALID", "ratio member budget has unsupported fields")
+        if not isinstance(raw.get("enabled"), bool):
+            raise ShareError("SHARE_CONFIG_INVALID", "ratio member budget requires enabled")
+        recommended = raw.get("recommendedModel")
+        if recommended is not None and (not isinstance(recommended, str) or not MODEL_ID_RE.fullmatch(recommended)):
+            raise ShareError("SHARE_CONFIG_INVALID", "ratio recommendedModel is invalid")
+        rules = raw.get("rules")
+        if not isinstance(rules, list) or len(rules) > 32:
+            raise ShareError("SHARE_CONFIG_INVALID", "ratio member budget rules are invalid")
+        normalized_rules = []
+        seen_ids: set[str] = set()
+        seen_models: set[str] = set()
+        for rule in rules:
+            if not isinstance(rule, Mapping) or set(rule) - {"id", "models", "maxPercent"}:
+                raise ShareError("SHARE_CONFIG_INVALID", "ratio budget rule is invalid")
+            rid = rule.get("id")
+            models = rule.get("models")
+            percent = rule.get("maxPercent")
+            if not isinstance(rid, str) or not rid or len(rid) > 64 or rid in seen_ids:
+                raise ShareError("SHARE_CONFIG_INVALID", "ratio budget rule id is invalid")
+            if not isinstance(models, list) or len(models) != 1 or not isinstance(models[0], str):
+                raise ShareError("SHARE_CONFIG_INVALID", "ratio budget rule must name one model")
+            model = _model_id(models[0])
+            if model in seen_models:
+                raise ShareError("SHARE_CONFIG_INVALID", "ratio budget rule models must be unique")
+            if isinstance(percent, bool) or not isinstance(percent, int) or not 1 <= percent <= 100:
+                raise ShareError("SHARE_CONFIG_INVALID", "ratio maxPercent must be 1-100")
+            seen_ids.add(rid); seen_models.add(model)
+            normalized_rules.append({"id": rid, "models": [model], "maxPercent": percent})
+        window_days = raw.get("windowDays", 7)
+        if isinstance(window_days, bool) or not isinstance(window_days, int) or not 1 <= window_days <= MAX_WINDOWS_DAYS:
+            raise ShareError("SHARE_CONFIG_INVALID", f"budget windowDays must be 1-{MAX_WINDOWS_DAYS}")
+        return {"kind": "ratio", "basis": "member-input-output-7d", "enabled": raw["enabled"],
+                "recommendedModel": recommended, "rules": normalized_rules, "windowDays": window_days}
     if isinstance(raw, Mapping):
         alias = next((name for name in ("limitTokens", "limitUsd", "limitCny") if name in raw), None)
         if alias is not None and "limit" not in raw:
@@ -196,7 +233,7 @@ def _validate_budget(raw: Any) -> dict[str, Any]:
     window_days = raw.get("windowDays", 7)
     if isinstance(window_days, bool) or not isinstance(window_days, int) or not 1 <= window_days <= MAX_WINDOWS_DAYS:
         raise ShareError("SHARE_CONFIG_INVALID", f"budget windowDays must be 1-{MAX_WINDOWS_DAYS}")
-    return {"unit": unit, "limit": limit, "windowDays": window_days}
+    return {"kind": "absolute", "unit": unit, "limit": limit, "windowDays": window_days}
 
 
 def _validate_member(raw: Any) -> dict[str, Any]:
@@ -630,6 +667,32 @@ def _sum_usage(
     return {"available": True, "used": round(used_money, 12), "windowStart": start, "windowEnd": end, "unknown": False}
 
 
+def _sum_model_usage(
+    connection: sqlite3.Connection | None,
+    share_id: str,
+    member_id: str,
+    now: datetime,
+    window_days: int,
+) -> dict[str, Any]:
+    start, end = _window(now, window_days)
+    if connection is None:
+        return {"available": True, "models": {}, "total": 0, "windowStart": start, "windowEnd": end}
+    rows = connection.execute(
+        "SELECT model,input_tokens,output_tokens FROM share_receipts "
+        "WHERE share_id=? AND member_id=? AND status='billed' AND at>=? AND at<?",
+        (share_id, member_id, start, end),
+    ).fetchall()
+    models: dict[str, int] = {}
+    total = 0
+    for row in rows:
+        if row["input_tokens"] is None or row["output_tokens"] is None:
+            return {"available": False, "models": {}, "total": None, "windowStart": start, "windowEnd": end}
+        amount = int(row["input_tokens"]) + int(row["output_tokens"])
+        models[row["model"]] = models.get(row["model"], 0) + amount
+        total += amount
+    return {"available": True, "models": models, "total": total, "windowStart": start, "windowEnd": end}
+
+
 def _budget_status(
     share: Mapping[str, Any],
     member: Mapping[str, Any],
@@ -637,6 +700,31 @@ def _budget_status(
     now: datetime,
 ) -> dict[str, Any]:
     budget = member["budget"]
+    if budget.get("kind") == "ratio":
+        usage = _sum_model_usage(connection, share["shareId"], member["memberId"], now, budget["windowDays"])
+        available = usage["available"]
+        total = usage["total"]
+        rules = []
+        for rule in budget["rules"]:
+            model = rule["models"][0]
+            tokens = usage["models"].get(model) if available else None
+            percent = (tokens / total * 100) if (available and total and tokens is not None) else None
+            would_block = budget["enabled"] and rule["maxPercent"] < 100 and (
+                total is None or (total > 0 and tokens is not None and tokens * 100 >= total * rule["maxPercent"])
+            )
+            rules.append({
+                "id": rule["id"], "models": list(rule["models"]), "tokens": tokens,
+                "usedPercent": percent, "limitPercent": rule["maxPercent"],
+                "wouldBlock": bool(would_block), "blocked": bool(would_block),
+            })
+        return {
+            "kind": "ratio", "basis": "member-input-output-7d", "enabled": budget["enabled"],
+            "unit": "ratio", "limit": None, "used": total, "remaining": None,
+            "windowDays": budget["windowDays"], "windowStart": usage["windowStart"],
+            "windowEnd": usage["windowEnd"], "available": available, "blocked": any(rule["blocked"] for rule in rules),
+            "totalTokens": total, "modelUsage": [{"model": key, "tokens": value} for key, value in sorted(usage["models"].items())],
+            "rules": rules, "recommendedModel": budget.get("recommendedModel"),
+        }
     usage = _sum_usage(connection, share["shareId"], member["memberId"], budget["unit"], now, budget["windowDays"])
     available = usage["available"]
     used = usage["used"]
@@ -796,7 +884,16 @@ def select(
                     category="selection_invalid",
                     detail="missing token or cost facts; refusing a new request",
                 )
-            if budget["blocked"]:
+            if budget.get("kind") == "ratio":
+                rule = next((item for item in budget["rules"] if model in item["models"]), None)
+                if rule is not None and rule["blocked"]:
+                    raise ShareError(
+                        "MEMBER_BUDGET_EXCEEDED",
+                        "member model ratio limit is reached",
+                        category="selection_invalid",
+                        detail=f"model={model} usedPercent={rule['usedPercent']} limitPercent={rule['limitPercent']}",
+                    )
+            elif budget["blocked"]:
                 raise ShareError(
                     "MEMBER_BUDGET_EXCEEDED",
                     "member model budget is exhausted",
@@ -940,7 +1037,7 @@ def record(
     if billed:
         if not isinstance(input_tokens, int) or not isinstance(output_tokens, int) or input_tokens < 0 or output_tokens < 0:
             raise ShareError("TOKENS_REQUIRED", "billed receipt must contain input and output token counts", category="config_invalid")
-        if budget["unit"] != "tokens":
+        if budget.get("kind") != "ratio" and budget["unit"] != "tokens":
             if claimed_cost is None:
                 raise ShareError("COST_REQUIRED", "cost budget requires a reported actual cost in its currency", category="config_invalid")
             if claimed_cost["currency"] != budget["unit"]:
@@ -979,7 +1076,7 @@ def record(
                         "budget": _budget_status(share, member, connection, now),
                     }
                 raise ShareError("RECEIPT_CONFLICT", "a different receipt for this task round already exists", category="config_invalid")
-        if billed:
+        if billed and budget.get("kind") != "ratio":
             current = _budget_status(share, member, connection, now)
             if not current["available"]:
                 raise ShareError("BUDGET_UNAVAILABLE", "member budget cannot be determined", category="selection_invalid")

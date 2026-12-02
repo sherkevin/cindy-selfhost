@@ -16,7 +16,7 @@
 | --- | --- | --- |
 | `docs/product-rules/provider-sharing.md` | 分享者/成员/申请/模型授权/撤销/用量归属的产品语义 | 只交付 selfhost JSON/CLI；不接入 Desktop 申请审批、relay、账号池或远程执行 |
 | `docs/product-rules/provider-sharing-direct-execution.md` | 授权代次、显式成员、撤销/到期和远端 route 的边界 | 不实现 device-link/WebRTC/远程主机，只返回 route 描述 |
-| `docs/provider-share-member-budget.md` | 成员预算按已记录输入+输出 token、缓存排除、窗口、失败不补账 | 采用**显式绝对预算**（token 或 USD/CNY）而不是上游百分比规则；窗口按 UTC 自然日（自托管简化），见 §7 |
+| `docs/provider-share-member-budget.md` | 成员预算按已记录输入+输出 token、缓存排除、窗口、失败不补账 | 同时支持显式绝对预算（token 或 USD/CNY）和上游 `basis: member-input-output-7d` 百分比规则；窗口按 UTC 自然日（自托管简化），见 §4 |
 | `apps/desktop/src/shared/providerShareBudget.ts`、`providerShareBudgetCalculation.ts`、`providerShareBudgetService.ts` | 预算 basis、阈值、空账本、不可用账本和首次请求语义 | 代码为 Python 标准库投影，不复制 Electron/TypeScript 运行时代码 |
 | `selfhost/models/model_groups.py` | 显式模型 allowlist、模型/引擎字段、无默认回退 | 供应商分享直接按 share 的模型 allowlist 校验，不复用 group 的自动切换 |
 | `selfhost/models/usage_ledger.py` | 回执字段归一化、token/cost/去重和脱敏 | 分享账本只保留 share/member 所需的账本字段，独立 SQLite 文件 |
@@ -61,8 +61,13 @@
 - `models` 是分享的显式 allowlist；没有默认模型、目录扩展或跨分享回退。
 - 成员 `status` 为 `active` / `paused` / `revoked`；`expiresAt` 到期即拒绝新的
   select/record（失败审计仍可按 §5 记录，但不扣预算）。
-- `budget.unit` 为 `tokens` 或 `USD`/`CNY`，`limit` 是非负整数/金额，
-  `windowDays` 1–31；兼容 `limitTokens`/`limitUsd`/`limitCny` 别名。
+- `budget` 有两种形式：
+  - 绝对预算：`{"kind":"absolute","unit":"tokens|USD|CNY","limit":N,"windowDays":7}`；
+    兼容 `limitTokens`/`limitUsd`/`limitCny` 别名。
+  - 上游成员占比规则：`{"basis":"member-input-output-7d","enabled":true,
+    "recommendedModel":"model-b","rules":[{"id":"r","models":["model-a"],
+    "maxPercent":80}]}`；每个模型单独规则，1–100，100 表示不限制。
+- `windowDays` 1–31；上游占比规则固定使用 7 天。
 - 所有者自身用 `--account <owner>` 可走 owner route；owner 不受成员预算限制。
 
 ## 3. CLI
@@ -112,11 +117,17 @@ source 和 authorization，不返回 provider key 或 endpoint。预算拒绝退
 
 ## 4. 预算口径
 
-- `tokens`：只计算已入账、状态为 `billed` 的 receipt 的
+- `tokens` 绝对预算：只计算已入账、状态为 `billed` 的 receipt 的
   `inputTokens + outputTokens`；缓存读取/写入不参与（沿用上游 member-budget）。
-- `USD`/`CNY`：只计算 receipt 的 **reported actual cost**，且币种必须一致；
+- `USD`/`CNY` 绝对预算：只计算 receipt 的 **reported actual cost**，且币种必须一致；
   估算值、缺失成本或未知币种不会当成零，也无法证明时返回
   `COST_REQUIRED`/`COST_CURRENCY_MISMATCH`/`BUDGET_UNAVAILABLE`。
+- 上游 `ratio` 规则：按同一成员、同一分享、同一模型在窗口内的
+  input+output token 占该成员全部模型 input+output 的百分比判断；达到或超过
+  `maxPercent` 时阻止该模型的 **下一次 select**，已完成请求仍可 record（后付费），
+  其他模型不受影响；无记录时允许首次请求，不可用账本 fail closed。
+- 绝对预算在 `select` 前和 `record` 事务内都检查；ratio 在 `select` 检查、
+  `record` 只入账。
 - 窗口按 `windowDays` 个 UTC 自然日（今天及之前 N-1 天），`windowStart`/
   `windowEnd` 随结果返回；上游桌面使用本地时区，本席是自托管替代口径。
 - 无记录时 used=0，允许首次请求；记录后 used 达到或超过 limit 时，下一次
@@ -146,9 +157,9 @@ source 和 authorization，不返回 provider key 或 endpoint。预算拒绝退
   CLI/JSON 的授权、预算、回执和本地持久化。
 - 分享 route 是凭证无关的描述；调用方必须在本进程/适配层用 owner-local
   凭证执行，本模块不提供远端凭据转移或网络服务。
-- 上游的百分比 member-budget（`basis: member-input-output-7d` + rules）和
-  Desktop 的实时准入 hook 未在本席实现；本席用显式绝对预算和 CLI 的
-  select/record 边界表达同一安全目标。若共享核心聊天接口需要 profile/share
-  路由，须另行提交明确契约，不改其他席文件。
+- 上游的 Desktop 实时准入 hook 未在本席实现；本席用 CLI 的 select/record
+  边界表达同一安全目标。百分比 budget 规则已实现，但桌面实时拦截/恢复和
+  recommendation UI 未验证。若共享核心聊天接口需要 profile/share 路由，
+  须另行提交明确契约，不改其他席文件。
 - 不新增第三方依赖；复用 Python 标准库、现有 `usage_ledger` 字段和
   `model_groups`/`model_config` 的模型身份/路由约定。

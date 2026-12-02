@@ -259,6 +259,37 @@ class BudgetTests(ShareBase):
         self.assertEqual(denied["code"], "MEMBER_REVOKED")
         self.assertEqual(self.status()["budget"]["used"], 15)
 
+    def test_upstream_ratio_budget_is_supported(self) -> None:
+        document = {
+            "schemaVersion": 1,
+            "providers": {"prov-a": {"label": "Synthetic provider", "engine": "claude-code",
+                                     "credentialEnv": ENV_NAME}},
+            "shares": [{
+                "shareId": "share-a", "ownerAccountId": "owner-a", "providerId": "prov-a",
+                "models": ["model-a", "model-b"],
+                "members": [{
+                    "memberId": "member-a",
+                    "budget": {
+                        "basis": "member-input-output-7d", "enabled": True,
+                        "recommendedModel": "model-b",
+                        "rules": [{"id": "rule-a", "models": ["model-a"], "maxPercent": 50}],
+                    },
+                }],
+            }],
+        }
+        self.config.write_text(json.dumps(document))
+        self.record("ratio-a", input_tokens=60, output_tokens=0)
+        self.record("ratio-b", model="model-b", input_tokens=40, output_tokens=0)
+        denied = self.select_error(model="model-a")
+        self.assertEqual(denied["code"], "MEMBER_BUDGET_EXCEEDED")
+        allowed = self.select(model="model-b")
+        self.assertEqual(allowed["authorization"]["kind"], "ratio")
+        status = self.status()
+        self.assertEqual(status["budget"]["kind"], "ratio")
+        self.assertEqual(status["budget"]["totalTokens"], 100)
+        self.assertEqual(status["budget"]["rules"][0]["limitPercent"], 50)
+        self.assertTrue(status["budget"]["rules"][0]["blocked"])
+
     def test_missing_tokens_are_not_zero_and_fail_closed(self) -> None:
         self.make_share()
         error = self.record("no-token", input_tokens=None, output_tokens=None, expect=2)
@@ -419,7 +450,7 @@ class ReceiptShapeTests(ShareBase):
             }],
         })
         self.assertEqual(document["shares"][0]["members"][0]["budget"],
-                         {"unit": "tokens", "limit": 10, "windowDays": 7})
+                         {"kind": "absolute", "unit": "tokens", "limit": 10, "windowDays": 7})
 
     def test_invalid_config_and_unknown_provider_are_rejected(self) -> None:
         self.make_share()

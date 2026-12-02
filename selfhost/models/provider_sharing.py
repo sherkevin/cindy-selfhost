@@ -21,7 +21,9 @@ hosted subset).  Missing usage or missing cost is never treated as zero.
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import hmac
 import json
 import math
 import os
@@ -145,6 +147,76 @@ def _text(value: Any, label: str, limit: int = 128) -> str:
     if re.search(r"[\x00-\x1f\x7f]", value):
         raise ShareError("SHARE_CONFIG_INVALID", f"{label} is invalid")
     return value
+
+
+AUTH_KEY_BYTES = 32
+AUTH_TOKEN_MAX = 8192
+PRINCIPAL_TTL_SECONDS = 300
+
+
+def _b64(value: bytes) -> str:
+    return base64.urlsafe_b64encode(value).decode("ascii").rstrip("=")
+
+
+def _unb64(value: str) -> bytes:
+    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+
+
+def _load_auth_key(path: str | os.PathLike[str]) -> bytes:
+    target = Path(path).expanduser()
+    try:
+        info = target.stat()
+    except OSError as exc:
+        raise ShareError("AUTH_KEY_UNREADABLE", "trusted execution key is unavailable") from None
+    if not target.is_file() or target.is_symlink() or info.st_size < AUTH_KEY_BYTES or info.st_size > 4096:
+        raise ShareError("AUTH_KEY_INVALID", "trusted execution key must be a 32-4096 byte regular file")
+    if stat_mode := (info.st_mode & 0o777):
+        if stat_mode & 0o077:
+            raise ShareError("AUTH_KEY_PERMISSIONS", "trusted execution key must be private (chmod 600)")
+    try:
+        return target.read_bytes()
+    except OSError:
+        raise ShareError("AUTH_KEY_UNREADABLE", "trusted execution key is unreadable") from None
+
+
+def _sign_token(key: bytes, payload: Mapping[str, Any]) -> str:
+    body = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    signature = hmac.new(key, body, hashlib.sha256).digest()
+    return "v1." + _b64(body) + "." + _b64(signature)
+
+
+def _verify_token(key: bytes, token: str, *, kind: str, now: datetime, allow_expired: bool = False) -> dict[str, Any]:
+    if not isinstance(token, str) or len(token) > AUTH_TOKEN_MAX or not token.startswith("v1."):
+        raise ShareError("AUTHENTICATION_FAILED", "trusted execution token is invalid", category="selection_invalid")
+    parts = token.split(".")
+    if len(parts) != 3:
+        raise ShareError("AUTHENTICATION_FAILED", "trusted execution token is invalid", category="selection_invalid")
+    try:
+        body = _unb64(parts[1])
+        signature = _unb64(parts[2])
+        payload = json.loads(body)
+    except (ValueError, UnicodeError, json.JSONDecodeError):
+        raise ShareError("AUTHENTICATION_FAILED", "trusted execution token is invalid", category="selection_invalid") from None
+    if not isinstance(payload, dict) or payload.get("kind") != kind or payload.get("version") != 1:
+        raise ShareError("AUTHENTICATION_FAILED", "trusted execution token has an unexpected kind", category="selection_invalid")
+    if not hmac.compare_digest(signature, hmac.new(key, body, hashlib.sha256).digest()):
+        raise ShareError("AUTHENTICATION_FAILED", "trusted execution token signature is invalid", category="selection_invalid")
+    for field in ("shareId", "model", "expiresAt"):
+        if not isinstance(payload.get(field), str):
+            raise ShareError("AUTHENTICATION_FAILED", "trusted execution token is incomplete", category="selection_invalid")
+    if kind == "principal" and not isinstance(payload.get("accountId"), str):
+        raise ShareError("AUTHENTICATION_FAILED", "principal account is missing", category="selection_invalid")
+    if kind == "execution" and not isinstance(payload.get("memberId"), str):
+        raise ShareError("AUTHENTICATION_FAILED", "execution member is missing", category="selection_invalid")
+    try:
+        expires = datetime.fromisoformat(payload["expiresAt"].replace("Z", "+00:00"))
+    except ValueError:
+        raise ShareError("AUTHENTICATION_FAILED", "trusted execution token expiry is invalid", category="selection_invalid") from None
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    if not allow_expired and expires <= now:
+        raise ShareError("AUTHENTICATION_EXPIRED", "trusted execution token has expired", category="selection_invalid")
+    return payload
 
 
 def _base_config() -> dict[str, Any]:
@@ -806,18 +878,84 @@ def _audit(
         connection.close()
 
 
+def issue_principal(
+    config_path: str | os.PathLike[str],
+    auth_key_path: str | os.PathLike[str],
+    *,
+    account_id: str,
+    share_id: str,
+    model: str,
+    expires_at: Any = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Issue a short-lived authenticated-account principal token.
+
+    This is the synthetic stand-in for the account authentication service.  A
+    real deployment must replace it with the authenticated login boundary; the
+    key is owner-local and is never returned or placed in the state ledger.
+    """
+    now = now or _utcnow()
+    account = _safe_id(account_id, "account id", required=True)
+    share_id = _safe_id(share_id, "share id", required=True)
+    assert account is not None and share_id is not None
+    document = _read_config(config_path)
+    share = _find_share(document, share_id)
+    if model not in share["models"]:
+        raise ShareError("MODEL_NOT_SHARED", "model is not in this share's explicit allowlist", category="selection_invalid")
+    if account != share["ownerAccountId"]:
+        _find_member(share, account)
+    expiry = _parse_time(expires_at, "principal expiresAt") or _iso(now + timedelta(minutes=5))
+    try:
+        expiry_dt = datetime.fromisoformat(expiry.replace("Z", "+00:00"))
+    except ValueError:
+        raise ShareError("SHARE_CONFIG_INVALID", "principal expiresAt is invalid") from None
+    if expiry_dt <= now:
+        raise ShareError("AUTHENTICATION_EXPIRED", "principal expiry is not in the future", category="selection_invalid")
+    key = _load_auth_key(auth_key_path)
+    token = _sign_token(key, {
+        "version": 1, "kind": "principal", "accountId": account,
+        "shareId": share_id, "providerId": share["providerId"], "model": model, "expiresAt": expiry,
+        "issuedAt": _iso(now),
+    })
+    return {
+        "schemaVersion": SHARE_SCHEMA_VERSION,
+        "interfaceVersion": SHARE_INTERFACE_VERSION,
+        "ok": True,
+        "principal": token,
+        "accountId": account,
+        "shareId": share_id,
+        "model": model,
+        "expiresAt": expiry,
+    }
+
+
 def status(
     config_path: str | os.PathLike[str],
     state_path: str | os.PathLike[str],
     *,
     share_id: str,
     member_id: str | None = None,
+    account_id: str | None = None,
+    principal_token: str | None = None,
+    auth_key_path: str | os.PathLike[str] | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     now = now or _utcnow()
     document = _read_config(config_path)
     share = _find_share(document, share_id)
     provider = document["providers"][share["providerId"]]
+    if principal_token is not None:
+        if auth_key_path is None:
+            raise ShareError("AUTH_KEY_REQUIRED", "status with a principal requires --auth-key", category="config_invalid")
+        claims = _verify_token(_load_auth_key(auth_key_path), principal_token, kind="principal", now=now)
+        if claims["shareId"] != share_id:
+            raise ShareError("AUTHENTICATION_MISMATCH", "principal share does not match", category="selection_invalid")
+        member_id = _safe_id(claims["accountId"], "account id", required=True)
+        account_id = None
+    elif member_id is not None:
+        raise ShareError("AUTHENTICATION_REQUIRED", "member status requires an authenticated principal", category="selection_invalid")
+    elif account_id is not None and account_id != share["ownerAccountId"]:
+        raise ShareError("AUTHENTICATION_REQUIRED", "member status requires an authenticated principal", category="selection_invalid")
     connection = _open_state(state_path, create=False)
     try:
         if member_id is None:
@@ -859,17 +997,36 @@ def select(
     model: str,
     member_id: str | None = None,
     account_id: str | None = None,
+    principal_token: str | None = None,
+    auth_key_path: str | os.PathLike[str] | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     now = now or _utcnow()
     document = _read_config(config_path)
-    share, member, role = _resolve(
+    share = _find_share(document, share_id)
+    provider = document["providers"][share["providerId"]]
+    key: bytes | None = None
+    if principal_token is not None:
+        if auth_key_path is None:
+            raise ShareError("AUTH_KEY_REQUIRED", "select with a principal requires --auth-key", category="config_invalid")
+        key = _load_auth_key(auth_key_path)
+        claims = _verify_token(key, principal_token, kind="principal", now=now)
+        if claims["shareId"] != share_id:
+            raise ShareError("AUTHENTICATION_MISMATCH", "principal share does not match", category="selection_invalid")
+        if member_id is not None or (account_id is not None and account_id != claims["accountId"]):
+            raise ShareError("AUTHENTICATION_MISMATCH", "caller identity does not match the principal", category="selection_invalid")
+        member_id = _safe_id(claims["accountId"], "account id", required=True)
+        account_id = None
+    elif member_id is not None:
+        raise ShareError("AUTHENTICATION_REQUIRED", "member select requires an authenticated principal", category="selection_invalid")
+    elif account_id is not None and account_id != share["ownerAccountId"]:
+        raise ShareError("AUTHENTICATION_REQUIRED", "member select requires an authenticated principal", category="selection_invalid")
+    _share, member, role = _resolve(
         document, None, share_id=share_id, member_id=member_id, account_id=account_id,
         now=now, require_member=False,
     )
     if model not in share["models"]:
         raise ShareError("MODEL_NOT_SHARED", "model is not in this share's explicit allowlist", category="selection_invalid")
-    provider = document["providers"][share["providerId"]]
     connection = _open_state(state_path, create=False)
     try:
         resolved_member_id = member["memberId"] if member is not None else None
@@ -902,6 +1059,17 @@ def select(
                 )
         else:
             authorization.update({"unit": None, "limit": None, "used": None, "remaining": None, "exempt": "owner"})
+        ticket = None
+        if member is not None:
+            assert key is not None
+            ticket_expiry = _iso(now + timedelta(minutes=5))
+            ticket = _sign_token(key, {
+                "version": 1, "kind": "execution", "shareId": share["shareId"],
+                "memberId": member["memberId"], "accountId": member["memberId"],
+                "providerId": share["providerId"], "model": model,
+                "admittedAt": _iso(now), "expiresAt": ticket_expiry,
+            })
+            authorization["ticketExpiresAt"] = ticket_expiry
         return {
             "schemaVersion": SHARE_SCHEMA_VERSION,
             "interfaceVersion": SHARE_INTERFACE_VERSION,
@@ -913,6 +1081,7 @@ def select(
             "model": model,
             "credential": {"source": "shared-provider", "present": True, "ownerLocalOnly": True},
             "authorization": authorization,
+            "executionTicket": ticket,
             "route": {"kind": "provider-share", "shareId": share["shareId"], "memberId": resolved_member_id},
         }
     finally:
@@ -986,15 +1155,38 @@ def record(
     state_path: str | os.PathLike[str],
     *,
     share_id: str,
-    member_id: str,
+    member_id: str | None = None,
     receipt: Mapping[str, Any] | None = None,
     receipt_file: str | os.PathLike[str] | None = None,
     model: str | None = None,
     receipt_id: str | None = None,
     status_value: str | None = None,
+    principal_token: str | None = None,
+    execution_ticket: str | None = None,
+    auth_key_path: str | os.PathLike[str] | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     now = now or _utcnow()
+    claims: Mapping[str, Any] | None = None
+    if execution_ticket is not None:
+        if auth_key_path is None:
+            raise ShareError("AUTH_KEY_REQUIRED", "execution ticket requires --auth-key", category="config_invalid")
+        claims = _verify_token(_load_auth_key(auth_key_path), execution_ticket, kind="execution", now=now, allow_expired=True)
+        if claims["shareId"] != share_id:
+            raise ShareError("AUTHENTICATION_MISMATCH", "execution ticket share does not match", category="selection_invalid")
+        member_id = _safe_id(claims["memberId"], "member id", required=True)
+        model = _safe_id(claims["model"], "model", required=True)
+    elif principal_token is not None:
+        if auth_key_path is None:
+            raise ShareError("AUTH_KEY_REQUIRED", "principal requires --auth-key", category="config_invalid")
+        claims = _verify_token(_load_auth_key(auth_key_path), principal_token, kind="principal", now=now, allow_expired=True)
+        if claims["shareId"] != share_id:
+            raise ShareError("AUTHENTICATION_MISMATCH", "principal share does not match", category="selection_invalid")
+        if member_id is not None and member_id != claims["accountId"]:
+            raise ShareError("AUTHENTICATION_MISMATCH", "caller member does not match principal", category="selection_invalid")
+        member_id = _safe_id(claims["accountId"], "member id", required=True)
+    else:
+        raise ShareError("AUTHENTICATION_REQUIRED", "record requires an authenticated principal or execution ticket", category="selection_invalid")
     if receipt is None and receipt_file is not None:
         raw_receipts = load_receipts(receipt_file)
         if len(raw_receipts) != 1:
@@ -1006,14 +1198,10 @@ def record(
     share = _find_share(document, share_id)
     provider = document["providers"][share["providerId"]]
     member = _find_member(share, member_id)
+    if claims is not None and claims.get("providerId") != share["providerId"]:
+        raise ShareError("AUTHENTICATION_MISMATCH", "trusted execution provider does not match the share", category="selection_invalid")
+    late_reasons = [reason for reason in (_share_usable(share, now), _member_usable(member, now)) if reason]
     failed = _failed_status(receipt, status_value)
-    if not failed:
-        reason = _share_usable(share, now)
-        if reason:
-            raise ShareError(reason, "provider share is not usable", category="selection_invalid")
-        reason = _member_usable(member, now)
-        if reason:
-            raise ShareError(reason, "share member is not usable", category="selection_invalid")
     if model is None and len(share["models"]) == 1:
         model = share["models"][0]
     normalized = _normalize_record_receipt(
@@ -1057,6 +1245,9 @@ def record(
                     "ok": True,
                     "duplicate": True,
                     "billed": bool(existing["status"] == "billed"),
+                    "late": bool(late_reasons),
+                    "lateReasons": late_reasons,
+                    "overBudget": False,
                     "receiptId": rid,
                     "budget": _budget_status(share, member, connection, now),
                 }
@@ -1072,22 +1263,13 @@ def record(
                         "ok": True,
                         "duplicate": True,
                         "billed": bool(logical["status"] == "billed"),
+                        "late": bool(late_reasons),
+                        "lateReasons": late_reasons,
+                        "overBudget": False,
                         "receiptId": logical["receipt_id"],
                         "budget": _budget_status(share, member, connection, now),
                     }
                 raise ShareError("RECEIPT_CONFLICT", "a different receipt for this task round already exists", category="config_invalid")
-        if billed and budget.get("kind") != "ratio":
-            current = _budget_status(share, member, connection, now)
-            if not current["available"]:
-                raise ShareError("BUDGET_UNAVAILABLE", "member budget cannot be determined", category="selection_invalid")
-            new_amount = (input_tokens + output_tokens) if budget["unit"] == "tokens" else claimed_cost["amount"]
-            if current["used"] is not None and current["used"] + new_amount > budget["limit"]:
-                raise ShareError(
-                    "MEMBER_BUDGET_EXCEEDED",
-                    "member model budget would be exceeded",
-                    category="selection_invalid",
-                    detail=f"used={current['used']} new={new_amount} limit={budget['limit']} unit={budget['unit']}",
-                )
         connection.execute(
             """INSERT INTO share_receipts(
                 receipt_id, logical_key, content_hash, share_id, owner_account_id,
@@ -1109,19 +1291,26 @@ def record(
             ),
         )
         connection.execute("COMMIT")
+        after = _budget_status(share, member, connection, now)
+        over_budget = bool(
+            after.get("used") is not None and after.get("limit") is not None and after["used"] > after["limit"]
+        ) or (after.get("kind") == "ratio" and any(rule.get("blocked") for rule in after.get("rules", [])))
         return {
             "schemaVersion": SHARE_SCHEMA_VERSION,
             "interfaceVersion": SHARE_INTERFACE_VERSION,
             "ok": True,
             "duplicate": False,
             "billed": billed,
+            "late": bool(late_reasons),
+            "lateReasons": late_reasons,
+            "overBudget": over_budget,
             "receiptId": rid,
             "shareId": share["shareId"],
             "memberId": member_id,
             "providerId": share["providerId"],
             "model": normalized["model"],
             "tokens": {"inputTokens": input_tokens, "outputTokens": output_tokens},
-            "budget": _budget_status(share, member, connection, now),
+            "budget": after,
         }
     except ShareError:
         connection.execute("ROLLBACK")
@@ -1139,11 +1328,25 @@ def usage(
     *,
     share_id: str,
     member_id: str | None = None,
+    account_id: str | None = None,
+    principal_token: str | None = None,
+    auth_key_path: str | os.PathLike[str] | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     now = now or _utcnow()
     document = _read_config(config_path)
     share = _find_share(document, share_id)
+    if principal_token is not None:
+        if auth_key_path is None:
+            raise ShareError("AUTH_KEY_REQUIRED", "usage with a principal requires --auth-key", category="config_invalid")
+        claims = _verify_token(_load_auth_key(auth_key_path), principal_token, kind="principal", now=now)
+        if claims["shareId"] != share_id:
+            raise ShareError("AUTHENTICATION_MISMATCH", "principal share does not match", category="selection_invalid")
+        member_id = _safe_id(claims["accountId"], "member id", required=True)
+    elif member_id is not None:
+        raise ShareError("AUTHENTICATION_REQUIRED", "member usage requires an authenticated principal", category="selection_invalid")
+    elif account_id is not None and account_id != share["ownerAccountId"]:
+        raise ShareError("AUTHENTICATION_REQUIRED", "member usage requires an authenticated principal", category="selection_invalid")
     connection = _open_state(state_path, create=False)
     if connection is None:
         return {"schemaVersion": SHARE_SCHEMA_VERSION, "interfaceVersion": SHARE_INTERFACE_VERSION,

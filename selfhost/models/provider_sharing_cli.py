@@ -21,6 +21,7 @@ if __package__ in (None, ""):  # direct script execution
         SHARE_INTERFACE_VERSION,
         SHARE_SCHEMA_VERSION,
         ShareError,
+        issue_principal,
         member_set,
         record,
         revoke,
@@ -95,6 +96,15 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"cindy-provider-sharing {SHARE_INTERFACE_VERSION}")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    principal = sub.add_parser("principal-issue", help="synthetic authenticated-account principal issuer")
+    principal.add_argument("--config", type=Path, required=True)
+    principal.add_argument("--auth-key", type=Path, required=True)
+    principal.add_argument("--account", required=True)
+    principal.add_argument("--share", required=True)
+    principal.add_argument("--model", required=True)
+    principal.add_argument("--expires-at", default=None)
+    principal.add_argument("--now", default=None)
+
     share = sub.add_parser("share-set", help="create or update an owner share")
     share.add_argument("--config", type=Path, required=True)
     share.add_argument("--share", required=True)
@@ -128,6 +138,9 @@ def _parser() -> argparse.ArgumentParser:
     stat.add_argument("--state", type=Path, required=True)
     stat.add_argument("--share", required=True)
     stat.add_argument("--member", default=None)
+    stat.add_argument("--account", default=None)
+    stat.add_argument("--principal", default=None)
+    stat.add_argument("--auth-key", type=Path, default=None)
     stat.add_argument("--now", default=None)
 
     sel = sub.add_parser("select", help="select a model through the share without exposing the provider key")
@@ -137,13 +150,18 @@ def _parser() -> argparse.ArgumentParser:
     sel.add_argument("--member", default=None)
     sel.add_argument("--account", default=None)
     sel.add_argument("--model", required=True)
+    sel.add_argument("--principal", default=None)
+    sel.add_argument("--auth-key", type=Path, default=None)
     sel.add_argument("--now", default=None)
 
     rec = sub.add_parser("record", help="record an idempotent receipt and charge a member budget atomically")
     rec.add_argument("--config", type=Path, required=True)
     rec.add_argument("--state", type=Path, required=True)
     rec.add_argument("--share", required=True)
-    rec.add_argument("--member", required=True)
+    rec.add_argument("--member", default=None)
+    rec.add_argument("--principal", default=None)
+    rec.add_argument("--execution-ticket", default=None)
+    rec.add_argument("--auth-key", type=Path, default=None)
     rec.add_argument("--receipt", type=Path, default=None)
     rec.add_argument("--receipt-id", default=None)
     rec.add_argument("--model", default=None)
@@ -161,6 +179,9 @@ def _parser() -> argparse.ArgumentParser:
     use.add_argument("--state", type=Path, required=True)
     use.add_argument("--share", required=True)
     use.add_argument("--member", default=None)
+    use.add_argument("--account", default=None)
+    use.add_argument("--principal", default=None)
+    use.add_argument("--auth-key", type=Path, default=None)
     return parser
 
 
@@ -188,6 +209,12 @@ def _raw_receipt(args: argparse.Namespace) -> tuple[dict[str, Any] | None, bool]
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
+        if args.command == "principal-issue":
+            _emit(issue_principal(
+                args.config, args.auth_key, account_id=args.account, share_id=args.share,
+                model=args.model, expires_at=args.expires_at, now=_now(args.now),
+            ))
+            return 0
         if args.command == "share-set":
             models = _models(args.model + ([args.models] if args.models else []))
             if not models:
@@ -219,12 +246,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             _emit(revoke(args.config, share_id=args.share, member_id=args.member, now=_now(args.now)))
             return 0
         if args.command == "status":
-            _emit(status(args.config, args.state, share_id=args.share, member_id=args.member, now=_now(args.now)))
+            _emit(status(
+                args.config, args.state, share_id=args.share, member_id=args.member,
+                account_id=args.account, principal_token=args.principal,
+                auth_key_path=args.auth_key, now=_now(args.now),
+            ))
             return 0
         if args.command == "select":
             _emit(select(
                 args.config, args.state, share_id=args.share, model=args.model,
-                member_id=args.member, account_id=args.account, now=_now(args.now),
+                member_id=args.member, account_id=args.account,
+                principal_token=args.principal, auth_key_path=args.auth_key,
+                now=_now(args.now),
             ))
             return 0
         if args.command == "record":
@@ -233,11 +266,17 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.config, args.state, share_id=args.share, member_id=args.member,
                 receipt=raw, receipt_file=args.receipt if from_file else None,
                 model=args.model, receipt_id=args.receipt_id,
-                status_value=args.status, now=_now(args.now),
+                status_value=args.status, principal_token=args.principal,
+                execution_ticket=args.execution_ticket, auth_key_path=args.auth_key,
+                now=_now(args.now),
             ))
             return 0
         if args.command == "usage":
-            _emit(usage(args.config, args.state, share_id=args.share, member_id=args.member))
+            _emit(usage(
+                args.config, args.state, share_id=args.share, member_id=args.member,
+                account_id=args.account, principal_token=args.principal,
+                auth_key_path=args.auth_key,
+            ))
             return 0
         raise ShareError("INVALID_ARGUMENT", "unknown command", category="config_invalid")
     except ShareError as exc:

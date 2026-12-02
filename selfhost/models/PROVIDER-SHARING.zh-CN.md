@@ -85,25 +85,36 @@ python selfhost/models/provider_sharing_cli.py member-set \
   --config /data3/.../provider-sharing.json --share share-a --member member-a \
   --unit tokens --limit 1000 --window-days 7
 
-# 成员模型选择：route 无密钥；额度在 authorization 中可核对
+# 可信账户认证边界（合成认证器；真实部署替换为登录/认证服务）
+# 32 字节随机 key，文件 0600；key 值不进入输出/状态/回执
+python selfhost/models/provider_sharing_cli.py principal-issue \
+  --config /data3/.../provider-sharing.json --auth-key /data3/.../auth.key \
+  --account member-a --share share-a --model model-a \
+  --expires-at 2026-12-03T12:05:00Z --now 2026-12-03T12:00:00Z
+
+# 成员模型选择：principal 来自认证器，route/ticket 无供应商密钥
 python selfhost/models/provider_sharing_cli.py select \
   --config /data3/.../provider-sharing.json --state /data3/.../share.sqlite \
-  --share share-a --member member-a --model model-a --now 2026-12-03T12:00:00Z
+  --share share-a --model model-a --principal "$PRINCIPAL" \
+  --auth-key /data3/.../auth.key --now 2026-12-03T12:00:00Z
 
 # 完成回执入账（原生 usage ledger 形状或直接 token 参数）
+# 推荐使用 select 返回的 executionTicket；迟到回执仍会入账，但不再放行新请求
 python selfhost/models/provider_sharing_cli.py record \
   --config /data3/.../provider-sharing.json --state /data3/.../share.sqlite \
-  --share share-a --member member-a --receipt /data3/.../native-result.json \
+  --share share-a --execution-ticket "$TICKET" --auth-key /data3/.../auth.key \
+  --receipt /data3/.../native-result.json --now 2026-12-03T12:00:00Z
+python selfhost/models/provider_sharing_cli.py record \
+  --config /data3/.../provider-sharing.json --state /data3/.../share.sqlite \
+  --share share-a --principal "$PRINCIPAL" --auth-key /data3/.../auth.key \
+  --receipt-id r-1 --model model-a --input-tokens 60 --output-tokens 10 \
   --now 2026-12-03T12:00:00Z
-python selfhost/models/provider_sharing_cli.py record \
-  --config /data3/.../provider-sharing.json --state /data3/.../share.sqlite \
-  --share share-a --member member-a --receipt-id r-1 --model model-a \
-  --input-tokens 60 --output-tokens 10 --now 2026-12-03T12:00:00Z
 
 # 状态 / 用量 / 撤销
 python selfhost/models/provider_sharing_cli.py status \
   --config /data3/.../provider-sharing.json --state /data3/.../share.sqlite \
-  --share share-a --member member-a --now 2026-12-03T12:00:00Z
+  --share share-a --principal "$PRINCIPAL" --auth-key /data3/.../auth.key \
+  --now 2026-12-03T12:00:00Z
 python selfhost/models/provider_sharing_cli.py usage \
   --config /data3/.../provider-sharing.json --state /data3/.../share.sqlite --share share-a
 python selfhost/models/provider_sharing_cli.py revoke \
@@ -132,8 +143,13 @@ source 和 authorization，不返回 provider key 或 endpoint。预算拒绝退
   `windowEnd` 随结果返回；上游桌面使用本地时区，本席是自托管替代口径。
 - 无记录时 used=0，允许首次请求；记录后 used 达到或超过 limit 时，下一次
   select/record 拒绝；100% 不是本绝对预算的特殊值（上限 0 才拒绝）。
-- 已发出的请求完成后才入账；并发请求可能都在阈值前开始，不能承诺严格零超支；
-  但 `record` 的检查和插入在同一 `BEGIN IMMEDIATE` 事务中，不会静默超过预算。
+- **准入与完成分离**：`select` 在预算/授权边界放行并签出 execution ticket；
+  `record` 对真实完成回执**总是入账**（即使随后超预算、撤销或到期），返回
+  `overBudget`/`late` 并保存实际用量；下一次 `select` 因 used 超限或撤权拒绝。
+  已完成请求不能静默丢失，也不能被当作 0 计费。
+- `record` 的 receipt 检查与插入在同一 `BEGIN IMMEDIATE` 事务中；并发回执
+  不会互相覆盖，重复回执只扣一次。并发准入可能都在阈值前放行，但迟到回执
+  会可靠入账并立即阻止后续请求。
 - 失败回执（`status=failed` 或回执 `status/ok/success` 表示失败）只保存审计行，
   `billed=false`，不计入预算；重复失败回执幂等。
 
@@ -149,12 +165,18 @@ source 和 authorization，不返回 provider key 或 endpoint。预算拒绝退
 - SQLite 账本 `0600`，事务写入；重启后 `status`/`usage` 从同一文件恢复。
 - 只保存 receipt ID、share/member/provider/model/engine、四类 token、成本、
   时间和状态；不保存密钥、消息、prompt、endpoint 或私有路径。
+- 成员 `select`/`record`/`status`/`usage` 需要 `--principal`（认证器签发的
+  短期 account token）或 `--execution-ticket`（select 签发的执行票据）；只有
+  owner 本地 `--account <owner>` 可不带 member principal。调用者不能直接自报
+  member account。auth key 只从显式 0600 文件读取，不进入状态/输出。
 
 ## 6. 安全边界与未验项
 
 - **未验证真实跨主机推理、device-link/WebRTC、远端执行、真实供应商网关、
   GUI/renderer、Desktop 申请审批和跨账号网络路径**。本席只验证 selfhost
-  CLI/JSON 的授权、预算、回执和本地持久化。
+  CLI/JSON 的合成认证器、授权 ticket、预算、回执和本地持久化；真实部署必须
+  把 `principal-issue` 换成已认证账户服务，并实现 ticket → owner-local 执行器
+  的凭据隔离。
 - 分享 route 是凭证无关的描述；调用方必须在本进程/适配层用 owner-local
   凭证执行，本模块不提供远端凭据转移或网络服务。
 - 上游的 Desktop 实时准入 hook 未在本席实现；本席用 CLI 的 select/record

@@ -38,6 +38,10 @@ class ShareBase(unittest.TestCase):
         self.root = Path(self._dir.name)
         self.config = self.root / "shares.json"
         self.state = self.root / "share-state.sqlite"
+        self.auth_key = self.root / "auth.key"
+        self.auth_key.write_bytes(os.urandom(32))
+        os.chmod(self.auth_key, 0o600)
+        self.principals: dict[str, str] = {}
 
     def tearDown(self) -> None:
         self._dir.cleanup()
@@ -70,12 +74,22 @@ class ShareBase(unittest.TestCase):
                 "member-set", "--config", str(self.config), "--share", share, "--member", member,
                 "--unit", unit, "--limit", str(limit), "--window-days", "7",
             ))
+            self.issue_principal(member)
+
+    def issue_principal(self, member: str) -> str:
+        token = self._ok(self._cli(
+            "principal-issue", "--config", str(self.config), "--auth-key", str(self.auth_key),
+            "--account", member, "--share", "share-a", "--model", "model-a",
+            "--expires-at", "2027-01-01T00:00:00Z", "--now", NOW,
+        ))["principal"]
+        self.principals[member] = token
+        return token
 
     def select(self, member: str | None = "member-a", model: str = "model-a", *extra: str) -> dict:
         args = ["select", "--config", str(self.config), "--state", str(self.state),
                 "--share", "share-a", "--model", model, "--now", NOW]
         if member is not None:
-            args += ["--member", member]
+            args += ["--principal", self.principals[member], "--auth-key", str(self.auth_key)]
         args.extend(extra)
         return self._ok(self._cli(*args))
 
@@ -83,7 +97,7 @@ class ShareBase(unittest.TestCase):
         args = ["select", "--config", str(self.config), "--state", str(self.state),
                 "--share", "share-a", "--model", model, "--now", NOW]
         if member is not None:
-            args += ["--member", member]
+            args += ["--principal", self.principals[member], "--auth-key", str(self.auth_key)]
         args.extend(extra)
         return self._error(self._cli(*args))
 
@@ -93,7 +107,8 @@ class ShareBase(unittest.TestCase):
                cost: tuple[float, str] | None = None, status: str | None = None,
                expect: int = 0) -> dict:
         args = ["record", "--config", str(self.config), "--state", str(self.state),
-                "--share", "share-a", "--member", member, "--receipt-id", receipt_id,
+                "--share", "share-a", "--principal", self.principals[member],
+                "--auth-key", str(self.auth_key), "--receipt-id", receipt_id,
                 "--model", model, "--now", NOW]
         if input_tokens is not None:
             args += ["--input-tokens", str(input_tokens)]
@@ -115,7 +130,8 @@ class ShareBase(unittest.TestCase):
     def status(self, member: str = "member-a") -> dict:
         return self._ok(self._cli(
             "status", "--config", str(self.config), "--state", str(self.state),
-            "--share", "share-a", "--member", member, "--now", NOW,
+            "--share", "share-a", "--principal", self.principals[member],
+            "--auth-key", str(self.auth_key), "--now", NOW,
         ))
 
     def usage(self) -> dict:
@@ -140,9 +156,14 @@ class AuthorizationTests(ShareBase):
         self.assertEqual(owner["credential"]["source"], "shared-provider")
         self.assertNotIn(ENV_NAME, json.dumps(owner))
         self.assertEqual(self.select_error(model="not-shared")["code"], "MODEL_NOT_SHARED")
-        self.assertEqual(self.select_error(member="member-z")["code"], "MEMBER_NOT_FOUND")
+        forged = self._cli(
+            "select", "--config", str(self.config), "--state", str(self.state),
+            "--share", "share-a", "--model", "model-a", "--principal", "v1.forged.token",
+            "--auth-key", str(self.auth_key), "--now", NOW,
+        )
+        self.assertEqual(self._error(forged)["code"], "AUTHENTICATION_FAILED")
         self.assertEqual(self.select_error(None, "model-a", "--account", "intruder")["code"],
-                         "CROSS_ACCOUNT_DENIED")
+                         "AUTHENTICATION_REQUIRED")
 
     def test_share_and_member_config_are_private_and_credential_free(self) -> None:
         self.make_share()
@@ -158,11 +179,13 @@ class AuthorizationTests(ShareBase):
         self.assertNotIn(ENV_NAME, status_text)
         self.assertNotIn(SECRET, selected_text + status_text)
 
-    def test_account_selector_resolves_an_authorized_member(self) -> None:
+    def test_authenticated_principal_resolves_member(self) -> None:
         self.make_share()
-        selected = self.select(None, "model-a", "--account", "member-a")
+        selected = self.select("member-a")
         self.assertEqual(selected["authorization"]["role"], "member")
         self.assertEqual(selected["authorization"]["memberId"], "member-a")
+        self.assertIsNotNone(selected["executionTicket"])
+        self.assertNotIn(ENV_NAME, selected["executionTicket"])
 
     def test_owner_and_member_model_lists_are_explicit(self) -> None:
         self.make_share(models=("model-a",))
@@ -177,22 +200,21 @@ class BudgetTests(ShareBase):
         self.assertTrue(first["billed"])
         self.assertEqual(first["budget"]["used"], 70)
         self.assertEqual(first["budget"]["remaining"], 30)
-        second = self.record("r2", input_tokens=30, output_tokens=10, expect=2)
-        self.assertEqual(second["code"], "MEMBER_BUDGET_EXCEEDED")
-        self.assertEqual(self.status()["budget"]["used"], 70)
-        third = self.record("r3", input_tokens=20, output_tokens=10)
-        self.assertEqual(third["budget"]["used"], 100)
-        self.assertEqual(third["budget"]["remaining"], 0)
-        fourth = self.record("r4", input_tokens=1, output_tokens=0, expect=2)
-        self.assertEqual(fourth["code"], "MEMBER_BUDGET_EXCEEDED")
-        self.assertIn("used=100", fourth["detail"])
+        # A completed request over the threshold is still recorded; only the
+        # next admission is refused.
+        second = self.record("r2", input_tokens=30, output_tokens=10)
+        self.assertTrue(second["billed"])
+        self.assertTrue(second["overBudget"])
+        self.assertEqual(second["budget"]["used"], 110)
+        self.assertEqual(second["budget"]["remaining"], 0)
         selected = self.select_error()
         self.assertEqual(selected["code"], "MEMBER_BUDGET_EXCEEDED")
         self.assertEqual(len(self.usage()["receipts"]), 2)
         # Cache counters are excluded from the member input+output metric.
-        self.record("r5", member="member-a", input_tokens=0, output_tokens=0,
-                    cache_read=9999, cache_create=9999)
-        self.assertEqual(self.status()["budget"]["used"], 100)
+        third = self.record("r3", member="member-a", input_tokens=0, output_tokens=0,
+                            cache_read=9999, cache_create=9999)
+        self.assertEqual(third["budget"]["used"], 110)
+        self.assertEqual(len(self.usage()["receipts"]), 3)
 
     def test_failed_and_duplicate_receipts_do_not_double_charge(self) -> None:
         self.make_share()
@@ -220,11 +242,46 @@ class BudgetTests(ShareBase):
         path.write_text(json.dumps(receipt))
         result = self._ok(self._cli(
             "record", "--config", str(self.config), "--state", str(self.state), "--share", "share-a",
-            "--member", "member-a", "--receipt", str(path), "--now", NOW,
+            "--principal", self.principals["member-a"], "--auth-key", str(self.auth_key),
+            "--receipt", str(path), "--now", NOW,
         ))
         self.assertFalse(result["billed"])
         self.assertEqual(self.status()["budget"]["used"], 0)
         self.assertEqual(self.usage()["receipts"][0]["status"], "failed")
+
+    def test_execution_ticket_allows_late_receipt_after_revoke(self) -> None:
+        self.make_share()
+        selected = self.select("member-a")
+        ticket = selected["executionTicket"]
+        self.assertIsInstance(ticket, str)
+        self._ok(self._cli(
+            "revoke", "--config", str(self.config), "--share", "share-a", "--member", "member-a",
+            "--now", NOW,
+        ))
+        receipt = {
+            "receiptId": "ticket-late", "accountId": "member-a", "model": "model-a",
+            "usage": {"inputTokens": 12, "outputTokens": 3},
+        }
+        path = self.root / "ticket-late.json"
+        path.write_text(json.dumps(receipt))
+        result = self._ok(self._cli(
+            "record", "--config", str(self.config), "--state", str(self.state), "--share", "share-a",
+            "--execution-ticket", ticket, "--auth-key", str(self.auth_key),
+            "--receipt", str(path), "--now", NOW,
+        ))
+        self.assertTrue(result["billed"])
+        self.assertTrue(result["late"])
+        self.assertEqual(result["budget"]["used"], 15)
+        self.assertEqual(self.select_error()["code"], "MEMBER_REVOKED")
+
+    def test_self_reported_member_without_principal_is_rejected(self) -> None:
+        self.make_share()
+        result = self._cli(
+            "record", "--config", str(self.config), "--state", str(self.state), "--share", "share-a",
+            "--member", "member-a", "--receipt-id", "spoof", "--model", "model-a",
+            "--input-tokens", "1", "--output-tokens", "1", "--now", NOW,
+        )
+        self.assertEqual(self._error(result)["code"], "AUTHENTICATION_REQUIRED")
 
     def test_same_round_new_receipt_id_is_deduplicated(self) -> None:
         self.make_share()
@@ -242,22 +299,26 @@ class BudgetTests(ShareBase):
         for path in (path1, path2):
             result = self._ok(self._cli(
                 "record", "--config", str(self.config), "--state", str(self.state),
-                "--share", "share-a", "--member", "member-a", "--receipt", str(path), "--now", NOW,
+                "--share", "share-a", "--principal", self.principals["member-a"],
+                "--auth-key", str(self.auth_key), "--receipt", str(path), "--now", NOW,
             ))
             if path == path2:
                 self.assertTrue(result["duplicate"])
         self.assertEqual(self.status()["budget"]["used"], 25)
 
-    def test_record_after_member_revoke_is_rejected_without_charge(self) -> None:
+    def test_late_receipt_after_member_revoke_records_usage_and_blocks_next(self) -> None:
         self.make_share()
         self.record("before", input_tokens=10, output_tokens=5)
         self._ok(self._cli(
             "revoke", "--config", str(self.config), "--share", "share-a", "--member", "member-a",
             "--now", NOW,
         ))
-        denied = self.record("after", input_tokens=10, output_tokens=5, expect=2)
-        self.assertEqual(denied["code"], "MEMBER_REVOKED")
-        self.assertEqual(self.status()["budget"]["used"], 15)
+        late = self.record("after", input_tokens=10, output_tokens=5)
+        self.assertTrue(late["billed"])
+        self.assertTrue(late["late"])
+        self.assertEqual(late["budget"]["used"], 30)
+        self.assertEqual(self.select_error()["code"], "MEMBER_REVOKED")
+        self.assertEqual(len(self.usage()["receipts"]), 2)
 
     def test_upstream_ratio_budget_is_supported(self) -> None:
         document = {
@@ -278,6 +339,7 @@ class BudgetTests(ShareBase):
             }],
         }
         self.config.write_text(json.dumps(document))
+        self.issue_principal("member-a")
         self.record("ratio-a", input_tokens=60, output_tokens=0)
         self.record("ratio-b", model="model-b", input_tokens=40, output_tokens=0)
         denied = self.select_error(model="model-a")
@@ -301,13 +363,14 @@ class BudgetTests(ShareBase):
         self.make_share(members=(("member-a", 0.01, "USD"),))
         first = self.record("usd-1", cost=(0.004, "USD"))
         self.assertEqual(first["budget"]["used"], 0.004)
-        denied = self.record("usd-2", cost=(0.007, "USD"), expect=2)
-        self.assertEqual(denied["code"], "MEMBER_BUDGET_EXCEEDED")
+        over = self.record("usd-2", cost=(0.007, "USD"))
+        self.assertTrue(over["overBudget"])
+        self.assertEqual(over["budget"]["used"], 0.011)
         missing = self.record("usd-3", cost=None, expect=2)
         self.assertEqual(missing["code"], "COST_REQUIRED")
         mismatch = self.record("usd-4", cost=(0.001, "CNY"), expect=2)
         self.assertEqual(mismatch["code"], "COST_CURRENCY_MISMATCH")
-        self.assertEqual(self.status()["budget"]["used"], 0.004)
+        self.assertEqual(self.status()["budget"]["used"], 0.011)
 
 
 class IsolationAndLifecycleTests(ShareBase):
@@ -324,7 +387,8 @@ class IsolationAndLifecycleTests(ShareBase):
         path.write_text(json.dumps(receipt))
         result = self._cli(
             "record", "--config", str(self.config), "--state", str(self.state), "--share", "share-a",
-            "--member", "member-b", "--receipt", str(path), "--now", NOW,
+            "--principal", self.principals["member-b"], "--auth-key", str(self.auth_key),
+            "--receipt", str(path), "--now", NOW,
         )
         self.assertEqual(self._error(result)["code"], "CROSS_ACCOUNT_DENIED")
         self.assertEqual(self.status("member-b")["budget"]["used"], 30)
@@ -378,17 +442,20 @@ class ConcurrencyTests(ShareBase):
         environment.pop("CINDY_MODEL_CONFIG_DIR", None)
         jobs = [subprocess.Popen(
             [sys.executable, str(CLI), "record", "--config", str(self.config), "--state", str(self.state),
-             "--share", "share-a", "--member", "member-a", "--receipt-id", f"c-{index}",
+             "--share", "share-a", "--principal", self.principals["member-a"],
+             "--auth-key", str(self.auth_key), "--receipt-id", f"c-{index}",
              "--model", "model-a", "--input-tokens", "30", "--output-tokens", "10", "--now", NOW],
             cwd=str(ROOT), env=environment, stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         ) for index in range(4)]
         outputs = [job.communicate(timeout=60) for job in jobs]
-        parsed = [json.loads(out[0]) if job.returncode == 0 else json.loads(out[1]) for job, out in zip(jobs, outputs)]
-        self.assertEqual(sum(1 for item in parsed if item.get("ok")), 2, parsed)
-        self.assertEqual(sum(1 for item in parsed if item.get("error", {}).get("code") == "MEMBER_BUDGET_EXCEEDED"), 2)
-        self.assertEqual(self.status()["budget"]["used"], 80)
-        self.assertEqual(len(self.usage()["receipts"]), 2)
+        self.assertTrue(all(job.returncode == 0 for job in jobs), outputs)
+        parsed = [json.loads(out[0]) for out in outputs]
+        self.assertEqual(sum(1 for item in parsed if item.get("billed")), 4, parsed)
+        self.assertEqual(sum(1 for item in parsed if item.get("overBudget")), 2, parsed)
+        self.assertEqual(self.status()["budget"]["used"], 160)
+        self.assertEqual(len(self.usage()["receipts"]), 4)
+        self.assertEqual(self.select_error()["code"], "MEMBER_BUDGET_EXCEEDED")
 
     def test_concurrent_duplicate_receipt_charges_once(self) -> None:
         self.make_share()
@@ -396,7 +463,8 @@ class ConcurrencyTests(ShareBase):
         environment.pop("CINDY_MODEL_CONFIG_DIR", None)
         jobs = [subprocess.Popen(
             [sys.executable, str(CLI), "record", "--config", str(self.config), "--state", str(self.state),
-             "--share", "share-a", "--member", "member-a", "--receipt-id", "same",
+             "--share", "share-a", "--principal", self.principals["member-a"],
+             "--auth-key", str(self.auth_key), "--receipt-id", "same",
              "--model", "model-a", "--input-tokens", "10", "--output-tokens", "5", "--now", NOW],
             cwd=str(ROOT), env=environment, stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -423,7 +491,8 @@ class ReceiptShapeTests(ShareBase):
         path.write_text(json.dumps(receipt))
         result = self._ok(self._cli(
             "record", "--config", str(self.config), "--state", str(self.state), "--share", "share-a",
-            "--member", "member-a", "--receipt", str(path), "--now", NOW,
+            "--principal", self.principals["member-a"], "--auth-key", str(self.auth_key),
+            "--receipt", str(path), "--now", NOW,
         ))
         self.assertTrue(result["billed"])
         self.assertEqual(result["budget"]["used"], 40)
@@ -460,7 +529,7 @@ class ReceiptShapeTests(ShareBase):
         bad_path.write_text(json.dumps(bad))
         result = self._cli(
             "select", "--config", str(bad_path), "--state", str(self.state), "--share", "share-a",
-            "--member", "member-a", "--model", "model-a",
+            "--principal", self.principals["member-a"], "--auth-key", str(self.auth_key), "--model", "model-a",
         )
         self.assertEqual(self._error(result)["code"], "SHARE_CONFIG_INVALID")
         self.assertNotIn(SECRET, result.stderr)

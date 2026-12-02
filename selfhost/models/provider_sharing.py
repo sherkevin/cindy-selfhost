@@ -22,6 +22,7 @@ hosted subset).  Missing usage or missing cost is never treated as zero.
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
 import hmac
 import json
@@ -195,7 +196,7 @@ def _verify_token(key: bytes, token: str, *, kind: str, now: datetime, allow_exp
         body = _unb64(parts[1])
         signature = _unb64(parts[2])
         payload = json.loads(body)
-    except (ValueError, UnicodeError, json.JSONDecodeError):
+    except (ValueError, binascii.Error, UnicodeError, json.JSONDecodeError):
         raise ShareError("AUTHENTICATION_FAILED", "trusted execution token is invalid", category="selection_invalid") from None
     if not isinstance(payload, dict) or payload.get("kind") != kind or payload.get("version") != 1:
         raise ShareError("AUTHENTICATION_FAILED", "trusted execution token has an unexpected kind", category="selection_invalid")
@@ -1208,6 +1209,8 @@ def record(
         receipt, member_id=member_id, share=share, provider=provider,
         fallback_model=model, receipt_id=receipt_id, now=now,
     )
+    if execution_ticket is not None and claims is not None and normalized["model"] != claims.get("model"):
+        raise ShareError("AUTHENTICATION_MISMATCH", "execution ticket model does not match the receipt", category="selection_invalid")
     rid = _safe_id(receipt_id or normalized.get("receiptId"), "receipt id", required=True)
     assert rid is not None
     content_hash = _receipt_content(normalized, share["shareId"], member_id, normalized["model"])

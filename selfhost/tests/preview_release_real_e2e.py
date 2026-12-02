@@ -161,9 +161,12 @@ class ReferencePreviewTest(unittest.TestCase):
         for partner_index in (1, 2):
             config = json.loads((self.home / "runner" / "partners" / f"partner-{partner_index}"
                                  / "runner.json").read_text())
-            self.assertEqual(config["model_env"], "inherit")
+            self.assertIs(config["model_env"], True)
             self.assertNotIn("ANTHROPIC", json.dumps(config))
-            self.assertTrue(Path(config["settings_file"]).is_file())
+            self.assertNotIn("settings_file", config)
+        self.assertTrue(all(item["status"] == "configured" and
+                            item["modelEnvironmentResolved"] is False
+                            for item in real["checks"]))
         self.assertFalse(created["real"]["modelEnvStatus"]["baseUrlPresent"])
         self.assert_no_synthetic_secret_in_json(created)
 

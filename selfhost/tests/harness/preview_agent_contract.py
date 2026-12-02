@@ -97,6 +97,16 @@ class ConfigValidation(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     preview.validate_config(config)
 
+    def test_provisioning_check_defers_only_environment_resolution(self):
+        config = environment_config()
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertIs(preview.validate_config(config, defer_model_environment=True), config)
+            with self.assertRaises(ValueError):
+                preview.validate_config(config)
+            config["model_env"] = "inherit"
+            with self.assertRaises(ValueError):
+                preview.validate_config(config, defer_model_environment=True)
+
     def test_explicit_environment_names(self):
         with tempfile.TemporaryDirectory():
             with mock.patch.dict(

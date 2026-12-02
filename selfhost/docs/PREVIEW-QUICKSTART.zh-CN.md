@@ -252,3 +252,7 @@ python selfhost/tests/preview_release_e2e.py -v
 ```
 
 测试覆盖：后端健康、身份、回环监听、界面 HTML、错误/正确配对码登录、伙伴/群/消息/任务领取与完成、后端 smoke、干净停止、重启持久化、可选能力，以及无法验证的 PID 不会被停止、邮箱预览不会继承或使用 SMTP。真实模式的凭证引用/多伙伴夹具测试见第 5 节；本候选不运行真实网关模型任务。
+
+### 集成合同
+
+启动器的 `model-settings.json` 只记录不含凭据的元数据。每个 `runner.json` 使用唯一的 `model_env: true`，不同时配置 `settings_file`。初始化使用 `--check-config` 仅核验结构；启动、重启和真实执行仍验证继承的网关环境，缺失时拒绝启动。

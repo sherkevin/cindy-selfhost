@@ -29,7 +29,7 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from model_adapters import approved_route, custom_url, trusted_config_file  # noqa: E402
+from model_adapters import approved_route, custom_url, environment_names, trusted_config_file  # noqa: E402
 from platform_runtime import (  # noqa: E402
     check_native,
     private_dir,
@@ -90,7 +90,7 @@ def sanitize_event(event, role, device=None):
     return cleaned
 
 
-def validate_config(config):
+def validate_config(config, *, defer_model_environment=False):
     """Validate operator config without claiming work or contacting a provider."""
     if not isinstance(config, dict):
         raise ValueError("Config must be a JSON object")
@@ -121,17 +121,23 @@ def validate_config(config):
     model_modes = [key for key in ("settings_file", "model_env") if key in config]
     if len(model_modes) > 1:
         raise ValueError("Select exactly one model configuration")
+    def validate_route():
+        if defer_model_environment and "model_env" in config:
+            environment_names(config["model_env"])
+        else:
+            approved_route(config)
+
     if config["harness"] == "claude":
         if not model_modes:
             raise ValueError("Claude Code requires settings_file or model_env")
-        approved_route(config)
+        validate_route()
     else:
         if "codex_base_url" in config and model_modes:
             raise ValueError("Select exactly one Codex model route")
         if "codex_base_url" in config:
             custom_url(config["codex_base_url"], only_loopback=True)
         elif model_modes:
-            approved_route(config)
+            validate_route()
         else:
             raise ValueError("Codex requires settings_file, model_env or codex_base_url")
     binary = Path(config["binary"])
@@ -168,10 +174,16 @@ def main():
     parser.add_argument("--state", type=Path, help="Private persistent state directory")
     parser.add_argument("--once", action="store_true", help="Process at most one task")
     parser.add_argument("--receipt", type=Path, help="Append sanitized JSONL events here")
-    parser.add_argument(
+    check_mode = parser.add_mutually_exclusive_group()
+    check_mode.add_argument(
         "--check",
         action="store_true",
-        help="Validate config, model reference, native binary and credential, then exit",
+        help="Validate config, resolved model reference, native binary and credential, then exit",
+    )
+    check_mode.add_argument(
+        "--check-config",
+        action="store_true",
+        help="Validate only provisioning structure; never claim work or resolve inherited model credentials",
     )
     parser.add_argument(
         "--example-config",
@@ -189,17 +201,21 @@ def main():
     config_file = trusted_config_file(args.config.absolute())
     token_file = trusted_config_file(args.token_file.absolute())
     verify_access(token_file, True)
-    config = validate_config(json.loads(config_file.read_text(encoding="utf-8")))
+    config = validate_config(
+        json.loads(config_file.read_text(encoding="utf-8")),
+        defer_model_environment=args.check_config,
+    )
     token = token_file.read_text(encoding="utf-8").strip()
     if not token.startswith("rnr_"):
         raise ValueError("Expected a runner credential")
     state = args.state.resolve()
     private_dir(state)
-    if args.check:
+    if args.check or args.check_config:
         print(
             json.dumps(
                 {
-                    "status": "ready",
+                    "status": "configured" if args.check_config else "ready",
+                    "modelEnvironmentResolved": not args.check_config,
                     "role": config["role"],
                     "device": config.get("device"),
                     "harness": config["harness"],

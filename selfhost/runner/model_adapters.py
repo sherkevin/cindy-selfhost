@@ -56,9 +56,8 @@ def trusted_config_file(path):
 ENVIRONMENT_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
 
 
-def _environment_route(config):
-    """Resolve operator-provided process environment names without touching a file."""
-    spec = config["model_env"]
+def environment_names(spec):
+    """Validate a credential reference without resolving its value."""
     if spec is True:
         url_name = "ANTHROPIC_BASE_URL"
         token_names = ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY")
@@ -74,6 +73,12 @@ def _environment_route(config):
         token_names = (token_name,)
     else:
         raise ValueError("Invalid operator model environment reference")
+    return url_name, token_names
+
+
+def _environment_route(config):
+    """Resolve operator-provided process environment names without touching a file."""
+    url_name, token_names = environment_names(config["model_env"])
     url = os.environ.get(url_name)
     token_name = next((name for name in token_names if os.environ.get(name)), None)
     if not url or not token_name:

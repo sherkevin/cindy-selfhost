@@ -1,0 +1,83 @@
+{
+  "base": "20e43442bb1332552e11ce317bad771e49f81554",
+  "scope": "Independent controller integration of release, agent, device, models and existing Host/Web adapter; real UI HTTP and native model, no actual GUI/physical host or public deployment",
+  "initialChecks": [
+    {
+      "name": "models-config",
+      "exitCode": 0,
+      "elapsedSeconds": 0.22
+    },
+    {
+      "name": "models-engine",
+      "exitCode": 0,
+      "elapsedSeconds": 1.48
+    },
+    {
+      "name": "models-operator",
+      "exitCode": 0,
+      "elapsedSeconds": 1.53
+    },
+    {
+      "name": "agent-contract",
+      "exitCode": 0,
+      "elapsedSeconds": 3.34
+    },
+    {
+      "name": "models-real",
+      "exitCode": 0,
+      "elapsedSeconds": 10.79
+    },
+    {
+      "name": "task-ui",
+      "exitCode": 0,
+      "elapsedSeconds": 22.67
+    },
+    {
+      "name": "agent-real",
+      "exitCode": 0,
+      "elapsedSeconds": 37.32
+    },
+    {
+      "name": "release-multi",
+      "exitCode": 1,
+      "elapsedSeconds": 34.05
+    },
+    {
+      "name": "release-basic",
+      "exitCode": 0,
+      "elapsedSeconds": 42.1
+    },
+    {
+      "name": "device-workers",
+      "exitCode": 0,
+      "elapsedSeconds": 15.37
+    }
+  ],
+  "fix": "Single model configuration source; separate structural provisioning check from actual credential resolution; runtime check remains mandatory",
+  "retests": {
+    "runnerContract": {
+      "passed": 18,
+      "total": 18
+    },
+    "multiPartnerLifecycle": {
+      "passed": 3,
+      "total": 3
+    },
+    "livePreview": {
+      "result": "PASS",
+      "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
+      "mode": "real-native",
+      "tasksCompleted": 4,
+      "initialPartners": 2,
+      "uiAddedPartner": true,
+      "runnersAfterRestart": 3,
+      "sessionIsolation": true,
+      "sameSessionAcrossRestart": true,
+      "cleanShutdown": true,
+      "scope": "actual UI HTTP routes and real local DeepSeek, not native GUI or physical devices"
+    }
+  },
+  "realAgentTasks": 6,
+  "physicalDevicesTested": false,
+  "formalRelease": false
+}

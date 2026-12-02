@@ -433,7 +433,7 @@ def check_runner(home, python, index, env=None):
     command = [python, str(PREVIEW_AGENT),
                "--config", str(partner_config_path(home, index)),
                "--token-file", str(partner_token_path(home, index)),
-               "--state", str(partner_state_path(home, index)), "--check"]
+               "--state", str(partner_state_path(home, index)), "--check" if env is not None else "--check-config"]
     result = subprocess.run(command, cwd=str(ROOT), env=runner_env(env),
                             capture_output=True, text=True, timeout=60)
     if result.returncode != 0:
@@ -489,8 +489,7 @@ def provision_real(home, python, owner, partner_names, project_name, claude, por
             "harness": "claude",
             "binary": claude,
             "model": REAL_MODEL,
-            "model_env": MODEL_ENV_MODE,
-            "settings_file": str(runner_settings_path(home)),
+            "model_env": True,
             "instructions": REAL_INSTRUCTIONS,
             "members": {},
             "project_files": False,

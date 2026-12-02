@@ -910,7 +910,6 @@ def _command_link_partner_locked(args):
     store = Store(database)
     api = RunnerAPI(store)
     created_grant = None
-    created_approval = False
     created_partner = False
     created_files = []
     replaced_token = None
@@ -918,6 +917,7 @@ def _command_link_partner_locked(args):
     committed = False
     partner_index = None
     try:
+        store.db.execute("BEGIN IMMEDIATE")
         project = Supervisor(store).project(real["projectId"])
         if project["owner"] != account.get("actorId"):
             raise LauncherError("预览账号不是该项目 owner，拒绝关联。")
@@ -943,7 +943,6 @@ def _command_link_partner_locked(args):
         if not approved:
             store.db.execute("INSERT OR IGNORE INTO control_bots VALUES(?,?)",
                              (project["id"], actor_id))
-            created_approval = True
         links = read_links(profile)
         link = next((row for row in links["links"] if row.get("actorId") == actor_id), None)
         existing = next((p for p in real.get("partners", []) if p.get("partnerId") == actor_id), None)
@@ -952,26 +951,14 @@ def _command_link_partner_locked(args):
         elif link is not None and link.get("runnerIndex") is not None:
             partner_index = int(link["runnerIndex"])
 
-        # Recorded grant first; the token file hash migrates turn-8 rows. Only an active,
-        # authorized grant for this exact bot and project is reused.
+        # The token on disk must identify the recorded grant. Legacy links have no ID.
         grant = None
         grant_token = None
-        if link and link.get("grantId"):
-            try:
-                view = api.show_grant(project["id"], link["grantId"])
-            except Exception:
-                view = None
-            if (view and view.get("botId") == actor_id and view.get("status") == "active"
-                    and view.get("authorized")):
-                grant = view
-        if grant is None and existing is not None:
+        if existing is not None:
             token = _token_from_file(existing.get("tokenFile") or "")
             row = _grant_for_token(database, project["id"], actor_id, token)
-            if row is not None:
-                try:
-                    view = api.show_grant(project["id"], row[0])
-                except Exception:
-                    view = None
+            if row is not None and (not link or not link.get("grantId") or link["grantId"] == row[0]):
+                view = api.show_grant(project["id"], row[0])
                 if (view and view.get("botId") == actor_id and view.get("status") == "active"
                         and view.get("authorized")):
                     grant = view
@@ -979,7 +966,7 @@ def _command_link_partner_locked(args):
         if grant is None:
             active = [item for item in api.list_grants(project["id"], bot=actor_id)["items"]
                       if item.get("status") == "active" and item.get("authorized")]
-            if active and (link is not None or existing is not None) and not getattr(args, "reconfirm", False):
+            if active and not getattr(args, "reconfirm", False):
                 raise LauncherError(
                     "现有配置的 runner 授权无法确认（旧格式或令牌不匹配）；不会自动多签。",
                     [f"核对后运行：original-web.py link-partner --profile {profile} "
@@ -1072,7 +1059,8 @@ def _command_link_partner_locked(args):
             links["links"].append(link_data)
         else:
             link.update(link_data)
-        write_links(profile, links)          # commit point
+        write_links(profile, links)
+        store.db.commit()
         committed = True
 
         runner_state = "restart-required"
@@ -1085,14 +1073,17 @@ def _command_link_partner_locked(args):
                              and pid_alive(row.get("pid"), row.get("startTime"))]
                 already = next((row for row in live if row.get("label") == f"runner-{partner_index}"), None)
                 if already and pid_alive(already.get("pid"), already.get("startTime")):
-                    if runner_identity_ok(already.get("pid"), already.get("startTime"),
-                                          str(runner_config_path)):
-                        runner_state, runner_pid = "runnable", already.get("pid")
-                    else:
+                    if not runner_identity_ok(already.get("pid"), already.get("startTime"),
+                                              str(runner_config_path)):
                         raise LauncherError(
                             "运行记录里的 runner 进程身份无法确认；不会把它当成可用，也不会覆盖它。",
                             ["先 stop（只停止能验证的进程）并核对 PID/启动时间后重试。"])
-                elif host_live:
+                    if already.get("grantId") == grant_id and already.get("model") == real.get("model"):
+                        runner_state, runner_pid = "runnable", already["pid"]
+                    # Workers load credentials and model settings once at startup.
+                    elif stop_pids([already]):
+                        raise LauncherError("原执行器尚未停止，不能确认它已加载新的授权或模型。")
+                if host_live and runner_pid is None:
                     model, model_error = model_env()
                     if model_error:
                         runner_state = "runner-offline"
@@ -1117,7 +1108,9 @@ def _command_link_partner_locked(args):
                                       "label": f"runner-{partner_index}", "partnerId": actor_id,
                                       "runnerIndex": partner_index, "model": real.get("model"),
                                       "grantId": grant_id, "configPath": str(runner_config_path)}
-                            state_data.setdefault("processes", []).append(record)
+                            state_data["processes"] = [
+                                row for row in live if row.get("label") != record["label"]
+                            ] + [record]
                             write_json(profile / STATE_DIR / STATE_FILE, state_data)
                             write_runner_status(profile, state_data)
                             runner_state, runner_pid = "runnable", child.pid
@@ -1142,18 +1135,7 @@ def _command_link_partner_locked(args):
         return 0
     except BaseException as error:
         if not committed:
-            if created_grant is not None:
-                try:
-                    store.db.execute("UPDATE runner_grants SET token_hash=NULL WHERE id=?",
-                                     (created_grant,))
-                except sqlite3.Error:
-                    pass
-            if created_approval:
-                try:
-                    store.db.execute("DELETE FROM control_bots WHERE project=? AND bot=?",
-                                     (real["projectId"], actor_id))
-                except sqlite3.Error:
-                    pass
+            store.db.rollback()
             if replaced_token_file is not None and replaced_token:
                 try:
                     _write_token_file(replaced_token_file, replaced_token)

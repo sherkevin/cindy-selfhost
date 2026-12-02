@@ -25,6 +25,7 @@ import sys
 import tempfile
 import unittest
 import uuid
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from task_preview_launcher import (  # noqa: E402
@@ -108,6 +109,48 @@ class AssociationLifecycleTest(unittest.TestCase):
     def partners(self):
         real = json.loads((self.profile / "config.json").read_text())["real"]
         return real["partners"]
+
+    def test_live_runner_reloads_rotated_grant(self):
+        actor = self.create_bot("Renewed partner")["id"]
+        linked = json.loads(self.link(actor).stdout)
+        partner = next(item for item in self.partners() if item["partnerId"] == actor)
+        state_dir = self.profile / "original-web"
+        # Each synthetic worker reads its token once, as preview_agent.py does.
+        def start_probe(cmd, **_kwargs):
+            probe = ("import hashlib,sys,time;from pathlib import Path;"
+                     "token=Path(sys.argv[sys.argv.index('--token-file')+1]).read_text().strip();"
+                     "Path(sys.argv[1]).write_text(hashlib.sha256(token.encode()).hexdigest());"
+                     "time.sleep(60)")
+            child = subprocess.Popen([sys.executable, "-c", probe, str(state_dir / "probe.sha256"), *cmd[2:]])
+            self.addCleanup(child.wait)
+            self.addCleanup(child.terminate)
+            return child
+
+        old = start_probe(["python", "runner", "--config", partner["runnerConfig"],
+                           "--token-file", partner["tokenFile"]])
+        runner = {"pid": old.pid, "startTime": self.module.process_start_time(old.pid),
+                  "label": f"runner-{linked['runnerIndex']}", "partnerId": actor,
+                  "grantId": linked["grantId"], "runnerIndex": linked["runnerIndex"],
+                  "model": linked["model"], "configPath": partner["runnerConfig"]}
+        host = {"pid": os.getpid(), "startTime": self.module.process_start_time(os.getpid()), "label": "host"}
+        recorded = state_dir / "state.json"
+        self.module.write_json(recorded, {"processes": [host, runner]})
+        self.store.db.execute("UPDATE runner_grants SET token_hash=NULL WHERE id=?", (linked["grantId"],))
+        with patch.object(self.module, "spawn_detached", side_effect=start_probe), \
+             patch.object(self.module, "model_env", return_value=({}, None)), \
+             patch.object(self.module, "emit") as emit:
+            self.module.command_link_partner(self.inner_args(actor))
+        renewal = emit.call_args.args[0]
+        self.assertEqual(renewal["runnerState"], "runnable")
+        self.assertNotEqual(renewal["runnerPid"], old.pid)
+        self.assertIsNotNone(old.poll())
+        row = self.store.db.execute("SELECT token_hash FROM runner_grants WHERE id=?",
+                                    (renewal["grantId"],)).fetchone()
+        self.assertEqual((state_dir / "probe.sha256").read_text(), row[0])
+        records = json.loads(recorded.read_text())["processes"]
+        self.assertEqual(len(records), 2)
+        status = json.loads(self.module.runner_status_path(self.profile).read_text())["runners"][actor]
+        self.assertEqual((status["pid"], status["grantId"]), (renewal["runnerPid"], renewal["grantId"]))
 
     def test_link_concurrency_recovery_revocation_and_migration(self):
         a = self.create_bot("Assoc A")
@@ -231,6 +274,15 @@ class AssociationLifecycleTest(unittest.TestCase):
         f_grant = json.loads(linked_f.stdout)["grantId"]
         partner_f = next(item for item in self.partners() if item["partnerId"] == f["id"])
         Path(partner_f["tokenFile"]).write_text("rnr_synthetic_wrong_token\n", encoding="utf-8")
+        # Even a current link ID cannot verify a mismatched token. A failed replacement
+        # must preserve grants that were active when the operator requested reconfirmation.
+        self.assertNotEqual(self.link(f["id"]).returncode, 0)
+        with patch.object(self.module, "write_links", side_effect=OSError("link write failed")):
+            with self.assertRaises(self.module.LauncherError):
+                self.module._command_link_partner_locked(self.inner_args(f["id"], reconfirm=True))
+        self.assertEqual(self.active(f["id"]), [f_grant])
+        self.assertEqual(self.link_row(f["id"])["grantId"], f_grant)
+        self.assertEqual(Path(partner_f["tokenFile"]).read_text(), "rnr_synthetic_wrong_token\n")
         data = json.loads(links_path.read_text())
         target = next(row for row in data["links"] if row["actorId"] == f["id"])
         target.pop("grantId", None)

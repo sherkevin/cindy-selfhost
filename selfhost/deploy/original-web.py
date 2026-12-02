@@ -649,7 +649,8 @@ def _command_start_locked(args):
                                "apps/host/src/main.ts", "serve"],
                               cwd=repo, env=host_env, log_path=logs / "host.log")
         record(host, "host")
-        wait_http(f"http://127.0.0.1:{host_port}/health", timeout=240, child=host,
+        # Cold TypeScript imports on shared storage can outlast four minutes.
+        wait_http(f"http://127.0.0.1:{host_port}/health", timeout=600, child=host,
                   log_path=logs / "host.log")
         token = (host_profile / "host-api-token").read_text(encoding="utf-8").strip()
         health = http_json(f"http://127.0.0.1:{host_port}/health",

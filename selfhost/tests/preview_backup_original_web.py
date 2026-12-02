@@ -279,7 +279,7 @@ class PreviewOriginalWebTest(unittest.TestCase):
         payload = None
         process = run([PYTHON, str(ORIGINAL_WEB), "start", "--profile", str(self.target),
                        "--repo", str(ORIGINAL_REPO), "--backend-repo", str(ROOT),
-                       "--link-harness", "--json"], self.env, timeout=420)
+                       "--link-harness", "--json"], self.env, timeout=720)
         self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
         payload = json.loads(process.stdout)
         self.original_started = True

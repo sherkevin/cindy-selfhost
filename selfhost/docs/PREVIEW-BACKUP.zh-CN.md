@@ -37,7 +37,7 @@ python selfhost/deploy/preview-release.py start \
 当前原版入口使用根 `lifecycle.lock`；启动和关联伙伴时再取伙伴 `.add.lock`。后备入口、备份和恢复还兼容历史原版入口的 `original-web/lifecycle.lock`。运行后备入口的项目先执行 `preview-release.py stop --data-dir <项目目录>`；运行原版网页的项目先执行 `original-web.py stop --profile <项目目录>`。两者共用数据库，备份会通过各自的运行记录判断源项目是否已停止。
 
 
-恢复将 `config.json` 留至最后发布。两个入口都会检查 `.restore-in-progress.json`；意外中断后请用同一份归档和同一目标目录再次执行 `restore`。恢复会创建伙伴状态和日志所需的空私有目录；首次启动原版网页时重新生成证书并配对。
+恢复将 `config.json` 留至最后发布。两个入口都会检查 `.restore-in-progress.json`；意外中断后请用同一份归档和同一目标目录再次执行 `restore`。恢复会创建伙伴状态和日志所需的空私有目录；首次启动原版网页时重新生成证书并配对。 在共享磁盘首次加载原版网页时，启动器等待 Host 就绪最多 10 分钟。Host 提前退出会立即报告。
 
 
 ## 覆盖的状态

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { CindyAuthClient } from '@cindy/auth-client';
 import { mapMembershipToAuthUser } from '../../desktop/src/shared/authUser.ts';
 import { groupAction } from './selfhost-web-groups.mjs';
+import { readSelfhostBotCatalog } from './selfhost-web-catalog.mjs';
 
 /** Credentials stay with one paired browser for the lifetime of the Host process. */
 export function createSelfhostWeb(
@@ -169,6 +170,7 @@ export function createSelfhostWeb(
     }
     if (!s.pair)
       throw Object.assign(new Error('Sign in required'), { status: 401 });
+    if (action === 'modelCatalog') return readSelfhostBotCatalog();
     async function request(path, method = 'GET', body) {
       if (!path.startsWith('/v1/')) throw new Error('INVALID_PATH');
       const options = {

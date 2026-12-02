@@ -28,7 +28,7 @@ Web 侧只补 **Host 桥接**，把自建群服务已有的项目（群）、伙
 cd selfhost/chat && ../../<venv>/bin/python -m pip install -r requirements.txt   # 仅首次
 cd <repo>
 CINDY_PYTHON=<venv>/bin/python \
-CINDY_TEST_TMP=/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/tmp \
+CINDY_TEST_TMP=/path/to/test-tmp \
 node --test selfhost/tests/task_preview_group_actions.mjs
 ```
 
@@ -58,54 +58,187 @@ node --test selfhost/tests/task_preview_group_actions.mjs
 
 | 行 | 本次结论 | 证据 / 边界 |
 | --- | --- | --- |
-| **P07** 可体验预览 | **局部可跑** | Web 适配层已能驱动真实任务/伙伴流程；完整预览仍以原版渲染器构建为前提（见下节阻塞）。 |
-| **S01** 项目目录、命名、标签和侧栏 | **局部** | 群名称/主题、成员侧栏、项目别名与最近工作目录路由已接通；`projectDir` 是桌面本机概念，自建群服务不保存，当前为 `null`。 |
-| **S03** 运行控制、插话、中止与恢复 | **局部** | 已实测停止排队执行；计划的开始/继续/重试/停止动作已映射。真实执行器心跳与断点续跑需 runner（P04/P05）一起验。 |
-| **S07** Git worktree、审查和变更 | **未验** | 依赖 Host 本机 SQLite + git 与桌面主进程；本工作树无依赖，`worktreeRecycle.*` 仍是明确拒绝的占位。 |
-| **S09** 历史、搜索、导入和导出 | **局部** | 历史分页与重启恢复已实测；服务端 `search` / `import` 路由存在但未接入渲染器；导出未实现。 |
-| **B01** 伙伴创建、角色、头像、导入与归档 | **局部** | 创建/读取/改名/停用与群内角色已实测；头像图片上传受服务端 `accepts_avatar` 限制（仅 `cindy://avatar/...` 或管理员自有的 HTTPS 源），Web 文件选择器未接入；导入与“恢复归档”走桌面生命周期接口，未接入。 |
+| **P07** 可体验预览 | **原版界面已实跑（局部）** | Chromium 中加载 v0.1.150 原版渲染器，完成配对、邮箱验证码登录、建伙伴、建群、邀请、发指令、建计划任务、刷新后读取任务状态；见下节回执。 |
+| **S01** 项目目录、命名、标签和侧栏 | **局部** | 原版“新建群聊”对话框完成群（项目）创建与命名，侧栏/成员列表来自服务端。`projectDir` 仍是桌面本机概念，自建群服务不保存，投影为 `null`。 |
+| **S03** 运行控制、插话、中止与恢复 | **局部** | 原版群页面刷新后显示“正在做第 1 步”的计划卡；协议层已实测停止排队执行与计划开始/继续/重试/停止。真实执行器心跳与断点续跑需 runner（P04/P05）一起验。 |
+| **S07** Git worktree、审查和变更 | **未验** | 依赖 Host 本机 SQLite + git 与桌面主进程；`worktreeRecycle.*` 仍是明确拒绝的占位。 |
+| **S09** 历史、搜索、导入和导出 | **局部** | 原版群页面刷新后从服务端恢复指令、成员和运行中的计划。搜索/导入/导出未接入该 Web 界面。 |
+| **B01** 伙伴创建、角色、头像、导入与归档 | **局部** | 原版伙伴名册对话框可达，但本隔离配置没有模型目录，点击“生成伙伴”会显示“请在上方选择可用模型后继续。”；测试随后用同一 preload 桥（`localDb.bots.create`）创建具名伙伴并成功拉入群。改名/停用与群内角色在协议层已验；头像图片、导入与“恢复归档”未接入。 |
+
+## 在隔离环境构建并运行原版界面（2026-12-02 实测）
+
+### 构建与空间
+
+全部构建在 worktree 内、缓存与临时目录在 `/media/data3/.../direct-claude-20261202/task-ui-build/`，
+没有全局安装，没有公网监听。峰值与最终占用均低于 3 GB 约定，结束时 data3 仍有约 29 GB 空闲。
+
+| 步骤 | 实际命令 / 结果 |
+| --- | --- |
+| 工作区 | `git sparse-checkout disable`，恢复根 `package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml` 与全部工作区包（工作树 236 MB → 468 MB）。 |
+| 包管理器 | `npm install --prefix task-ui-build/tools pnpm@11.28.9`（仅本地前缀；无全局 shim）。 |
+| 依赖 | `pnpm install --frozen-lockfile --ignore-scripts --filter "desktop..." --filter "@cindy/host..." --store-dir <data3>`，3 分 49 秒；`better-sqlite3` 用 `prebuild-install` 取到 2.1 MB 原生绑定。为守 3 GB 预算，删除了未使用的非 linux-x64 平台二进制。 |
+| 渲染器 | `VITE_CINDY_AUTH_REGION=global node_modules/.bin/vite build --config vite.renderer.config.ts`，1 分 57 秒，产物 96 MB（`apps/desktop/.vite/renderer/main_window`）。 |
+| 浏览器 | Chrome for Testing 153.0.8010.12 `chrome-headless-shell`，压缩包 119,809,080 字节，解压后 197 MB；`ldd` 缺失库为 0。 |
+| 开屏所需的引擎 | 按锁文件重新取回原版 `@anthropic-ai/claude-agent-sdk-linux-x64@0.3.321`，解出 `apps/claude-code-bin/linux-x64/claude`（341,910,032 字节，`--version` = `2.1.321 (Claude Code)`）。原版开屏在没有任何引擎二进制时会显示“环境初始化失败”。 |
+
+最终 worktree + 构建目录合计 **2.6 GB**，其中 `node_modules` 1.4 GB、渲染器 96 MB、
+Chrome 261 MB、Claude 二进制 327 MB。
+
+### 运行拓扑（全部回环）
+
+```text
+Chromium ──http──> Cindy Host 127.0.0.1:34567
+                     │  CINDY_SELFHOST_WEB_ORIGIN=https://127.0.0.1:34443
+                     ▼
+            HTTPS 反向代理（私有 CA，含 WSS 升级）
+                     │
+                     ▼
+       自建 Chat Server 127.0.0.1:34180（SQLite）
+                     │
+                     └── 回环 SMTP sink 127.0.0.1:34025（只投递合成账号验证码）
+```
+
+Host 使用一次性 profile（`CINDY_HOST_OWNER=preview-owner`）与测试专用的 `secret-tool`
+替身（固定合成密钥，仅 PATH 内的该子进程可见；不读取系统钥匙串或任何用户凭据）。
+
+### 浏览器回执（通过）
+
+2026-12-02T05:11:21Z，原始 v0.1.150 渲染器在 Chromium 中完成：
+
+1. 配对 `#pair=<一次性码>` 并进入原版登录页；
+2. 首次条款同意后，用邮箱验证码登录（回环 SMTP 收码），界面显示 `Preview owner 2`；
+3. 打开原版伙伴名册并输入名字；这一次（首次回执）模型目录为空，界面显示
+   “请在上方选择可用模型后继续。”，因此退回同一 preload 桥创建具名伙伴
+   （回执 `partnerCreationMode: preload-bridge-fallback`）。**这条 fallback 已被下节的
+   纯界面验收取代，不再作为伙伴创建的通过依据。**
+4. 原版“新建群聊”对话框创建群（项目），并在群头邀请该伙伴（成员：`Preview owner 2`,
+   `Browser partner …`）；
+5. 在原版群输入框发送 `Browser instruction: report the preview status.`；
+6. 在该请求上建立 1 步计划并开始；刷新页面后，原版计划卡显示
+   `data-plan-status="running"`、`data-plan-kind="work"`、1 个步骤，正文
+   `…正在做 · 2 秒…`；历史恢复出同一指令、成员和 `planStatuses: ["running"]`。
+
+回执与截图在构建目录（不在仓库内）：
+
+```text
+task-ui-build/smoke/evidence/browser-smoke.json          # passed: true
+task-ui-build/smoke/evidence/01-signed-in.png
+task-ui-build/smoke/evidence/02-partner-create.png
+task-ui-build/smoke/evidence/03-group-created.png
+task-ui-build/smoke/evidence/04-partner-invited.png
+task-ui-build/smoke/evidence/05-instruction-sent.png
+task-ui-build/smoke/evidence/06-task-status-after-reload.png
+```
+
+### 伙伴创建改走可见控件 + 操作员模型（追加验收）
+
+首次回执里伙伴创建绕过了模型选择（preload 桥 fallback），且模型链由页面初始化脚本预置，
+不能作为普通用户路径的验收。追加验收改为：
+
+- **操作员目录**：操作员把一份显式、无密钥的 JSON 目录传给 Host：
+  `CINDY_SELFHOST_BOT_CATALOG=[{"harness":"claude","providerId":"...","providerName":"...","model":"...","modelName":"..."}]`。
+  本次值取自 `selfhost/models` 的脱敏实测回执
+  `model_preview_live_20261202.json`（`model=tencent-cloud/deepseek-v4.1-flash-1017[1m]`，
+  `providerId=ambient-env`）；也可用 `CINDY_PREVIEW_BOT_MODEL` /
+  `CINDY_PREVIEW_BOT_PROVIDER` / `CINDY_PREVIEW_BOT_PROVIDER_NAME` /
+  `CINDY_PREVIEW_BOT_MODEL_NAME` / `CINDY_PREVIEW_BOT_HARNESS` 提供。测试不读取任何凭证。
+- **Host 校验**：`apps/host/src/selfhost-web-catalog.mjs` 只接受
+  `harness/providerId/providerName/model/modelName` 五个非密钥字段；出现 `apiKey`、`token`、
+  `endpoint`、`headers` 等字段直接拒绝且回显不含原值。配置缺失、空数组、非法 JSON 或非法条目
+  返回 `MODEL_CATALOG_UNAVAILABLE`，消息说明应设置的环境变量；不会生成任何假模型。
+  原版模型选择器在目录读取失败时显示本地化错误与重试入口。单元测试
+  `selfhost/tests/task_preview_catalog.mjs` 5 项覆盖上述契约。
+  手工负向 UI 实测（坏 JSON 目录）：选择器显示“模型列表暂时无法更新，请重新加载模型。”和
+  “重新加载模型”按钮，没有任何模型行；点击“生成伙伴”显示“请在上方选择可用模型后继续。”。
+  证据：`task-ui-build/smoke/evidence/catalog-error-ui.json`（`passed: true`）及
+  `neg-catalog-picker.png`、`neg-catalog-create.png`。
+- **Web 适配**：`maker.listProviders` 通过 Host RPC `modelCatalog` 读取该目录，把每个配置的
+  供应商名、模型名/ID 投影进原版选择器；没有 localStorage 预置，也没有页面脚本注入。
+  浏览器 profile 从空模型链开始，由用户在伙伴页可见选择器中选择。
+- **验收动作**：全新浏览器 profile 登录后进入 `/bots/roster`，输入伙伴名；点击模型选择器，
+  在可见列表中选中操作员模型，确认对话框显示该模型后点击“生成伙伴”。若伙伴未创建，
+  流程失败，不调用 `localDb.bots.create` 兜底。随后用原版“新建群聊”建房间、在原版输入框
+  发送消息，刷新后同时核对页面 DOM 与桥接历史。
+- **回执（2026-12-02，已提交测试 `1 test / 0 fail`，138.7 秒）**：
+  - 目录经 `CINDY_SELFHOST_BOT_CATALOG` 传给 Host；`source: model-receipt`，
+    `model=tencent-cloud/deepseek-v4.1-flash-1017[1m]`，`providerId=ambient-env`，
+    `providerName=Ambient Claude Code BYOK provider`。
+  - 全新浏览器 profile，无 localStorage/页面脚本预置。在名册可见选择器中看到并点选该模型
+    （`modelOptionVisible: true`、`modelSelectedViaPicker: true`）；对话框随后显示
+    `Claude Code · tencent-cloud/deepseek-v4.1-flash-1017[1m]`（`modelVisibleInDialog: true`）。
+  - `partnerCreationMode: roster-dialog`，伙伴 `Browser partner 597485`
+    （actor `7c749a9a-bbcb-4eb8-9c13-10208bdc8ce8`）；没有调用 preload 创建兜底。
+  - 原版“新建群聊”创建群 `Browser preview project 43977`
+    （`5112f4cd-6304-4959-9ff7-2065944fd516`），成员为 `Preview owner` 与该伙伴。
+  - 原版输入框发送 `Browser instruction: report the preview status.`
+    （消息 `b47eea84-37fc-49a1-9508-c243b70ea9cf`）；刷新后
+    `messageVisibleAfterReload: true`，桥接历史恢复同一消息。
+  - 计划卡 `data-plan-status="running"`、`data-plan-kind="work"`，1 步，正文
+    “正在做 · 2 秒”；历史 `planStatuses: ["running"]`。
+  - 证据目录：`tmp/task-preview-browser-0Rh2Ym/evidence/browser-smoke.json` 与
+    `01-signed-in.png` … `06-task-status-after-reload.png`。
+  - **没有发生模型执行**：目录只是显示/路由配置，未配置任何模型凭证；伙伴没有收到模型轮次，
+    计划执行停在排队等待执行器，历史中没有伙伴回复。
+
+### 可复跑的 GUI 测试
+
+仓库内新增 `selfhost/tests/task_preview_browser.mjs`：它自行启动上述回环栈（临时 profile、
+新合成账号、私有 CA、SMTP sink、HTTPS 代理、随机端口 Host），再用 Playwright 驱动原版界面。
+渲染器未构建、Playwright/Chrome/openssl/引擎二进制缺失时会 **skip 并打印缺失项**。
+
+```sh
+# 1) 依赖与渲染器（上一节命令）
+# 2) 把 Chrome for Testing headless-shell 指给测试
+export CINDY_CHROME=/path/to/chrome-headless-shell
+export CINDY_PYTHON=/path/to/venv/bin/python
+export CINDY_PREVIEW_MODEL_RECEIPT=/path/to/model_preview_live_receipt.json   # 或 CINDY_PREVIEW_BOT_MODEL + CINDY_PREVIEW_BOT_PROVIDER
+export CINDY_TEST_TMP=/media/data3/.../tmp
+node --test selfhost/tests/task_preview_browser.mjs
+```
+
+测试自己把操作员目录作为 `CINDY_SELFHOST_BOT_CATALOG` 传给 Host；浏览器 profile 不预置
+localStorage 或页面状态。伙伴创建只通过原版名册控件完成：先在选择器里选中操作员模型，
+再点击“生成伙伴”；若伙伴没有出现在桥接列表，测试失败，不会再调用 preload 创建接口。
+目录契约另有快速单元测试：
+
+```sh
+node --test selfhost/tests/task_preview_catalog.mjs   # 5 tests, no network
+```
+
+本机实测（2026-12-02）：`node --test selfhost/tests/task_preview_browser.mjs` **1 test / 0 fail，
+用时 138.7 秒**，证据见上节。更早 194.5 秒的记录使用的是预置模型链的旧流程，已被可见选择器
+流程取代，不作为本次伙伴创建验收依据。测试每次使用新的临时数据库、合成账号和浏览器
+profile，不会撞上合成邮箱的每日验证码额度。
+
+### 本次实测的边界
+
+- Host 的原生账号没有登录（`cindy-host login` 走桌面浏览器设备码，本自建认证服务未实现该端点）。
+  因此 `runtime.state=error`，`/api/*` 的 owner 接口与 `/events` 返回 409；界面顶部会显示
+  “正在连接 Cindy 后台服务…”。本次验证的伙伴/群/任务界面全部走 `/selfhost-web/*`，不受该限制。
+- 追加验收已让伙伴创建走原版对话框的可见控件，并使用操作员配置的模型（来源见上节）。
+  模型链按浏览器内的登录账号保存。创建伙伴的接口仅写入名称和身份，当前缺少把选择持久绑定到该伙伴执行器的步骤。
+  在设置页直接创建自定义供应商仍会提示“保存失败”；已核实的配置入口是操作员传给 Host 的模型目录。
+- 计划任务由测试通过适配层 `planCreate` 打开（Web 预览没有桌面 planner），再调用原版
+  `startBotGroupPlan`；没有运行真实模型轮次。
 
 ## 精确阻塞与可运行下一步
 
-### 1. 原版渲染器（GUI）构建阻塞
+### 1. 真实 DeepSeek 指令执行阻塞（未变）
 
-本工作树是 **sparse checkout**（`git sparse-checkout list` 仅含 `apps/host`、`apps/web`、
-`apps/desktop/src/{main,renderer}`、`packages/{maker-shared,maker-core}`、部分 `docs` 等），并且：
+此原版界面测试仅配置展示用模型目录。群内计划已进入服务端执行队列，尚待为该群绑定真实执行器并在页面核实模型回复。浏览器预览版已独立验证真实模型执行，见同目录快速启动指南。
 
-- 仓库根 `package.json`、`pnpm-lock.yaml` 与大多数工作区包（如 `@cindy/auth-client`、`@cindy/device-link`、
-  `@cindy/model-providers`）不在工作树内；
-- 没有任何 `node_modules`，`pnpm` 未安装，npm 缓存为空；
-- Host 运行还需要 `better-sqlite3`（原生 ABI）、`drizzle-orm` 等，渲染器需要 Vite 构建。
-
-因此 `pnpm --filter desktop exec vite build --config vite.renderer.config.ts` 与
-`pnpm start-host serve` 在本隔离目录**无法执行**；按任务约束也不启动大规模依赖下载。GUI 未实际运行，
-上述结论均来自协议层与服务端实测，不是界面验收。
-
-**下一步（集成方或 release 工作树）**：
-
-1. 在完整检出（含根锁文件）中 `pnpm install --frozen-lockfile`，用与 Node ABI 匹配的 `better-sqlite3`；
-2. `pnpm --filter desktop exec vite build --config vite.renderer.config.ts`；
-3. 设置隔离的 `CINDY_HOST_DATA_DIR` / `CINDY_HOST_APP_DATA_DIR` / `CINDY_HOST_ENDPOINT_DIR` /
-   `CINDY_HOST_REGION` 与 `CINDY_SELFHOST_WEB_ORIGIN`，启动 `pnpm start-host serve`；
-4. 配对浏览器后即可用原版界面走“建伙伴 → 建群（项目）→ 发指令 → 看计划/结果 → 刷新/重开恢复”。
-   本次新增的 shim 路由就是为这一步准备的。
-
-### 2. 真实 DeepSeek 指令执行阻塞
-
-本隔离会话没有可用的本地 DeepSeek/OpenAI 兼容端点或凭据（只存在运行环境的 `ANTHROPIC_*` 继承变量，
-未读取或输出）。因此测试里的“伙伴结果”由真实服务端的执行领取/完成协议写入，**不是模型生成**。
-真实模型执行要等 models（P09/M01–M04）与 runner（P04/P05）的配置接入后，在同一执行协议上替换执行器。
-
-### 3. 其他未验
+### 2. 其他未验
 
 - 群附件/媒体投影：`content` 里的 `media` 块目前不转成 `BotGroupAttachment`（服务端媒体路由见
   `selfhost/chat/media.py`，但 Web 端下载/预览未接）。
 - `readers`（谁读过）：服务端没有该路由，适配层明确返回 `UNSUPPORTED_CAPABILITY`。
-- Host 自带的 `apps/host/src/selfhost-web.test.mjs` 依赖 `@cindy/auth-client` 与 `tsx`，本工作树无法运行；
-  已用 `node --check` 校验语法，并让新增测试直接覆盖同一适配层。
+- S07 worktree/审查与 S09 搜索/导入/导出仍是桌面本机能力，未接入自托管 Web。
+- 未登录 Host 原生账号带来的 409 横幅如要消除，需要给自建认证服务补桌面登录端点并以
+  同一账号登录 Host；本次不改 `selfhost/chat`。
 
 ## 最小可用预览
 
-现在即可复跑的最小可用预览是上面的协议测试（真实账号、真实伙伴、真实群/项目、真实计划任务、真实执行
-领取与结果、真实重启恢复）。它不是图形界面，但使用的就是原版 Web 渲染器将要调用的同一组
-`selfhost-web-groups.mjs` 动作；完成第 1 节的构建后无需再改适配层即可在浏览器中打开原版任务/伙伴界面。
+在完整检出中按上一节完成 `pnpm install` + 渲染器构建 + 引擎二进制，然后运行
+`selfhost/tests/task_preview_browser.mjs`，即可在本机 Chromium 中实际走通
+“登录 → 伙伴 → 群（项目）→ 指令 → 计划任务状态 → 刷新恢复”。更早的协议测试
+`selfhost/tests/task_preview_group_actions.mjs` 仍是无需 GUI 依赖的快速回归。

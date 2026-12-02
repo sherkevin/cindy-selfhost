@@ -186,7 +186,8 @@ function message(m, self, members) {
     id: m.id,
     sequence: Number(m.seq),
     serverSequence: String(m.seq),
-    kind: 'message',
+    // The renderer draws the 安排卡 only for `kind: 'plan'` (BotGroupTimelineItem).
+    kind: planCard ? 'plan' : 'message',
     authorKind: m.author?.kind === 'bot' ? 'bot' : (m.author?.kind === 'system' ? 'system' : 'user'),
     authorName: m.author?.name || (author ? author.displayName || author.name : ''),
     authorBotId: m.authorId,
@@ -236,7 +237,13 @@ function planView(plan, self, members, roomRole) {
     status: plan.status,
     organizerBotId: plan.organizer_id,
     organizerName: memberName(members, plan.organizer_id),
-    steps: (plan.steps || []).map((step) => planStep(step, members)),
+    // The server reports one current attempt at plan level; the renderer reads it on the step.
+    steps: (plan.steps || []).map((step) => planStep(
+      step.position === plan.current_step && plan.activeExecution
+        ? { ...step, activeExecution: plan.activeExecution }
+        : step,
+      members,
+    )),
     currentStep: plan.current_step ?? null,
     workDir: null,
     branch: null,
@@ -603,6 +610,20 @@ export async function groupAction(action, args, account, request) {
       // avatar / hide / retryAttachment / cancelAssistantDeviceWait are not served by this
       // server version; refuse with a stable code instead of pretending the write happened.
       return { ok: false, errorCode: 'UNSUPPORTED_CAPABILITY' };
+    }
+    if (action === 'planCreate') {
+      // The Desktop planner normally opens the arrangement from a held request; the Web
+      // preview has no planner yet, so the same documented route is exposed for a caller
+      // that already decided the steps.
+      const [input] = args;
+      const posted = await request(roomPath(input.groupId) + '/plans', 'POST', {
+        operationId: input.operationId || crypto.randomUUID(),
+        sourceMessageId: input.sourceMessageId,
+        organizerId: input.organizerId,
+        request: input.request,
+        steps: input.steps,
+      });
+      return { ok: true, plan: posted };
     }
     if (action === 'planAction') {
       const [input] = args;

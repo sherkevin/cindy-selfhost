@@ -1249,6 +1249,19 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     return proxy;
   }
 
+  function botModelChainKey() {
+    const owner = boot.auth?.ownerId;
+    if (!owner) throw Object.assign(new Error('Sign in required'), { code: 'AUTH_REQUIRED' });
+    return 'cindy-selfhost-bot-model-chain:' + encodeURIComponent(owner);
+  }
+
+  function readSelfhostBotModelChain() {
+    try {
+      const stored=JSON.parse(localStorage.getItem(botModelChainKey())||'null');
+      return Array.isArray(stored)?stored.filter(route=>route&&typeof route==='object'
+        &&typeof route.harness==='string'&&typeof route.model==='string'&&route.model.trim()):[];
+    } catch { return []; }
+  }
   if (boot.selfhostWeb) {
     let watcher=null, watched=null, lastCursor='0', retryTimer=null;
     const changed=()=>{if(watched) emit('maker.onBotGroupChanged',{groupId:watched,change:'message'});};
@@ -1329,6 +1342,72 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
         if(!result.ok) throw Object.assign(new Error(result.errorCode||'UPDATE_FAILED'),{code:result.errorCode});
         return result.partner;
       },
+      // Bot model-chain settings are per-owner rows in the Desktop's local database. This
+      // self-hosted Web profile has no Desktop database, so the operator-configured chain is
+      // kept per signed-in owner in this browser (the same "this computer's choice" idea as the Desktop's own bot
+      // settings). It is the value the roster's model picker edits and the create call uses.
+      'localDb.bots.getModelChainSettings':async()=>{
+        const chain=readSelfhostBotModelChain();
+        return {modelChain:chain,isCustomized:chain.length>0};
+      },
+      'localDb.bots.setModelChainSettings':async args=>{
+        const chain=Array.isArray(args?.[0]?.modelChain)?args[0].modelChain:[];
+        if(!chain.length) throw Object.assign(new Error('Choose at least one Bot model route'),{code:'INVALID_PARAMS'});
+        localStorage.setItem(botModelChainKey(),JSON.stringify(chain));
+        return {modelChain:chain,isCustomized:true};
+      },
+      'localDb.bots.resetModelChainSettings':async()=>{
+        localStorage.removeItem(botModelChainKey());
+        return {modelChain:[],isCustomized:false};
+      },
+      // The renderer's model picker reads the provider catalog through maker.listProviders.
+      // The operator passes an explicit, non-secret catalog to the Host (CINDY_SELFHOST_BOT_CATALOG);
+      // project every configured provider/model name and id into the normal picker. A missing or
+      // malformed catalog rejects with the Host's actionable message, so the picker shows an error
+      // instead of invented options.
+      'maker.listProviders':async()=>{
+        const result=await call('modelCatalog');
+        if(!result||result.ok!==true){
+          throw Object.assign(new Error(result?.message||'The operator bot model catalog is unavailable'),
+            {code:result?.errorCode||'MODEL_CATALOG_UNAVAILABLE'});
+        }
+        const providers=[],byProvider=new Map();
+        for(const route of result.routes){
+          const agent=route.harness==='codex'?'codex':route.harness==='pi'?'pi':'claude-code';
+          let provider=byProvider.get(route.providerId);
+          if(!provider){
+            provider={id:route.providerId,name:route.providerName||route.providerId,source:'user',agents:[],
+              auth:{method:'none'},routing:{},models:{},connected:true};
+            byProvider.set(route.providerId,provider);
+            providers.push(provider);
+          }
+          if(!provider.agents.includes(agent)) provider.agents.push(agent);
+          provider.routing[agent]={wireProtocol:agent==='claude-code'?'anthropic-messages':agent==='codex'?'openai-responses':'openai-chat'};
+          (provider.models[agent]??=[]).push({
+            id:route.model,name:route.modelName||route.model,mode:'chat',contextWindow:200000,efforts:[],
+          });
+        }
+        return {dataOwnerId:boot.auth?.ownerId??null,ownerGeneration:1,providers,
+          providerOrder:providers.map(provider=>provider.id)};
+      },
+      // The model picker's catalog refresh also reads the available agents and each agent's
+      // capability descriptor. Derive both from the same operator catalog; the picker's models
+      // come from maker.listProviders above.
+      'maker.listAvailableAgents':async()=>{
+        try {
+          const result=await call('modelCatalog');
+          if(!result||result.ok!==true) return [];
+          const agents=[];
+          for(const route of result.routes){
+            const agent=route.harness==='codex'?'codex':route.harness==='pi'?'pi':'claude-code';
+            if(!agents.includes(agent)) agents.push(agent);
+          }
+          return agents;
+        } catch { return []; }
+      },
+      'maker.getCapabilities':async()=>({
+        availableModels:[],hasFastMode:false,effortLevels:[],permissionModes:[],
+      }),
       // 分工: start / dismiss / continue / retry a plan, and edit one proposed step.
       'maker.startBotGroupPlan':(args)=>call('planAction',[{...(args[0]??{}),action:'start'}]),
       'maker.dismissBotGroupPlan':(args)=>call('planAction',[{...(args[0]??{}),action:'dismiss'}]),

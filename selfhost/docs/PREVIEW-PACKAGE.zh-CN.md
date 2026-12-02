@@ -204,6 +204,8 @@ Host 适配器等必要文件。缺失文件可用同版本可信归档修复；
 Host/Web 适配器和 SQLite 数据格式保持不变。包内只增加版本/哈希清单和来源
 元数据，不改变服务 API 或登录协议。
 
+后续 history/import 模块的打包依赖检查见[依赖检查方案](PREVIEW-DEPENDENCIES.zh-CN.md)。
+
 ## 7. 安全边界
 
 - 只操作 data3 上的合成 profile 和回环端口；不触碰真实用户数据、3018/3019、

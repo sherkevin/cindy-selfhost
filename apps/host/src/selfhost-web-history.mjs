@@ -196,3 +196,44 @@ export function validateImportPackage(value) {
   }
   return null;
 }
+
+
+function stableValue(value) {
+  if (Array.isArray(value)) return value.map(stableValue);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, stableValue(value[key])]));
+  }
+  return value;
+}
+
+const normalizeText = (value) => String(value ?? '').replace(/\r\n?/g, '\n').trim();
+
+/** Normalized content used for the stable import operation and the dedupe hash. */
+export function canonicalImportPackage(value) {
+  const canonical = {
+    schema: value.schema,
+    version: value.version,
+    exportedAt: value.exportedAt ?? null,
+    title: normalizeText(value.title),
+    request: normalizeText(value.request),
+    status: value.status ?? null,
+    roomName: normalizeText(value.roomName),
+    notes: Number(value.notes) || 0,
+    messageScope: value.messageScope ?? null,
+    steps: (Array.isArray(value.steps) ? value.steps : []).map((step) => ({
+      position: Number.isInteger(step.position) ? step.position : 0,
+      botName: normalizeText(step.botName),
+      task: normalizeText(step.task),
+      status: step.status ?? null,
+    })),
+    messages: (Array.isArray(value.messages) ? value.messages : []).map((message) => ({
+      seq: Number.isInteger(message.seq) ? message.seq : 0,
+      authorName: normalizeText(message.authorName),
+      authorKind: message.authorKind,
+      text: normalizeText(message.text),
+      createdAt: message.createdAt ?? null,
+      role: message.role ?? null,
+    })),
+  };
+  return JSON.stringify(stableValue(canonical));
+}

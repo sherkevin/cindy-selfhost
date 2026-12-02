@@ -1675,7 +1675,11 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
           { code: 'NO_IMPORT_TARGET' });
         const targetGroupId = await chooseImportTarget(candidates);
         if (!targetGroupId) throw Object.assign(new Error('Import canceled'), { code: 'IMPORT_CANCELED' });
-        const result = await call('taskImport', [{ package: value, targetGroupId }]);
+        const submit = () => call('taskImport', [{ package: value, targetGroupId }]);
+        let result;
+        try { result = await submit(); }
+        catch { result = await submit().catch(() => null); }
+        if (result?.errorCode === 'IMPORT_RESPONSE_LOST') result = await submit();
         if (!result?.ok) throw Object.assign(new Error(result?.errorCode || 'IMPORT_FAILED'), { code: result?.errorCode });
         pendingWebImports.delete(request.draftId);
         setTimeout(() => emit('maker.onBotGroupChanged', { groupId: result.roomId, change: 'message' }), 0);

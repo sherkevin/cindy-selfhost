@@ -306,6 +306,10 @@ def install_runner(app, store):
     install_delivery(app, delivery)
     from milestones import Milestones, install as install_milestones
     milestones = Milestones(store)
+    # Startup catch-up: a due quota wait that is still authorized resumes on
+    # the existing queue path before the service accepts requests.
+    with store.transaction(True):
+        milestones.sweep()
     install_milestones(app, milestones)
     from recruitment import Recruitment, install_hosts
     recruiting = Recruitment(store, api, initialize=False)

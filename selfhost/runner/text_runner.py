@@ -101,12 +101,14 @@ class Worker:
             CREATE TABLE IF NOT EXISTS sessions(lane TEXT PRIMARY KEY, native TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS lane_storage(id INTEGER PRIMARY KEY, lane TEXT NOT NULL UNIQUE);
             CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, lane TEXT NOT NULL, status TEXT NOT NULL,
-                native TEXT, result TEXT, mentions TEXT);
+                native TEXT, result TEXT, mentions TEXT, failure TEXT);
         """)
         if "recruit" not in {r["name"] for r in self.db.execute("PRAGMA table_info(jobs)")}:
             self.db.execute("ALTER TABLE jobs ADD COLUMN recruit TEXT")
         if "native_seconds" not in {r["name"] for r in self.db.execute("PRAGMA table_info(jobs)")}:
             self.db.execute("ALTER TABLE jobs ADD COLUMN native_seconds REAL")
+        if "failure" not in {r["name"] for r in self.db.execute("PRAGMA table_info(jobs)")}:
+            self.db.execute("ALTER TABLE jobs ADD COLUMN failure TEXT")
 
     def report(self, **event):
         print(json.dumps({**event, "role":self.config["role"]}, ensure_ascii=False), flush=True)
@@ -146,12 +148,17 @@ class Worker:
                     update("cancel")
                 with self.db:
                     self.db.execute("DELETE FROM sessions WHERE lane=?", (lane,))
-                    self.db.execute("UPDATE jobs SET status='cancelled' WHERE id=?", (job_id,))
+                    self.db.execute("UPDATE jobs SET status='cancelled',failure=NULL WHERE id=?", (job_id,))
                 self.report(status="cancelled", jobId=job_id, roomId=room,
                             reason=error.code or "lease_lost")
                 raise _Stopped()
             beats += 1
-        if prior and prior["status"] != "ready":
+        retryable = bool(
+            prior
+            and prior["status"] == "failed"
+            and prior["failure"] in ("usage_limit", "disconnected")
+        )
+        if prior and prior["status"] != "ready" and not retryable:
             # A former worker may have submitted a paid model turn before it died.
             # Drop the possibly advanced conversation and require a new group task.
             with self.db:
@@ -159,7 +166,7 @@ class Worker:
             update("fail")
             self.report(status="failed",jobId=job_id, reason="ambiguous previous model turn")
             return True
-        if not prior:
+        if not prior or retryable:
             history, used = [], 0
             for record in reversed(context["history"]):
                 if record["id"] == source["id"]:
@@ -182,7 +189,11 @@ class Worker:
             prompt = turn_prompt(scoped, history[::-1], message_view(source))
             previous = self.db.execute("SELECT native FROM sessions WHERE lane=?", (lane,)).fetchone()
             with self.db:
-                self.db.execute("INSERT INTO jobs(id,lane,status) VALUES(?,?,'starting')", (job_id, lane))
+                self.db.execute(
+                    "INSERT INTO jobs(id,lane,status) VALUES(?,?,'starting') "
+                    "ON CONFLICT(id) DO UPDATE SET lane=excluded.lane,status='starting',failure=NULL",
+                    (job_id, lane),
+                )
             try:
                 heartbeat()
                 if os.name == "nt":
@@ -231,7 +242,7 @@ class Worker:
                     {"action":"release-roles","keys":releases} if releases else None)
                 with self.db:
                     self.db.execute("INSERT OR REPLACE INTO sessions VALUES(?,?)", (lane,native))
-                    self.db.execute("UPDATE jobs SET status='ready',native=?,result=?,mentions=?,recruit=?,native_seconds=? WHERE id=?",
+                    self.db.execute("UPDATE jobs SET status='ready',failure=NULL,native=?,result=?,mentions=?,recruit=?,native_seconds=? WHERE id=?",
                                     (native,obj["text"].strip(),json.dumps(mentions),json.dumps(decision) if decision else None,native_seconds,job_id))
             except _Stopped:
                 return True
@@ -245,10 +256,23 @@ class Worker:
                 if failure is None:
                     with self.db:
                         self.db.execute("DELETE FROM sessions WHERE lane=?", (lane,))
+                        self.db.execute(
+                            "UPDATE jobs SET status='failed',failure=NULL WHERE id=?", (job_id,)
+                        )
                     update("fail")
                 else:
                     with self.db:
-                        self.db.execute("UPDATE jobs SET status='failed' WHERE id=?", (job_id,))
+                        # Keep the native session id the interrupted turn created so
+                        # the resumed task continues the same native conversation.
+                        if getattr(error, "session", None):
+                            self.db.execute(
+                                "INSERT OR REPLACE INTO sessions VALUES(?,?)",
+                                (lane, error.session),
+                            )
+                        self.db.execute(
+                            "UPDATE jobs SET status='failed',failure=? WHERE id=?",
+                            (failure, job_id),
+                        )
                     update("fail", failure=failure)
                 origin = traceback.extract_tb(error.__traceback__)[-1]
                 event = {"status": "failed", "jobId": job_id, "roomId": room,

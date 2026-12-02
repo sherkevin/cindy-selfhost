@@ -35,10 +35,10 @@ def main():
     store = Store(args.db)
     try:
         control = Supervisor(store)
-        service = Milestones(store)
         who = control.identity(args.project, token)
         # Validate the room/project binding before any read or change.
         control.room(args.project, args.room)
+        service = Milestones(store)
         with store.transaction(args.action != "status"):
             if args.action == "status":
                 result = service.status(args.room, project=args.project)

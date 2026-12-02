@@ -1,0 +1,107 @@
+{
+  "date": "2026-12-03",
+  "package": "bounded automatic goal resume across quota interruptions and real process restarts",
+  "baseline": "726d41c954f166a41e61cc53a43f9e6d1aab7fb7",
+  "upstream": {
+    "goalModeDoc": "docs/product-rules/goal-mode.md",
+    "goalHostController": "apps/desktop/src/main/goal-host/controller.ts",
+    "usageLimitClassifier": "apps/desktop/src/main/goal-host/usageLimit.ts",
+    "usageLimitDoc": "docs/product-rules/usage-limit-auto-continue.md",
+    "license": "Apache-2.0",
+    "reuse": "usageLimited is non-terminal with a reset time; maxTurns/budget guards; explicit cancel/revoke/terminal stops the continuation"
+  },
+  "changes": [
+    "the stage recipe accepts an optional autoResume {enabled, delaySeconds, backoffSeconds, maxAttempts}; configure validates every field, type and range (INVALID_PARAMS otherwise)",
+    "milestone_plans gains auto_resumes (in-place migration); Milestones.sweep continues due usage_limited plans on the existing service startup, runner write and status-read wakeups; no new scheduler",
+    "the automatic continuation is a single-winner conditional UPDATE on state='usage_limited' and the read auto_resumes value, then work.requeue of the same group_work id; repeat wakes cannot execute or write twice",
+    "first wait uses delaySeconds; later waits use backoffSeconds * 2^(autoResumes-1), capped at 300s; stops on auto attempts, maxResumes, maxStarts, stopAt, revoked/expired manager grant, closed room, missing attempt/work, or a non-retryable failure",
+    "status exposes autoResumes and the effective autoResume recipe",
+    "the service startup path (build_app -> install_runner) runs one sweep before accepting requests, so a due goal resumes after a restart without a manual dispatch; goal.py builds the goal service only after the project/room binding check",
+    "runner QuotaError/DisconnectedError now carry the native session id generated for the interrupted turn; text_runner persists it, records jobs.failure, and allows a failed usage_limit/disconnected job to re-run on the same lane with --resume; normal failures still discard the session",
+    "tests/harness/fake_claude.c synthetic native CLI; tests/harness/goal_auto_resume_e2e.py real service + real runner process-crash E2E; tests/harness/goal_real_call.py one-shot real model probe",
+    "docs/GOAL-CONTINUATION.zh-CN.md documents the automatic configuration, backoff, stop conditions and evidence boundary"
+  ],
+  "tests": {
+    "milestones": {
+      "module": "test_milestones",
+      "tests": 17,
+      "passed": 17,
+      "failed": 0,
+      "seconds": 174.177,
+      "new": [
+        "test_configure_validates_bounded_auto_resume",
+        "test_auto_resume_continues_after_the_configured_wait",
+        "test_auto_resume_backoff_restart_and_attempt_stop",
+        "test_auto_resume_stops_when_the_resume_budget_is_spent",
+        "test_auto_resume_does_not_continue_after_cancel",
+        "test_auto_resume_does_not_continue_after_manager_revoke",
+        "test_auto_resume_does_not_retry_a_plain_failure"
+      ]
+    },
+    "runner": {
+      "module": "test_runner_text",
+      "tests": 8,
+      "passed": 8,
+      "failed": 0,
+      "seconds": 0.003
+    },
+    "existing": {
+      "modules": [
+        "test_group_management",
+        "test_worktree_delivery",
+        "test_delivery",
+        "test_supervisor",
+        "test_recruitment"
+      ],
+      "tests": 26,
+      "passed": 26,
+      "failed": 0,
+      "seconds": 231.489
+    },
+    "crashE2E": {
+      "harness": "tests/harness/goal_auto_resume_e2e.py",
+      "result": "ok",
+      "autoResumes": 1,
+      "attempts": 1,
+      "leases": 2,
+      "fakeCalls": 2,
+      "secondCallMode": "resume",
+      "sameSession": true,
+      "processCrashes": 2
+    },
+    "realModel": {
+      "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
+      "harness": "claude",
+      "calls": 1,
+      "seconds": 2.457,
+      "reply": "GOAL_REAL_OK synthetic goal continuation execution path",
+      "quotaExhausted": false
+    }
+  },
+  "assertions": [
+    "configure accepts a valid autoResume recipe and rejects wrong types, out-of-range delays and missing fields with INVALID_PARAMS; status returns autoResume and autoResumes",
+    "after a synthetic usage_limit through the real runner HTTP entry, no resume command is sent: past the configured delay an ordinary status wakeup moves the goal to active with autoResumes=1 and keeps the same attempt origin and group_work id",
+    "a repeated status read and a duplicate claim do not resume again, do not create a second attempt and do not return a second execution",
+    "a second interruption waits for the exponential backoff; restarting the chat service alone (before any request) auto-resumes it from persisted state with autoResumes=2",
+    "a third interruption at maxAttempts=2 stops with needs_attention/auto-resume budget reached and no further claim; maxResumes=1 stops the same way after one automatic resume",
+    "cancel and a revoked plan manager are terminal for the automatic path: no requeue, no autoResumes increment, no claim",
+    "a plain runner fail (no usage_limit/disconnected marker) stops with needs_attention and is never auto-retried",
+    "the crash E2E kills server and runner with SIGKILL: the restarted service's startup sweep resumes the due goal without a resume command; the restarted runner claims the same task id and resumes the same native session (mode=resume), exactly two fake native calls and two leases; extra wakeups add nothing",
+    "the real designated model answers one short synthetic probe through the same native adapter with matching session and model; no quota exhaustion and no model switch"
+  ],
+  "evidence": {
+    "milestonesLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/goal-auto-milestones-final2.log",
+    "runnerLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/goal-auto-runner-text-final2.log",
+    "existingLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/goal-auto-existing-final.log",
+    "crashE2ELog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/goal-crash-e2e-final2.log",
+    "realModelReceipt": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/goal-real-20261203/out.json"
+  },
+  "notRun": [
+    "real provider quota exhaustion or a real reset clock",
+    "a real multi-hour goal against a live model",
+    "cross-host concurrent sweeps beyond SQLite write serialization",
+    "real desktop or phone UI",
+    "Web UI"
+  ],
+  "boundary": "All queue, lease, HTTP, SQLite and process behavior is real. The quota/disconnect faults in the unit and crash E2E are synthetic: fake_claude.c emits a recognizable usage-limit text and the settings route points at an unreachable .invalid host, so no model call and no real quota is consumed. The single real model call is a separate short normal-path probe on the designated model (one call, 2.457s), not a quota source. The crash E2E's goal stops at needs_attention because the fake reply is not a stage acceptance; that is the existing no-evidence stop, not a resume failure, and full stage completion after resume is covered by test_milestones. No other seat, worktree, global configuration, deployment or old main tree is touched."
+}

@@ -23,6 +23,18 @@ def is_usage_limit_text(text):
 class QuotaError(RuntimeError):
     """A recognizable provider usage/quota interruption; the runner keeps the session."""
 
+    def __init__(self, message="usage limit", session=None):
+        super().__init__(message)
+        self.session = session
+
+
+class DisconnectedError(TimeoutError):
+    """A transport interruption after a native session may exist."""
+
+    def __init__(self, message="Model turn timed out", session=None):
+        super().__init__(message)
+        self.session = session
+
 
 def policy(config):
     mode = ("This task may use only the four mcp__project file tools. Read actual files and use the tools for requested changes. "
@@ -217,7 +229,7 @@ def native_turn(config, lane, current, prompt, pulse):
             except subprocess.TimeoutExpired:
                 next_input = None
                 if time.monotonic() >= stop_at:
-                    raise TimeoutError("Model turn timed out")
+                    raise DisconnectedError("Model turn timed out", session=current)
                 pulse()
     if proc.returncode:
         raise RuntimeError("Native harness exited unsuccessfully")
@@ -226,7 +238,7 @@ def native_turn(config, lane, current, prompt, pulse):
         if data.get("is_error"):
             error_text = str(data.get("result") or "")
             if is_usage_limit_text(error_text):
-                raise QuotaError("usage limit")
+                raise QuotaError("usage limit", session=current)
             raise RuntimeError("Claude session or model mismatch")
         if (data.get("session_id") != current
                 or set(data.get("modelUsage", {})) != {config["model"]}):

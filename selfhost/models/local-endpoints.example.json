@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "endpoints": [
+    {
+      "id": "ollama-local",
+      "name": "Ollama (loopback)",
+      "baseUrl": "http://127.0.0.1:11434",
+      "modelsPath": "/v1/models",
+      "chatPath": "/v1/chat/completions",
+      "timeoutMs": 2000,
+      "staleAfterSeconds": 60
+    },
+    {
+      "id": "lmstudio-local",
+      "name": "LM Studio (loopback)",
+      "baseUrl": "http://127.0.0.1:1234",
+      "modelsPath": "/v1/models",
+      "chatPath": "/v1/chat/completions",
+      "timeoutMs": 2000,
+      "staleAfterSeconds": 60
+    }
+  ]
+}

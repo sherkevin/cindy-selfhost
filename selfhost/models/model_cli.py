@@ -12,6 +12,10 @@ Commands (all output one JSON object; errors go to stderr with a non-zero exit):
     model_cli.py restart --profile ID --state-dir DIR [--prompt-file FILE|-] [options]
     model_cli.py catalog [--catalog FILE] [--provider-models FILE] [--overrides FILE] \
         [--health FILE] [--disabled FILE] [--prices FILE] [--provider ID]
+    model_cli.py local discover --config FILE [--endpoint ID] [--snapshot-in FILE] \
+        [--snapshot-out FILE]
+    model_cli.py local select --config FILE --endpoint ID --model ID [--snapshot-in FILE]
+    model_cli.py local probe --config FILE --endpoint ID --model ID [--snapshot-in FILE]
 
 The prompt is read from a file or stdin (``--prompt-file -``), never from argv.
 Credentials are resolved server-side from the private profile/config directory;
@@ -27,7 +31,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 import time
 from pathlib import Path
@@ -35,6 +38,17 @@ from typing import Any, Sequence
 
 if __package__ in (None, ""):  # direct script execution
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from selfhost.models.local_models import (
+        LOCAL_INTERFACE_VERSION,
+        LOCAL_SCHEMA_VERSION,
+        LocalModelError,
+        LocalModelService,
+        load_local_config,
+        load_snapshot_document,
+        snapshot_file_lock,
+        snapshot_payload_for,
+        write_private_json_atomic,
+    )
     from selfhost.models.model_config import ConfigError
     from selfhost.models.model_metadata import (
         MetadataError,
@@ -57,6 +71,17 @@ if __package__ in (None, ""):  # direct script execution
         engine_error_payload,
     )
 else:  # package import
+    from .local_models import (
+        LOCAL_INTERFACE_VERSION,
+        LOCAL_SCHEMA_VERSION,
+        LocalModelError,
+        LocalModelService,
+        load_local_config,
+        load_snapshot_document,
+        snapshot_file_lock,
+        snapshot_payload_for,
+        write_private_json_atomic,
+    )
     from .model_config import ConfigError
     from .model_metadata import (
         MetadataError,
@@ -120,6 +145,15 @@ def _emit(payload: dict[str, Any]) -> None:
 
 def _emit_error(payload: dict[str, Any]) -> None:
     print(json.dumps(payload, ensure_ascii=False, indent=2), file=sys.stderr)
+
+
+def _local_error_payload(error: LocalModelError) -> dict[str, Any]:
+    return {
+        "schemaVersion": LOCAL_SCHEMA_VERSION,
+        "interfaceVersion": LOCAL_INTERFACE_VERSION,
+        "ok": False,
+        "error": error.as_dict(),
+    }
 
 
 class _JsonArgumentParser(argparse.ArgumentParser):
@@ -221,12 +255,86 @@ def _parser() -> argparse.ArgumentParser:
     catalog.add_argument("--prices", type=Path, default=None)
     catalog.add_argument("--provider", default=None)
     catalog.add_argument("--engine", default="claude-code")
+
+    local = subparsers.add_parser(
+        "local",
+        help="explicit loopback local model discovery/selection/probe (read-only)",
+    )
+    local_sub = local.add_subparsers(dest="local_command", required=True)
+    local_discover = local_sub.add_parser("discover", help="fetch configured loopback model lists")
+    local_discover.add_argument("--config", type=Path, required=True)
+    local_discover.add_argument("--endpoint", default=None)
+    local_discover.add_argument("--snapshot-in", type=Path, default=None)
+    local_discover.add_argument("--snapshot-out", type=Path, default=None)
+    for name, help_text in (
+        ("select", "select an exact model from a current or stale snapshot"),
+        ("probe", "send one minimal local chat completion probe"),
+    ):
+        command = local_sub.add_parser(name, help=help_text)
+        command.add_argument("--config", type=Path, required=True)
+        command.add_argument("--endpoint", required=True)
+        command.add_argument("--model", required=True)
+        command.add_argument("--snapshot-in", type=Path, default=None)
+        command.add_argument("--refresh", action="store_true", help="discover before selecting/probing")
+        command.add_argument("--snapshot-out", type=Path, default=None)
     return parser
+
+
+_LOCAL_CONFIG_ERROR_CODES = frozenset(
+    {
+        "LOCAL_CONFIG_INVALID",
+        "LOCAL_SNAPSHOT_INVALID",
+        "LOCAL_SNAPSHOT_ROUTE_MISMATCH",
+        "LOCAL_ENDPOINT_NOT_FOUND",
+        "LOCAL_MODEL_SELECTION_INVALID",
+        "LOCAL_DISCOVERY_REQUIRED",
+        "LOCAL_MODEL_NOT_FOUND",
+    }
+)
+
+
+def _existing_snapshot(path: Path, endpoints) -> dict:
+    if path.exists():
+        return load_snapshot_document(path, endpoints)
+    return {}
+
+
+def _run_local(args: argparse.Namespace) -> int:
+    endpoints = load_local_config(args.config)
+    if args.snapshot_out:
+        # Serialize refreshes that share a file, including their reads of its last known inventory.
+        with snapshot_file_lock(args.snapshot_out):
+            return _local_result(args, endpoints, _existing_snapshot(args.snapshot_out, endpoints))
+    return _local_result(args, endpoints, {})
+
+
+def _local_result(args: argparse.Namespace, endpoints, existing: dict) -> int:
+    previous = load_snapshot_document(args.snapshot_in, endpoints) if args.snapshot_in else existing
+    service = LocalModelService(endpoints, snapshots=previous)
+    updated = {}
+    discover = args.local_command == "discover"
+    if discover or args.refresh or args.snapshot_in is None or args.endpoint not in service.snapshots:
+        updated = {item.endpoint.id: item for item in service.discover(endpoint_id=args.endpoint)}
+
+    inventory = snapshot_payload_for(endpoints, previous, existing, updated)
+    if discover:
+        result = inventory
+    elif args.local_command == "select":
+        result = service.select(args.endpoint, args.model)
+    else:
+        result = service.probe(args.endpoint, args.model)
+
+    if args.snapshot_out:
+        write_private_json_atomic(args.snapshot_out, inventory)
+    _emit(result)
+    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
+        if args.command == "local":
+            return _run_local(args)
         if args.command == "catalog":
             _emit(
                 build_selector_catalog(
@@ -315,6 +423,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             return 0
         raise ConfigError(f"unknown command: {args.command}", code="INVALID_ARGUMENT")
+    except LocalModelError as exc:
+        _emit_error(_local_error_payload(exc))
+        return 2 if exc.code in _LOCAL_CONFIG_ERROR_CODES else 3
     except MetadataError as exc:
         _emit_error(
             {

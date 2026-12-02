@@ -16,7 +16,10 @@
 | `launch_state.py` | 操作员 `launch.json` 记录：profile/精确模型/session id，`0600`、无凭证/端点。 |
 | `model_cli.py` | 同一接口的稳定 JSON CLI；新增 `catalog` 选择器元数据/健康投影，不接收命令行密钥或 prompt 明文。 |
 | `model_metadata.py` | M08 元数据优先级与健康投影：固定目录、观察/force/用户覆盖、上下文/价格来源、同名身份、停用/未知状态。 |
+| `local_models.py` | M04 显式 loopback 本地模型发现/精确选择/快照 stale/探针契约；无扫描、无凭证。 |
 | `METADATA.zh-CN.md` | M08 数据契约、优先级、用户覆盖子集、健康/停用/价格来源与 CLI 用法。 |
+| `LOCAL-MODELS.zh-CN.md` | M04 本地 endpoint 配置、快照状态、精确选择、探针与 CLI 契约。 |
+| `local-endpoints.example.json` | 显式 loopback 本地 endpoint 配置示例；无凭证。 |
 | `metadata-overrides.example.json` | 用户元数据覆盖示例；无凭证。 |
 | `health-observations.example.json` | 健康观测输入示例（available/unavailable）。 |
 | `disabled-models.example.json` | 独立停用轴示例。 |
@@ -29,6 +32,7 @@
 | `../tests/model_preview_engine.py` | 无网络的 profile/引擎/服务/CLI 测试（23 项）。 |
 | `../tests/model_preview_operator.py` | 无网络的 operator launch/restart、严格 pin、隔离和 artifact 测试（18 项）。 |
 | `../tests/model_preview_metadata.py` | 无网络的 M08 优先级/身份/价格/健康/停用/CLI 测试（38 项）。 |
+| `../tests/model_preview_local_models.py` | loopback 合成服务的 M04 发现/选择/快照/探针测试（37 项）。 |
 | `../tests/model_preview_live.py` | `verify_model.py` 的一次完整真实模型集成测试；无配置时自动跳过。 |
 | `../tests/model_preview_interface.py` | start/resume、配置拒绝和脱敏的真实集成测试。 |
 | `../tests/model_preview_operator_live.py` | launch + 新进程 restart、缺失环境、隔离和脱敏的真实集成测试。 |
@@ -126,6 +130,23 @@ python selfhost/models/model_cli.py catalog \
 
 优先级从低到高：preset 回退 → 固定 provider 目录 → 供应商观察 → 带 reason 的强制修正 → 用户 `baseModels` → 用户 provider patch → `perAgent`。每行输出 context/maxOutput/status/price 等字段的来源；缺字段为 `null`/`unknown`。健康状态只接受调用方观测（`available`/`unavailable`/`unknown`）；没有观测就是 `unknown`，不伪造时间或成功。停用是独立轴，不覆盖已观测健康值。同名供应商/模型按 `providerId:modelId` 分开，不按显示名合并。详见 [METADATA.zh-CN.md](METADATA.zh-CN.md)。
 
+## 本地模型发现与选择（M04）
+
+只针对显式配置的 loopback 本机服务，不扫描局域网或端口、不读取凭证、不访问第三方端点：
+
+```sh
+python selfhost/models/model_cli.py local discover \
+  --config /data3/.../local-endpoints.json --snapshot-out /data3/.../local-snapshot.json
+python selfhost/models/model_cli.py local select \
+  --config /data3/.../local-endpoints.json --endpoint ollama-local \
+  --model 'qwen2.5:7b' --snapshot-in /data3/.../local-snapshot.json
+python selfhost/models/model_cli.py local probe \
+  --config /data3/.../local-endpoints.json --endpoint ollama-local \
+  --model 'qwen2.5:7b' --snapshot-in /data3/.../local-snapshot.json
+```
+
+模型列表接受 `{data:[...]}` / `{models:[...]}` / 字符串数组；选择必须精确匹配 `modelId`，找不到时返回带 `availableModels` 的重选错误，不跨 endpoint/模型或云端回退。发现失败保留旧成功快照并标 `stale`；成功空列表是权威空清单。探针只在显式调用时发一次最小 chat-completions 请求；本机无真实本地运行时，测试全部是 loopback mock。详见 [LOCAL-MODELS.zh-CN.md](LOCAL-MODELS.zh-CN.md)。
+
 ## 默认验证内容
 
 | 检查 | 做法 | 通过条件 |
@@ -164,6 +185,7 @@ python selfhost/models/model_cli.py catalog \
 - **接口 v1**：`model_cli.py list/show/resolve`、真实 `Write` 工具动作、同一 `stateDir`/会话编号 `--resume` 均通过；`MODEL_NOT_ALLOWED`、`PROFILE_INSECURE`、`CREDENTIAL_MISSING` 三个配置拒绝路径和本地 401 的 `AUTH_REJECTED` 脱敏路径全部通过。回执不含凭证或端点主机。详见 `../tests/model_preview_interface_20261202.json`。
 - **操作员 launch/restart**：环境引用-only profile、严格精确模型、`launch.json`（`0600`）、一次真实 `Write`、独立新进程 `restart` 同会话复述随机串、缺失环境时不生成任何状态、另一 profile 复用状态被 `LAUNCH_PROFILE_MISMATCH` 拒绝、字面凭证 profile 被 `PROFILE_INSECURE` 拒绝。状态目录/transcript 扫描未出现凭证或端点。详见 `../tests/model_preview_operator_20261202.json`。
 - **M08 元数据/健康**：38 个确定性测试通过；固定目录中 `deepseek:deepseek-flash` 投影为 context `1000000`、maxOutput `384000`、参考价 `input 0.3 / output 1.2`，来源均为 `upstream-provider-catalog`；缺字段/目录不可用/健康缺失均为 `null`/`unknown`；同名供应商两行互不合并；无效/凭证样式 override 被隔离且不进入输出。健康原因只输出 allowlist `category` + 固定 `description`，任意供应商诊断文本（含数组/对象槽位）只产生短警告且不复制原文。无网络、无真实账号、无计费。
+- **M04 本地模型**：37 个确定性测试通过；仅显式 loopback 合成 endpoint；发现/精确选择/空清单/非法响应/不可达/超时/HTTP 错误/TTL stale/失败后 stale/快照往返/探针 mock 全部通过，供应商诊断与响应正文未进入输出。探针要求 trim 后精确 `LOCAL_OK`，响应声明 `model` 时必须与配置 ID 完全一致（省略则按协议接受）。快照原子写/中断保留旧文件；单 endpoint 刷新保留其他 endpoint；并发刷新持锁合并；endpoint 配置变化隔离旧条目。本机没有 Ollama/LM Studio/llama.cpp/vLLM，未执行真实本地模型推理；probe 成功仅证明 mock 契约。无端口扫描、无凭证、无下载。
 - 原生 Codex `codex-cli 0.171.0` 用仓库原有 `../tests/harness/codex_loopback.py` 和本地确定性 Responses 模拟模型跑通两组会话的创建与续聊（4 次请求、无工具调用、无付费模型）。PATH 上的 `codex` 是共享账号包装器，不是原生 ELF；本次显式使用 `codex-cockpit` 的原生 ELF 并隔离 `CODEX_HOME`。
 - Pi：本机没有 `pi` 可执行文件，也没有已配置的 Pi 模型；按"不下载大型依赖栈"的要求只做适配器静态检查，未运行模型。
 
@@ -182,7 +204,7 @@ python selfhost/models/model_cli.py catalog \
 - M01：Claude Code 的真实工具调用、续聊、模型身份已完成；Codex 仅完成本地模拟模型的创建/续聊，Pi 未运行。
 - M02：支持按模型编号切换和上游预设选型；**没有**实现多来源路由、余额耗尽切换、思考强度联动和计费核对。
 - M03：支持 BYOK/API Key 的隔离配置与验证；**没有**实现订阅账号池、登录验证、单独禁用和配额读取。
-- M04：健康检查与"模型不可用"的原生错误分类/重选提示已覆盖；**没有**实现本地模型发现列表或 GUI 选择器。
+- M04：新增显式 loopback 本地模型发现/精确选择/stale 快照/可选探针契约；`invocation` 为 OpenAI chat-completions，未接入原生 Claude 引擎（仅 Anthropic Messages 兼容本地服务才适用，本机无运行时）；**没有**实现 GUI 选择器、下载/安装/推荐、LAN 扫描或真实本地模型推理。
 - M08：元数据优先级/来源、同名身份、context/参考价、停用/健康/未知投影已覆盖；辅助模型链回退、目录成员增删、真实 billing/账号和 UI 组件**未实现**。
 - 操作员 `launch`/`restart` 已在 Linux 上用独立 CLI 进程验证；systemd/容器级守护、跨机器迁移和 Windows 未验。
 - 未验证 Windows/Android/完整安装包、真实 DeepSeek 官方端点（本机无 `DEEPSEEK_API_KEY`）以及 Codex/Pi 的真实付费/订阅模型。模型身份是 CLI 的 `modelUsage` 自报，不是供应商侧证明。

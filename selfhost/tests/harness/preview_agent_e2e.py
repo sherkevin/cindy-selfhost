@@ -1,16 +1,15 @@
-"""Targeted acceptance for the persistent preview runner.
+"""Targeted acceptance for concurrent persistent preview runners.
 
-A user-created project, two rooms and one partner are set up through the
-existing supervisor routes. Two different task prompts are dispatched through
-the same task API. The persistent ``preview_agent.py`` claims them, runs the
-real native Claude Code provider, reports the reply, is restarted between the
-two room-A tasks, and resumes the same native session per room while the
-second room keeps a separate session.
+A user-created project, two partners and two rooms are set up through the
+existing supervisor routes. Two independently provisioned runners (separate
+state directories and device labels) run concurrently on the same host and
+claim tasks dispatched through the same task API.
 
-The committed receipt contains only roles, statuses, timings, content markers
-and hashes. No token, raw job id, raw room id or raw native session id is
-written. The only model settings file is a private reference under the test
-folder; ``selfhost/models`` is not touched.
+The real native Claude Code provider is reached only through the inherited
+process environment (``model_env``); no gateway secret is copied into any
+file. The test proves per-partner and per-topic session isolation, independent
+restart/resume and independent cancellation. The committed receipt contains
+only roles, devices, statuses, timings, content markers and hashes.
 """
 
 import argparse
@@ -39,19 +38,24 @@ from store import Store, uid  # noqa: E402
 from supervisor import Supervisor  # noqa: E402
 
 MODEL = preview.EXAMPLE_CONFIG["model"]
-ROOM_A = "Preview alpha"
-ROOM_B = "Preview beta"
-TASKS = {
-    "alpha_first": "Reply with text exactly PREVIEW_ALPHA_READY and use an empty mentions array.",
-    "alpha_second": "Reply with text exactly PREVIEW_ALPHA_SECOND and use an empty mentions array.",
-    "beta_first": "Reply with text exactly PREVIEW_BETA_READY and use an empty mentions array.",
-}
+ENGINEER = "Implementation engineer"
+REVIEWER = "Review engineer"
+SHARED = "Preview shared"
+SECOND = "Preview second"
 INSTRUCTIONS = (
-    "You are the Implementation engineer for this project. Follow CURRENT_TASK "
-    "exactly. Return exactly one JSON object with two fields: text (the marker "
-    "named in CURRENT_TASK) and mentions (an empty array). Do not add any other "
-    "field or text."
+    "You are the project partner. Follow CURRENT_TASK exactly. Return exactly "
+    "one JSON object with two fields: text (the marker named in CURRENT_TASK) "
+    "and mentions (an empty array). Do not add any other field or text."
 )
+TASKS = {
+    "a_one": "Reply with text exactly PREVIEW_A_ONE and use an empty mentions array.",
+    "b_one": "Reply with text exactly PREVIEW_B_ONE and use an empty mentions array.",
+    "a_topic": "Reply with text exactly PREVIEW_A_TOPIC and use an empty mentions array.",
+    "a_two": "Reply with text exactly PREVIEW_A_TWO and use an empty mentions array.",
+    "b_two": "Reply with text exactly PREVIEW_B_TWO and use an empty mentions array.",
+    "a_cancel": "Reply with text exactly PREVIEW_A_CANCEL and use an empty mentions array.",
+    "a_second": "Reply with text exactly PREVIEW_A_SECOND and use an empty mentions array.",
+}
 
 
 def _hash(value, length=16):
@@ -62,24 +66,6 @@ def write_private(path, text):
     path.write_text(text, encoding="utf-8")
     path.chmod(0o600)
     return path
-
-
-def model_settings(folder, model, settings=None):
-    if settings is not None:
-        return Path(settings)
-    environment = {
-        name: os.environ[name]
-        for name in ("ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY")
-        if os.environ.get(name)
-    }
-    if "ANTHROPIC_BASE_URL" not in environment or not (
-        {"ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"} & set(environment)
-    ):
-        raise RuntimeError("Provide --settings or the operator model environment")
-    return write_private(
-        folder / "model-settings.json",
-        json.dumps({"model": model, "env": environment}),
-    )
 
 
 async def request(base, token, method, route, body=None):
@@ -106,20 +92,26 @@ def reply_texts(items, actor):
     return texts
 
 
-async def wait_completed(store, room, count, process, timeout):
+def job(store, room, job_id):
+    for row in store.work.list_room(room):
+        if row["id"] == job_id:
+            return row
+    return None
+
+
+async def wait_job(store, room, job_id, status, process, timeout):
     deadline = time.monotonic() + timeout
-    jobs = []
+    current = None
     while time.monotonic() < deadline:
-        if process is not None and process.returncode is not None:
+        if process.returncode is not None:
             raise RuntimeError("The preview runner exited before the task completed")
-        with store.transaction():
-            jobs = store.work.list_room(room)
-        if any(job["status"] in ("failed", "cancelled") for job in jobs):
-            raise RuntimeError("A preview task failed or was cancelled")
-        if len(jobs) >= count and all(job["status"] == "completed" for job in jobs):
-            return jobs
-        await asyncio.sleep(0.25)
-    raise TimeoutError(f"Timed out with {len(jobs)} jobs in one room")
+        current = job(store, room, job_id)
+        if current is not None and current["status"] == status:
+            return current
+        if current is not None and current["status"] == "failed" and status != "failed":
+            raise RuntimeError("A preview task failed")
+        await asyncio.sleep(0.2)
+    raise TimeoutError(f"Timed out waiting for {status}; last={current}")
 
 
 async def stop(process):
@@ -132,6 +124,46 @@ async def stop(process):
         await process.wait()
 
 
+def runner_config(origin, actor, role, device, claude, model):
+    return {
+        "base_url": origin,
+        "actor_id": actor,
+        "role": role,
+        "device": device,
+        "harness": "claude",
+        "binary": str(claude),
+        "model": model,
+        "model_env": True,
+        "instructions": INSTRUCTIONS,
+        "members": {},
+        "project_files": False,
+    }
+
+
+async def start_runner(folder, name, config, token):
+    config_file = write_private(folder / (name + ".json"), json.dumps(config))
+    token_file = write_private(folder / (name + ".token"), token)
+    state = folder / ("state-" + name)
+    state.mkdir(mode=0o700, exist_ok=True)
+    receipt = folder / (name + ".receipt.jsonl")
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        str(SELFHOST / "runner" / "preview_agent.py"),
+        "--config",
+        str(config_file),
+        "--token-file",
+        str(token_file),
+        "--state",
+        str(state),
+        "--receipt",
+        str(receipt),
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
+        env={**os.environ, "PYTHONUNBUFFERED": "1"},
+    )
+    return process, receipt
+
+
 async def verify(args, folder):
     folder = Path(folder)
     db_path = folder / "preview.sqlite"
@@ -140,25 +172,25 @@ async def verify(args, folder):
     runners = RunnerAPI(store)
     processes = []
     started = time.monotonic()
-    settings = model_settings(folder, args.model, args.settings)
     claude = Path(args.claude).resolve(strict=True)
     server = TestServer(build_app(db_path), host="127.0.0.1")
     try:
-        owner = store.create_user("Preview owner")["actorId"]
+        owner = store.create_user("Preview owner")
         with store.transaction(True):
-            partner = store.register_bot(
-                owner,
-                {
-                    "kind": "bot",
-                    "name": "Implementation engineer",
-                    "externalId": uid(),
-                },
+            engineer = store.register_bot(
+                owner["actorId"],
+                {"kind": "bot", "name": ENGINEER, "externalId": uid()},
             )["id"]
-            project = supervisor.create_project(owner, "Preview project", [partner])[
-                "projectId"
-            ]
+            reviewer = store.register_bot(
+                owner["actorId"],
+                {"kind": "bot", "name": REVIEWER, "externalId": uid()},
+            )["id"]
+            project = supervisor.create_project(
+                owner["actorId"], "Preview project", [engineer, reviewer]
+            )["projectId"]
             _, manager = supervisor.grant(project, "Preview manager", "manager", 1)
-            _, runner_token = runners.grant(project, partner, 1)
+            _, engineer_token = runners.grant(project, engineer, 1)
+            _, reviewer_token = runners.grant(project, reviewer, 1)
         await server.start_server()
         origin = str(server.make_url("/")).rstrip("/")
         base = origin + "/selfhost/v1/projects/" + project
@@ -173,123 +205,182 @@ async def verify(args, folder):
                     {
                         "operationId": uid(),
                         "name": name,
-                        "memberIds": [partner],
-                        "leaderId": partner,
+                        "memberIds": [engineer, reviewer],
+                        "leaderId": engineer,
                     },
                 )
             )["roomId"]
 
-        room_a = await create_room(ROOM_A)
-        room_b = await create_room(ROOM_B)
+        async def dispatch(room, target, text, root=None):
+            body = {"operationId": uid(), "targetId": target, "text": text}
+            if root is not None:
+                body["threadRootId"] = root
+            return await request(
+                base, manager, "POST", "/rooms/" + room + "/tasks", body
+            )
 
-        config = {
-            "base_url": origin,
-            "actor_id": partner,
-            "role": "Implementation engineer",
-            "harness": "claude",
-            "binary": str(claude),
-            "model": args.model,
-            "settings_file": str(settings),
-            "instructions": INSTRUCTIONS,
-            "members": {},
-            "project_files": False,
-        }
-        config_file = write_private(folder / "runner.json", json.dumps(config))
-        token_file = write_private(folder / "runner.token", runner_token)
-        state_dir = folder / "state"
-        state_dir.mkdir(mode=0o700, exist_ok=True)
-        receipt = folder / "receipt.jsonl"
-        print(
-            json.dumps(
-                {
-                    "status": "ready",
-                    "projectHash": _hash(project),
-                    "roomAHashes": _hash(room_a),
-                    "roomBHashes": _hash(room_b),
-                }
-            ),
-            flush=True,
+        shared = await create_room(SHARED)
+        second = await create_room(SECOND)
+
+        engineer_process, engineer_receipt = await start_runner(
+            folder,
+            "engineer",
+            runner_config(origin, engineer, ENGINEER, "linux-a", claude, args.model),
+            engineer_token,
+        )
+        reviewer_process, reviewer_receipt = await start_runner(
+            folder,
+            "reviewer",
+            runner_config(origin, reviewer, REVIEWER, "linux-b", claude, args.model),
+            reviewer_token,
+        )
+        processes.extend([engineer_process, reviewer_process])
+
+        # Both partners run concurrently in the same room.
+        one_a = await dispatch(shared, engineer, TASKS["a_one"])
+        one_b = await dispatch(shared, reviewer, TASKS["b_one"])
+        await wait_job(store, shared, one_a["executionId"], "completed", engineer_process, args.timeout)
+        await wait_job(store, shared, one_b["executionId"], "completed", reviewer_process, args.timeout)
+        shared_messages = await messages(base, manager, shared)
+        if not any("PREVIEW_A_ONE" in text for text in reply_texts(shared_messages, engineer)):
+            raise AssertionError("Engineer did not report the first marker")
+        if not any("PREVIEW_B_ONE" in text for text in reply_texts(shared_messages, reviewer)):
+            raise AssertionError("Reviewer did not report the first marker")
+        root = next(
+            item["id"]
+            for item in shared_messages
+            if item.get("authorId") == engineer
+            and any(
+                block.get("text") == "PREVIEW_A_ONE"
+                for block in item.get("content", [])
+            )
         )
 
-        async def start_runner():
-            process = await asyncio.create_subprocess_exec(
-                sys.executable,
-                str(SELFHOST / "runner" / "preview_agent.py"),
-                "--config",
-                str(config_file),
-                "--token-file",
-                str(token_file),
-                "--state",
-                str(state_dir),
-                "--receipt",
-                str(receipt),
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.DEVNULL,
-                env={**os.environ, "PYTHONUNBUFFERED": "1"},
-            )
-            processes.append(process)
-            return process
+        # A topic in the same room keeps a separate session for the same partner.
+        topic = await dispatch(shared, engineer, TASKS["a_topic"], root=root)
+        await wait_job(store, shared, topic["executionId"], "completed", engineer_process, args.timeout)
+        if not any(
+            "PREVIEW_A_TOPIC" in text
+            for text in reply_texts(await messages(base, manager, shared), engineer)
+        ):
+            raise AssertionError("Engineer did not report the topic marker")
 
-        async def dispatch(room, text):
-            return await request(
-                base,
-                manager,
-                "POST",
-                "/rooms/" + room + "/tasks",
-                {"operationId": uid(), "targetId": partner, "text": text},
-            )
+        # Independent restart: stop the engineer, queue the next task, restart the
+        # same state directory so the main conversation resumes.
+        await stop(engineer_process)
+        two_a = await dispatch(shared, engineer, TASKS["a_two"])
+        engineer_process, _ = await start_runner(
+            folder,
+            "engineer",
+            runner_config(origin, engineer, ENGINEER, "linux-a", claude, args.model),
+            engineer_token,
+        )
+        processes.append(engineer_process)
+        await wait_job(store, shared, two_a["executionId"], "completed", engineer_process, args.timeout)
 
-        first = await start_runner()
-        task_one = await dispatch(room_a, TASKS["alpha_first"])
-        await wait_completed(store, room_a, 1, first, args.timeout)
-        first_reply = reply_texts(await messages(base, manager, room_a), partner)
-        if not any("PREVIEW_ALPHA_READY" in text for text in first_reply):
-            raise AssertionError("The first task did not report its marker")
+        # The reviewer keeps working while the engineer restarts.
+        two_b = await dispatch(shared, reviewer, TASKS["b_two"])
+        await wait_job(store, shared, two_b["executionId"], "completed", reviewer_process, args.timeout)
 
-        # Restart the runner between the two room-A tasks. The persisted lane
-        # must resume the same native session for the second task.
-        await stop(first)
-        task_two = await dispatch(room_a, TASKS["alpha_second"])
-        second = await start_runner()
-        await wait_completed(store, room_a, 2, second, args.timeout)
-        room_a_replies = reply_texts(await messages(base, manager, room_a), partner)
-        if not any("PREVIEW_ALPHA_SECOND" in text for text in room_a_replies):
-            raise AssertionError("The second task did not report its marker")
+        # Independent cancellation of one partner's queued task.
+        await stop(engineer_process)
+        cancel = await dispatch(second, engineer, TASKS["a_cancel"])
+        queued = job(store, second, cancel["executionId"])
+        run_epoch = queued["epoch"] + (1 if queued["status"] == "queued" else 0)
+        async with ClientSession(
+            headers={"Authorization": "Bearer " + owner["token"]}
+        ) as session:
+            async with session.post(
+                origin
+                + "/v1/conversations/"
+                + second
+                + "/executions/"
+                + cancel["executionId"]
+                + "/control?runEpoch="
+                + str(run_epoch),
+                json={"operationId": uid(), "action": "stop"},
+            ) as response:
+                response.raise_for_status()
+                stopped = await response.json()
+        if stopped["execution"]["status"] != "cancelled":
+            raise AssertionError("Queued task was not cancelled")
 
-        # A different room for the same partner must keep a separate session.
-        task_three = await dispatch(room_b, TASKS["beta_first"])
-        await wait_completed(store, room_b, 1, second, args.timeout)
-        room_b_replies = reply_texts(await messages(base, manager, room_b), partner)
-        if not any("PREVIEW_BETA_READY" in text for text in room_b_replies):
-            raise AssertionError("The second room did not report its marker")
+        # Restart and continue in the second room.
+        second_task = await dispatch(second, engineer, TASKS["a_second"])
+        engineer_process, _ = await start_runner(
+            folder,
+            "engineer",
+            runner_config(origin, engineer, ENGINEER, "linux-a", claude, args.model),
+            engineer_token,
+        )
+        processes.append(engineer_process)
+        await wait_job(store, second, second_task["executionId"], "completed", engineer_process, args.timeout)
+        second_messages = await messages(base, manager, second)
+        if not any(
+            "PREVIEW_A_SECOND" in text for text in reply_texts(second_messages, engineer)
+        ):
+            raise AssertionError("Engineer did not report the second-room marker")
+        if any(
+            "PREVIEW_A_CANCEL" in text for text in reply_texts(second_messages, engineer)
+        ):
+            raise AssertionError("Cancelled task still produced a reply")
 
         audit = await request(
             base,
             manager,
             "POST",
-            "/rooms/" + room_a + "/tasks/" + task_two["taskId"] + "/reviews",
+            "/rooms/" + shared + "/tasks/" + two_a["taskId"] + "/reviews",
             {
                 "operationId": uid(),
                 "decision": "accepted",
-                "note": "Accepted two consecutive preview tasks in one resumed session.",
+                "note": "Accepted two concurrent partners and a resumed session.",
             },
         )
 
-        receipt_events = [
+        engineer_events = [
             json.loads(line)
-            for line in receipt.read_text(encoding="utf-8").splitlines()
+            for line in engineer_receipt.read_text(encoding="utf-8").splitlines()
             if line.strip()
         ]
-        room_a_events = [e for e in receipt_events if e.get("roomHash") == _hash(room_a)]
-        room_b_events = [e for e in receipt_events if e.get("roomHash") == _hash(room_b)]
-        if len(room_a_events) != 2 or len({e["sessionHash"] for e in room_a_events}) != 1:
-            raise AssertionError("Restart did not resume one native room-A session")
-        if len(room_b_events) != 1:
-            raise AssertionError("Unexpected number of room-B turns")
-        if room_a_events[0]["sessionHash"] == room_b_events[0]["sessionHash"]:
-            raise AssertionError("Room sessions were not separate")
-        serialized = json.dumps(receipt_events, ensure_ascii=False)
-        for raw in (partner, room_a, room_b):
+        reviewer_events = [
+            json.loads(line)
+            for line in reviewer_receipt.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        shared_hash = _hash(shared)
+        second_hash = _hash(second)
+        eng_shared = [e for e in engineer_events if e.get("roomHash") == shared_hash]
+        eng_second = [e for e in engineer_events if e.get("roomHash") == second_hash]
+        rev_shared = [e for e in reviewer_events if e.get("roomHash") == shared_hash]
+        if len(eng_shared) != 3 or len(eng_second) != 1 or len(rev_shared) != 2:
+            raise AssertionError(
+                f"Unexpected per-runner event counts: {len(eng_shared)}, "
+                f"{len(eng_second)}, {len(rev_shared)}"
+            )
+        # engineer main conversation: task one, topic, task two
+        if eng_shared[0]["sessionHash"] != eng_shared[2]["sessionHash"]:
+            raise AssertionError("Restart did not resume the engineer main session")
+        if eng_shared[0]["sessionHash"] == eng_shared[1]["sessionHash"]:
+            raise AssertionError("Topic did not keep a separate session")
+        if eng_second[0]["sessionHash"] in {
+            event["sessionHash"] for event in eng_shared
+        }:
+            raise AssertionError("Second room reused a shared-room session")
+        if rev_shared[0]["sessionHash"] != rev_shared[1]["sessionHash"]:
+            raise AssertionError("Reviewer did not resume its own session")
+        if rev_shared[0]["sessionHash"] == eng_shared[0]["sessionHash"]:
+            raise AssertionError("Two partners shared a native session")
+        if any(event.get("device") != "linux-a" for event in engineer_events):
+            raise AssertionError("Engineer device label missing")
+        if any(event.get("device") != "linux-b" for event in reviewer_events):
+            raise AssertionError("Reviewer device label missing")
+        config_document = runner_config(
+            origin, engineer, ENGINEER, "linux-a", claude, args.model
+        )
+        if "settings_file" in config_document or config_document.get("model_env") is not True:
+            raise AssertionError("Environment mode must not reference a settings file")
+        serialized = json.dumps(engineer_events + reviewer_events, ensure_ascii=False)
+        for raw in (engineer, reviewer, shared, second):
             if raw in serialized:
                 raise AssertionError("A raw identifier leaked into the receipt")
 
@@ -297,36 +388,40 @@ async def verify(args, folder):
             "result": "PASS",
             "model": args.model,
             "nativeHarness": "Claude Code native CLI",
-            "tasksDispatched": 3,
-            "tasksCompleted": 3,
-            "rooms": [
+            "modelConfig": "environment",
+            "runners": [
                 {
-                    "roomHash": _hash(room_a),
-                    "tasks": 2,
-                    "resumedAcrossRestart": True,
-                    "sessionHash": room_a_events[0]["sessionHash"],
+                    "device": "linux-a",
+                    "role": ENGINEER,
+                    "tasks": len(engineer_events),
+                    "sharedMainSessionResumed": True,
+                    "topicSessionSeparate": True,
+                    "secondRoomSessionSeparate": True,
                 },
                 {
-                    "roomHash": _hash(room_b),
-                    "tasks": 1,
-                    "resumedAcrossRestart": False,
-                    "sessionHash": room_b_events[0]["sessionHash"],
+                    "device": "linux-b",
+                    "role": REVIEWER,
+                    "tasks": len(reviewer_events),
+                    "sharedMainSessionResumed": True,
                 },
             ],
-            "restartCount": 1,
+            "concurrentSameHost": True,
+            "restartCount": 2,
+            "cancellation": {
+                "taskHash": _hash(cancel["taskId"]),
+                "status": stopped["execution"]["status"],
+                "replyObserved": False,
+            },
             "taskMarkers": [
-                "PREVIEW_ALPHA_READY",
-                "PREVIEW_ALPHA_SECOND",
-                "PREVIEW_BETA_READY",
+                "PREVIEW_A_ONE",
+                "PREVIEW_B_ONE",
+                "PREVIEW_A_TOPIC",
+                "PREVIEW_A_TWO",
+                "PREVIEW_B_TWO",
+                "PREVIEW_A_SECOND",
             ],
             "finalReview": audit["decision"],
-            "configCheck": {
-                "role": config["role"],
-                "harness": config["harness"],
-                "projectFiles": config["project_files"],
-            },
-            "workerTurns": receipt_events,
-            "taskHashes": [_hash(task_one["taskId"]), _hash(task_two["taskId"]), _hash(task_three["taskId"])],
+            "workerTurns": engineer_events + reviewer_events,
             "elapsedSeconds": round(time.monotonic() - started, 1),
         }
     finally:
@@ -341,7 +436,6 @@ def main():
     parser.add_argument("--dir", type=Path, required=True, help="Existing private parent directory")
     parser.add_argument("--claude", type=Path, required=True, help="Native Claude Code ELF")
     parser.add_argument("--model", default=MODEL)
-    parser.add_argument("--settings", type=Path, help="Private operator model settings reference")
     parser.add_argument("--timeout", type=int, default=600)
     parser.add_argument("--output", type=Path, required=True, help="Directory for acceptance.json")
     args = parser.parse_args()
@@ -349,7 +443,15 @@ def main():
     parent = Path(args.dir)
     if not parent.is_dir() or parent.stat().st_mode & 0o077:
         raise SystemExit("--dir must be an existing private directory")
-    with tempfile.TemporaryDirectory(dir=parent, prefix="preview-runner-") as temporary:
+    if not (
+        os.environ.get("ANTHROPIC_BASE_URL")
+        and (
+            os.environ.get("ANTHROPIC_AUTH_TOKEN")
+            or os.environ.get("ANTHROPIC_API_KEY")
+        )
+    ):
+        raise SystemExit("The operator model environment is required")
+    with tempfile.TemporaryDirectory(dir=parent, prefix="preview-concurrent-") as temporary:
         folder = Path(temporary)
         folder.chmod(0o700)
         for key in (

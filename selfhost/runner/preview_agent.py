@@ -22,13 +22,14 @@ import http.client
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import time
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from model_adapters import custom_url, trusted_config_file  # noqa: E402
+from model_adapters import approved_route, custom_url, trusted_config_file  # noqa: E402
 from platform_runtime import (  # noqa: E402
     check_native,
     private_dir,
@@ -51,10 +52,11 @@ EXAMPLE_CONFIG = {
     "base_url": "http://127.0.0.1:3018",
     "actor_id": "00000000-0000-0000-0000-000000000000",
     "role": "Implementation engineer",
+    "device": "linux-a",
     "harness": "claude",
     "binary": "/absolute/path/to/native/claude",
     "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
-    "settings_file": "/absolute/private/operator-model-settings.json",
+    "model_env": True,
     "instructions": (
         "Follow CURRENT_TASK exactly. Return exactly one JSON object with "
         "text and mentions. Use an empty mentions array unless CURRENT_TASK "
@@ -64,14 +66,18 @@ EXAMPLE_CONFIG = {
     "project_files": False,
 }
 
+DEVICE_LABEL = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
+
 
 def _hash(value, length=64):
     return hashlib.sha256(str(value).encode("utf-8")).hexdigest()[:length]
 
 
-def sanitize_event(event, role):
+def sanitize_event(event, role, device=None):
     """Replace task and native-session identifiers before a receipt is written."""
     cleaned = {"role": role}
+    if device is not None:
+        cleaned["device"] = device
     for key, value in event.items():
         if key == "nativeSessionId":
             cleaned["sessionHash"] = _hash(value) if value else None
@@ -97,6 +103,10 @@ def validate_config(config):
     uuid.UUID(config["actor_id"])
     if config["harness"] not in ("claude", "codex"):
         raise ValueError("Unsupported harness")
+    if "device" in config and not (
+        isinstance(config["device"], str) and DEVICE_LABEL.fullmatch(config["device"])
+    ):
+        raise ValueError("Invalid device label")
     members = config["members"]
     if (
         not isinstance(members, dict)
@@ -106,12 +116,24 @@ def validate_config(config):
         raise ValueError("Expected distinct operator-approved roles and actor IDs")
     if type(config.get("project_files", False)) is not bool:
         raise ValueError("project_files must be a boolean")
-    if config["harness"] == "claude" and "settings_file" not in config:
-        raise ValueError("Claude Code requires an operator settings_file reference")
-    if "settings_file" in config:
-        settings = json.loads(trusted_config_file(config["settings_file"]).read_text())
-        if settings.get("model") != config["model"]:
-            raise ValueError("Selected model differs from authorized model configuration")
+    # Exactly one model source. Environment references read only the operator's
+    # process environment; settings files keep their existing compatibility.
+    model_modes = [key for key in ("settings_file", "model_env") if key in config]
+    if len(model_modes) > 1:
+        raise ValueError("Select exactly one model configuration")
+    if config["harness"] == "claude":
+        if not model_modes:
+            raise ValueError("Claude Code requires settings_file or model_env")
+        approved_route(config)
+    else:
+        if "codex_base_url" in config and model_modes:
+            raise ValueError("Select exactly one Codex model route")
+        if "codex_base_url" in config:
+            custom_url(config["codex_base_url"], only_loopback=True)
+        elif model_modes:
+            approved_route(config)
+        else:
+            raise ValueError("Codex requires settings_file, model_env or codex_base_url")
     binary = Path(config["binary"])
     if not binary.is_absolute():
         raise ValueError("Expected an absolute native harness path")
@@ -130,7 +152,9 @@ class PreviewWorker(Worker):
             self.receipt.touch(mode=0o600, exist_ok=True)
 
     def report(self, **event):
-        cleaned = sanitize_event(event, self.config["role"])
+        cleaned = sanitize_event(
+            event, self.config["role"], self.config.get("device")
+        )
         print(json.dumps(cleaned, ensure_ascii=False), flush=True)
         if self.receipt is not None:
             with self.receipt.open("a", encoding="utf-8") as output:
@@ -177,8 +201,12 @@ def main():
                 {
                     "status": "ready",
                     "role": config["role"],
+                    "device": config.get("device"),
                     "harness": config["harness"],
                     "model": config["model"],
+                    "modelConfig": (
+                        "environment" if "model_env" in config else "settings-file"
+                    ),
                     "projectFiles": bool(config.get("project_files", False)),
                 },
                 ensure_ascii=False,

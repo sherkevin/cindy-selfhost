@@ -2,76 +2,118 @@
   "result": "PASS",
   "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
   "nativeHarness": "Claude Code native CLI",
-  "tasksDispatched": 3,
-  "tasksCompleted": 3,
-  "rooms": [
+  "modelConfig": "environment",
+  "runners": [
     {
-      "roomHash": "de26f391349b6ab9",
-      "tasks": 2,
-      "resumedAcrossRestart": true,
-      "sessionHash": "5ee964c9dacdc85498ad20f2aa4b7fe7633110806365820eab91f427867a8780"
+      "device": "linux-a",
+      "role": "Implementation engineer",
+      "tasks": 4,
+      "sharedMainSessionResumed": true,
+      "topicSessionSeparate": true,
+      "secondRoomSessionSeparate": true
     },
     {
-      "roomHash": "1d49f90b652ada06",
-      "tasks": 1,
-      "resumedAcrossRestart": false,
-      "sessionHash": "a6ced1eaf95136c3cee1039c6493c5a03a0f9c60622e74c94eaab81242986d00"
+      "device": "linux-b",
+      "role": "Review engineer",
+      "tasks": 2,
+      "sharedMainSessionResumed": true
     }
   ],
-  "restartCount": 1,
+  "concurrentSameHost": true,
+  "restartCount": 2,
+  "cancellation": {
+    "taskHash": "297739fc803277ee",
+    "status": "cancelled",
+    "replyObserved": false
+  },
   "taskMarkers": [
-    "PREVIEW_ALPHA_READY",
-    "PREVIEW_ALPHA_SECOND",
-    "PREVIEW_BETA_READY"
+    "PREVIEW_A_ONE",
+    "PREVIEW_B_ONE",
+    "PREVIEW_A_TOPIC",
+    "PREVIEW_A_TWO",
+    "PREVIEW_B_TWO",
+    "PREVIEW_A_SECOND"
   ],
   "finalReview": "accepted",
-  "configCheck": {
-    "role": "Implementation engineer",
-    "harness": "claude",
-    "projectFiles": false
-  },
   "workerTurns": [
     {
       "role": "Implementation engineer",
+      "device": "linux-a",
       "status": "completed",
-      "jobHash": "93196fe8d1d8729e",
-      "roomHash": "de26f391349b6ab9",
-      "sessionHash": "5ee964c9dacdc85498ad20f2aa4b7fe7633110806365820eab91f427867a8780",
+      "jobHash": "2f6fdd408f63c349",
+      "roomHash": "3e951101b3cdeef6",
+      "sessionHash": "8121f5ebdab4ff9f63373d107f2934d2d397992cf674de18dae0c6995bd61d4b",
       "mentions": [],
       "harness": "claude",
       "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
       "heartbeatCount": 1,
-      "nativeElapsedSeconds": 2.428
+      "nativeElapsedSeconds": 2.501
     },
     {
       "role": "Implementation engineer",
+      "device": "linux-a",
       "status": "completed",
-      "jobHash": "6f1015b5e8e5f7e0",
-      "roomHash": "de26f391349b6ab9",
-      "sessionHash": "5ee964c9dacdc85498ad20f2aa4b7fe7633110806365820eab91f427867a8780",
+      "jobHash": "c0c2b59b0a85022f",
+      "roomHash": "3e951101b3cdeef6",
+      "sessionHash": "a7c8f90374136fda06b2711cda7892465b727421616306a5889c96d10e821c3c",
       "mentions": [],
       "harness": "claude",
       "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
       "heartbeatCount": 1,
-      "nativeElapsedSeconds": 1.907
+      "nativeElapsedSeconds": 3.006
     },
     {
       "role": "Implementation engineer",
+      "device": "linux-a",
       "status": "completed",
-      "jobHash": "9677639f262314fd",
-      "roomHash": "1d49f90b652ada06",
-      "sessionHash": "a6ced1eaf95136c3cee1039c6493c5a03a0f9c60622e74c94eaab81242986d00",
+      "jobHash": "af5fb5fa7d74a69b",
+      "roomHash": "3e951101b3cdeef6",
+      "sessionHash": "8121f5ebdab4ff9f63373d107f2934d2d397992cf674de18dae0c6995bd61d4b",
       "mentions": [],
       "harness": "claude",
       "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
       "heartbeatCount": 1,
-      "nativeElapsedSeconds": 2.402
+      "nativeElapsedSeconds": 2.121
+    },
+    {
+      "role": "Implementation engineer",
+      "device": "linux-a",
+      "status": "completed",
+      "jobHash": "ceac7e68d5047065",
+      "roomHash": "30406f1b1090fc64",
+      "sessionHash": "d9f27191d4730be81f002552d8d69484eaa53bc5767026005ec37515311c742e",
+      "mentions": [],
+      "harness": "claude",
+      "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
+      "heartbeatCount": 1,
+      "nativeElapsedSeconds": 2.519
+    },
+    {
+      "role": "Review engineer",
+      "device": "linux-b",
+      "status": "completed",
+      "jobHash": "5640c56f4bce93a1",
+      "roomHash": "3e951101b3cdeef6",
+      "sessionHash": "e1eac311f4ef3d260eaa32516bd27ff1f150985cc9fc9f273ca06094f9860ce9",
+      "mentions": [],
+      "harness": "claude",
+      "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
+      "heartbeatCount": 1,
+      "nativeElapsedSeconds": 2.707
+    },
+    {
+      "role": "Review engineer",
+      "device": "linux-b",
+      "status": "completed",
+      "jobHash": "7754f5d88abe247d",
+      "roomHash": "3e951101b3cdeef6",
+      "sessionHash": "e1eac311f4ef3d260eaa32516bd27ff1f150985cc9fc9f273ca06094f9860ce9",
+      "mentions": [],
+      "harness": "claude",
+      "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
+      "heartbeatCount": 1,
+      "nativeElapsedSeconds": 1.904
     }
   ],
-  "taskHashes": [
-    "93196fe8d1d8729e",
-    "6f1015b5e8e5f7e0",
-    "9677639f262314fd"
-  ],
-  "elapsedSeconds": 11.5
+  "elapsedSeconds": 19.1
 }

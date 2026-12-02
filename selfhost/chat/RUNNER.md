@@ -16,6 +16,16 @@ python chat/runner_api.py --db PATH revoke PROJECT_ID GRANT_ID
 
 每一次领取（含重试）、读上下文、续租、结算、文件工具与招募操作，都会先经过同一个群授权门。伙伴通过正常退群或被封禁的接口离开所选群后，该凭据返回 `403 ROOM_NOT_AUTHORIZED`，不区分是退群还是封禁；同一伙伴在其它授权房间的凭据仍可工作。项目级凭据与招募槽凭据不经过这道手动群授权门，保持原有语义。
 
+### 日常管理与凭据轮换
+
+```sh
+python chat/runner_api.py --db PATH list PROJECT [--bot BOT] [--room ROOM] [--include-revoked]
+python chat/runner_api.py --db PATH show PROJECT GRANT_ID
+python chat/runner_api.py --db PATH revoke PROJECT GRANT_ID
+```
+
+`list` 与 `show` 只返回脱敏范围：`scope`（`project` 或 `room`）、`roomId` / `roomName`、`botId` / `botName`、`status`（`active` / `revoked` / `expired`）、`authorized`（当前是否满足该群的授权门）和到期时间；不包含凭据摘要或明文令牌。有效房间统一取 `COALESCE(recruit_slots.room, runner_grants.room)`：招募槽凭据与手工群授权一样显示其实际房间（`scope=room`），`list --bot` 带出房间，`list --room` 能查到该房间的记录；只有没有任何房间的传统项目级凭据显示 `scope=project`、`roomId=null`。轮换时先用 `grant` 签发新凭据，再用 `list` 核对，最后用 `revoke` 逐条撤销旧凭据。被撤销或过期的凭据不能再领取；其他群、其他项目和项目级凭据不受影响。伙伴退群、被移除、访问权限设为 `none` 或被封禁后，所选群凭据的 `authorized` 变为 `false`，下一次领取、读取或结算返回 `403 ROOM_NOT_AUTHORIZED`。
+
 工作机只需要自己的 `rnr_` 凭据，HTTP 请求通过 `Authorization: Bearer <token>` 传递。每次请求复核令牌有效期、撤销状态及伙伴的项目授权。群成员权限随任务读取和结算复查。SQLite 只存令牌摘要。过期或撤销不取消已经产生的项目任务，队列租约期满后可由其他有效运行器接管。
 
 ## 请求

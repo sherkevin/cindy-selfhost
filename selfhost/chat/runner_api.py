@@ -103,26 +103,109 @@ class RunnerAPI:
         check(grant, "INVALID_RUNNER_TOKEN", 401)
         return grant
 
+    def _room_authorized(self, project, room, bot):
+        """Whether a manual room grant may act here now: mapping, membership, access and ban."""
+        mapping = self.db.execute(
+            "SELECT 1 FROM control_rooms WHERE project=? AND room=?", (project, room)
+        ).fetchone()
+        member = self.db.execute(
+            "SELECT 1 FROM members WHERE room=? AND actor=?", (room, bot)
+        ).fetchone()
+        access = self.db.execute(
+            "SELECT access FROM member_access WHERE room=? AND actor=?", (room, bot)
+        ).fetchone()
+        return (
+            mapping is not None
+            and member is not None
+            and (access is None or access["access"] != "none")
+            and not self.store.banned(room, bot)
+        )
+
     def authorize(self, grant):
         """Gate every manual selected-room action on current active, unbanned membership.
 
         Project-wide manual grants and recruitment slot grants keep their existing lifecycle
         (the lease join already checks membership for their executions). A manual room grant is
         re-checked here before claim, retry, context, update, file tools or recruitment, so a
-        token cannot act in a room after the bot leaves or is banned.
+        token cannot act in a room after the bot leaves, is removed, loses access or is banned.
         """
         room = grant["manual_room"]
         if room is None:
             return
-        mapping = self.db.execute(
-            "SELECT 1 FROM control_rooms WHERE project=? AND room=?", (grant["project"], room)
-        ).fetchone()
-        member = self.db.execute(
-            "SELECT 1 FROM members WHERE room=? AND actor=?", (room, grant["bot"])
-        ).fetchone()
-        # One opaque refusal for both a missing membership and a ban: never disclose which.
-        check(mapping is not None and member is not None, "ROOM_NOT_AUTHORIZED", 403)
-        check(not self.store.banned(room, grant["bot"]), "ROOM_NOT_AUTHORIZED", 403)
+        # One opaque refusal for a missing membership, a restricted access or a ban.
+        check(self._room_authorized(grant["project"], room, grant["bot"]),
+              "ROOM_NOT_AUTHORIZED", 403)
+
+    def _grant_view(self, row):
+        active = bool(row["active"]) and row["expires"] > int(time.time())
+        approved = self.db.execute(
+            "SELECT 1 FROM control_bots WHERE project=? AND bot=?",
+            (row["project"], row["bot"]),
+        ).fetchone() is not None
+        authorized = (
+            active
+            and approved
+            and (row["room"] is None or self._room_authorized(row["project"], row["room"], row["bot"]))
+        )
+        return {
+            "grantId": row["id"],
+            "projectId": row["project"],
+            "botId": row["bot"],
+            "botName": row["bot_name"],
+            "roomId": row["room"],
+            "roomName": row["room_name"],
+            "scope": "project" if row["room"] is None else "room",
+            "status": "active" if active else ("expired" if row["active"] else "revoked"),
+            "authorized": authorized,
+            "expiresAt": row["expires"],
+        }
+
+    def list_grants(self, project, *, bot=None, room=None, include_revoked=False):
+        """Sanitized operator view of one project's runner grants; never a token hash."""
+        check(
+            self.db.execute("SELECT 1 FROM control_projects WHERE id=?", (project,)).fetchone(),
+            "PROJECT_NOT_FOUND",
+            404,
+        )
+        for value, name in ((bot, "bot"), (room, "room")):
+            if value is not None:
+                check(isinstance(value, str) and 0 < len(value) <= 100, "INVALID_PARAMS", 400)
+        sql = """SELECT g.id,g.project,g.bot,COALESCE(s.room,g.room) AS room,g.expires,
+                    (g.token_hash IS NOT NULL) AS active,
+                    a.name AS bot_name, r.name AS room_name
+            FROM runner_grants g JOIN actors a ON a.id=g.bot
+            LEFT JOIN recruit_slots s ON s.grant_id=g.id
+            LEFT JOIN rooms r ON r.id=COALESCE(s.room,g.room)
+            WHERE g.project=?"""
+        args = [project]
+        if bot is not None:
+            sql += " AND g.bot=?"
+            args.append(bot)
+        if room is not None:
+            sql += " AND COALESCE(s.room,g.room)=?"
+            args.append(room)
+        if not include_revoked:
+            sql += " AND g.token_hash IS NOT NULL"
+        sql += " ORDER BY g.rowid"
+        return {"items": [self._grant_view(row) for row in self.db.execute(sql, args)]}
+
+    def show_grant(self, project, grant_id):
+        """One sanitized grant, including a revoked or expired one the operator names."""
+        check(isinstance(grant_id, str) and 0 < len(grant_id) <= 100, "INVALID_PARAMS", 400)
+        check(
+            self.db.execute("SELECT 1 FROM control_projects WHERE id=?", (project,)).fetchone(),
+            "PROJECT_NOT_FOUND",
+            404,
+        )
+        row = self.db.execute("""SELECT g.id,g.project,g.bot,COALESCE(s.room,g.room) AS room,g.expires,
+                    (g.token_hash IS NOT NULL) AS active,
+                    a.name AS bot_name, r.name AS room_name
+            FROM runner_grants g JOIN actors a ON a.id=g.bot
+            LEFT JOIN recruit_slots s ON s.grant_id=g.id
+            LEFT JOIN rooms r ON r.id=COALESCE(s.room,g.room)
+            WHERE g.project=? AND g.id=?""", (project, grant_id)).fetchone()
+        check(row, "GRANT_NOT_FOUND", 404)
+        return self._grant_view(row)
 
     def lease(self, grant, work, executor, epoch, *, live=True):
         row = self.db.execute("""SELECT w.*,l.grant_id,l.executor AS worker,l.nonce,l.epoch AS issued_epoch
@@ -285,6 +368,15 @@ def main():
     revoke = commands.add_parser("revoke")
     revoke.add_argument("project")
     revoke.add_argument("grant")
+    listing = commands.add_parser("list")
+    listing.add_argument("project")
+    listing.add_argument("--bot", help="Only grants for this partner")
+    listing.add_argument("--room", help="Only grants selected to this room")
+    listing.add_argument("--include-revoked", action="store_true",
+                         help="Include revoked grants (rotation audit)")
+    show = commands.add_parser("show")
+    show.add_argument("project")
+    show.add_argument("grant")
     args = parser.parse_args()
     os.umask(0o077)
     if not args.db.is_file():
@@ -295,12 +387,19 @@ def main():
         from supervisor import Supervisor
         Supervisor(store)
         api = RunnerAPI(store)
-        with store.transaction(True):
+        with store.transaction(args.action in ("grant", "revoke")):
             if args.action == "grant":
                 result, secret = api.grant(args.project, args.bot, args.days, room=args.room)
                 with args.token_file.open("x", encoding="ascii") as output:
                     created = True
                     output.write(secret + "\n")
+            elif args.action == "list":
+                result = api.list_grants(
+                    args.project, bot=args.bot, room=args.room,
+                    include_revoked=args.include_revoked,
+                )
+            elif args.action == "show":
+                result = api.show_grant(args.project, args.grant)
             else:
                 result = api.revoke(args.project, args.grant)
     except (ApiError,OSError,sqlite3.Error) as error:

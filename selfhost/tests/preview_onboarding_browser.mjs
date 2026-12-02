@@ -152,6 +152,12 @@ try {
       () => document.querySelector('[data-testid="onboarding"]')?.textContent?.includes('首个群和伙伴已就绪'),
       null, { timeout: 20_000 });
     receipt.steps.task = true;
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator('[data-testid="onboarding"]').waitFor({ state: 'visible', timeout: 20_000 });
+    await page.waitForFunction(
+      () => document.querySelector('[data-step="task"]')?.classList.contains('done'),
+      null, { timeout: 20_000 });
+    receipt.refreshPersisted = true;
     await page.locator('[data-claim]').first().click();
     await page.waitForFunction(
       () => document.querySelector('[data-complete]'),

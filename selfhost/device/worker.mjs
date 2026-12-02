@@ -277,7 +277,7 @@ async function joinAndSave(registration) {
 
 let stopping = false;
 let relaySocket = null;
-let agentUplink = null;
+let agentConnection = null;
 let heartbeat = null;
 let reconnectAttempts = 0;
 let agentReconnectAttempts = 0;
@@ -341,7 +341,7 @@ function stop(code = 0) {
     // already closed
   }
   try {
-    agentUplink?.close();
+    agentConnection?.uplink.close();
   } catch {
     // already closed
   }
@@ -689,10 +689,11 @@ async function connectAgent(snapshot) {
     snapshot.agentNet.deviceId,
   );
   const client = agentClientFor(snapshot, agentIdentity);
-  agentUplink = await client.connect();
+  const uplink = await client.connect();
+  agentConnection = { client, uplink };
   agentReconnectAttempts = 0;
   emit('ready', { deviceId, channel: 'agent-net', online: true });
-  agentUplink.onDatagram((source, packet) => {
+  uplink.onDatagram((source, packet) => {
     try {
       const plain = JSON.parse(Buffer.from(decryptMedia(agentIdentity.transportPrivateKey, packet)).toString('utf8'));
       emit('agent-received', {
@@ -705,7 +706,9 @@ async function connectAgent(snapshot) {
       emit('agent-error', { code: 'DECRYPT_FAILED' });
     }
   });
-  agentUplink.on('close', (code) => {
+  uplink.on('close', (code) => {
+    if (agentConnection?.uplink !== uplink) return;
+    agentConnection = null;
     emit('closed', { channel: 'agent-net', code });
     if (stopping) return;
     if (code === 4410) {
@@ -715,7 +718,6 @@ async function connectAgent(snapshot) {
     }
     scheduleAgentReconnect(snapshot);
   });
-  return client;
 }
 
 function scheduleAgentReconnect(snapshot) {
@@ -731,12 +733,13 @@ function scheduleAgentReconnect(snapshot) {
   }, delay).unref();
 }
 
-async function sendAgent(client, to, text, id) {
-  const directory = await client.directory();
+async function sendAgent(connection, to, text, id) {
+  const directory = await connection.client.directory();
+  if (agentConnection !== connection) throw new Error('AGENT_NOT_CONNECTED');
   const target = directory.find((view) => view.certificate.deviceId === to);
   if (!target) throw new Error('AGENT_NET_PEER_NOT_FOUND');
   const plain = Buffer.from(JSON.stringify({ id, text, fromDeviceId: deviceId }));
-  agentUplink.send(to, encryptMedia(target.certificate.transportKey, plain));
+  connection.uplink.send(to, encryptMedia(target.certificate.transportKey, plain));
 }
 
 async function main() {
@@ -785,16 +788,14 @@ async function main() {
   }
 
   const relayConnected = connectRelay(state);
-  let agentClient = null;
   if (config.agentNet !== false) {
-    agentClient = await connectAgent(state).catch((error) => {
+    await connectAgent(state).catch((error) => {
       emit('agent-error', { code: 'CONNECT_FAILED', message: error.message });
       scheduleAgentReconnect(state);
-      return null;
     });
   }
   await relayConnected;
-  emit('worker-ready', { deviceId, deviceName, platform, files: Boolean(fileService), channels: agentClient ? ['device-link', 'agent-net'] : ['device-link'] });
+  emit('worker-ready', { deviceId, deviceName, platform, files: Boolean(fileService), channels: agentConnection ? ['device-link', 'agent-net'] : ['device-link'] });
 
   const input = createInterface({ input: process.stdin, terminal: false });
   for await (const line of input) {
@@ -814,7 +815,7 @@ async function main() {
       emit('status', {
         deviceId,
         relay: relaySocket?.readyState === WebSocket.OPEN,
-        agentNet: Boolean(agentUplink),
+        agentNet: Boolean(agentConnection),
         files: Boolean(fileService),
       });
       continue;
@@ -872,12 +873,12 @@ async function main() {
     }
     if (command.type === 'send-agent') {
       const id = command.id || randomUUID();
-      if (!agentClient || !agentUplink) {
+      if (!agentConnection) {
         emit('error', { code: 'AGENT_NOT_CONNECTED', id });
         continue;
       }
       try {
-        await sendAgent(agentClient, command.to, command.text, id);
+        await sendAgent(agentConnection, command.to, command.text, id);
         emit('sent', { channel: 'agent-net', to: command.to, id, text: command.text });
       } catch (error) {
         emit('error', { code: 'AGENT_SEND_FAILED', id, message: error.message });

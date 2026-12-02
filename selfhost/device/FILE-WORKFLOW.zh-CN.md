@@ -42,13 +42,17 @@ node selfhost/device/preview.mjs file verify \
 # 检查目标原版 file-service 是否可用
 node selfhost/device/preview.mjs file info \
   --work "$WORK" --controller alpha-operator --to alpha-phone
+
+# 核对账号中转身份与本地配对身份（Device Link 的 relayId / ownerPublicKey 和 Agent-Net 的 networkId / rootPublicKey）
+node selfhost/device/preview.mjs file identity \
+  --work "$WORK" --controller alpha-operator
 ```
 
-全部命令支持 `--json`，便于复跑和证据采集；默认输出中文操作员文本。
+全部命令支持 `--json`，便于复跑和证据采集；默认输出中文操作员文本。两台已批准设备的跨主机部署、双向业务、断开/重启/撤销旅程见 [`CROSS-HOST-JOURNEY.zh-CN.md`](CROSS-HOST-JOURNEY.zh-CN.md)。
 
 ## 设备授权状态与错误恢复
 
-`file targets/list/info/preview/download` 都先读取**账号端的权威设备授权目录**（gateway `/v1/device/devices`）。relay 在线成员、设备名和连接凭证都不能代替账号的 `active` 授权状态。目标列表会显示：
+`file targets/identity/list/info/preview/download` 都先读取**账号端的权威设备授权目录**（gateway `/v1/device/devices`）。relay 在线成员、设备名和连接凭证都不能代替账号的 `active` 授权状态。目标列表会显示：
 
 | 状态 | 含义 | 可执行文件操作 |
 | --- | --- | --- |

@@ -216,6 +216,23 @@ async function commandBuild(args) {
   process.stdout.write(JSON.stringify(metadata, null, 2) + '\n');
 }
 
+// This file only controls the origins advertised to workers. The listeners stay on loopback.
+async function relayEndpoints(work) {
+  const name = 'relay-endpoints.json';
+  const endpoints = await readJson(path.join(work, name), undefined);
+  if (endpoints === undefined) return {};
+  const origins = {};
+  for (const key of ['relay', 'agentNet']) {
+    const value = endpoints?.[key];
+    if (typeof value !== 'string' || !URL.canParse(value)) fail(`${name}: missing valid ${key} HTTPS origin`);
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/'
+        || url.search || url.hash) fail(`${name}: ${key} must be an HTTPS origin without credentials, path, query or fragment`);
+    origins[key] = url.origin;
+  }
+  return origins;
+}
+
 async function commandUp(args) {
   if (!args.work) fail('usage: preview.mjs up --work <dir> [--python python3] [--accounts "A,B"]');
   const work = path.resolve(args.work);
@@ -230,6 +247,7 @@ async function commandUp(args) {
       fail(`missing ${path.join(dist, required)}; run preview.mjs build first`);
     }
   }
+  const endpoints = await relayEndpoints(work);
   const pidsFile = path.join(work, 'pids.json');
   const existingPids = await readJson(pidsFile, null);
   if (existingPids && pidAlive(existingPids.chat?.pid) && pidAlive(existingPids.gateway?.pid)) {
@@ -284,8 +302,8 @@ async function commandUp(args) {
     chatBaseUrl: chatUrl,
     stateDir: path.join(work, 'gateway-state'),
     listen: { host: '127.0.0.1', port: ports.gateway },
-    relay: { host: '127.0.0.1', port: ports.relay, name: 'Aindy preview Device Link' },
-    agentNet: { host: '127.0.0.1', port: ports.agentNet, name: 'Aindy preview Agent-Net' },
+    relay: { host: '127.0.0.1', port: ports.relay, publicUrl: endpoints.relay, name: 'Aindy preview Device Link' },
+    agentNet: { host: '127.0.0.1', port: ports.agentNet, publicUrl: endpoints.agentNet, name: 'Aindy preview Agent-Net' },
   };
   const gatewayConfigPath = path.join(work, 'gateway.config.json');
   await writeJsonAtomic(gatewayConfigPath, gatewayConfig, 0o600);
@@ -419,7 +437,7 @@ async function commandRevoke(args) {
 }
 
 async function commandFile(args, rest) {
-  if (!args.work) fail('usage: preview.mjs file <targets|list|preview|download|verify|info> --work <dir> --controller <device> ...');
+  if (!args.work) fail('usage: preview.mjs file <targets|identity|list|preview|download|verify|info> --work <dir> --controller <device> ...');
   const cli = path.join(path.resolve(args.work), 'dist', 'file-cli.mjs');
   try {
     await readFile(cli);

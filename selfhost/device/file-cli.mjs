@@ -179,7 +179,7 @@ async function accountAuthorization(operator) {
   if (body.account?.relay?.relayId !== paired.relayId || body.account?.relay?.ownerPublicKey !== paired.ownerPublicKey) {
     return authorizationFailure('AUTHORIZATION_ACCOUNT_MISMATCH', '当前账号与已配对操作员设备不匹配', AUTHORIZATION_GUIDANCE.mismatch);
   }
-  return { ok: true, devices: body.devices };
+  return { ok: true, devices: body.devices, account: body.account };
 }
 
 function requireAccountAuthorization(auth) {
@@ -409,6 +409,45 @@ function integrityLabel(integrity) {
   return integrity.mode === 'expected_sha256'
     ? '已知期望摘要核对通过'
     : '仅本机接收与落盘比对（原版 daemon 无来源签名清单）';
+}
+
+async function commandIdentity(work, controller, configOverride) {
+  const operator = await loadOperator(work, controller, configOverride);
+  const auth = await accountAuthorization(operator);
+  const devices = requireAccountAuthorization(auth);
+  const state = operator.state;
+  const self = devices.find((device) => device.deviceId === state.deviceId);
+  if (self?.status !== 'active') {
+    fail('CONTROLLER_NOT_AUTHORIZED', '当前账号目录没有此操作员设备的有效批准。', { relayFallback: false });
+  }
+  const account = auth.account;
+  if (!state.agentNet?.networkId || !state.agentNet.rootPublicKey) {
+    fail('AUTHORIZATION_CONFIG_MISSING', '已配对操作员状态缺少 Agent-Net 身份。', { relayFallback: false });
+  }
+  if (account.agentNet?.networkId !== state.agentNet.networkId
+      || account.agentNet.rootPublicKey !== state.agentNet.rootPublicKey) {
+    fail('AUTHORIZATION_ACCOUNT_MISMATCH', '账号与本地 Agent-Net 配对身份不一致。', {
+      guidance: AUTHORIZATION_GUIDANCE.mismatch, relayFallback: false,
+    });
+  }
+  function publicIdentity({ relay, agentNet }) {
+    return {
+      relayId: relay.relayId, ownerPublicKey: relay.ownerPublicKey, baseUrl: relay.baseUrl,
+      agentNet: { networkId: agentNet.networkId, rootPublicKey: agentNet.rootPublicKey, baseUrl: agentNet.baseUrl },
+    };
+  }
+  const payload = {
+    ok: true, command: 'identity', controller: state.deviceId, authorization: self.status,
+    paired: publicIdentity(state), account: { actorId: account.actorId, ...publicIdentity(account) }, matches: true,
+  };
+  out(payload, [
+    `操作员设备：${operator.state.deviceId}`,
+    `Device Link 中转：${state.relay.relayId}`,
+    `中转主人公钥：${state.relay.ownerPublicKey}`,
+    `Agent-Net 网络：${state.agentNet.networkId}`,
+    `网络根公钥：${state.agentNet.rootPublicKey}`,
+    '身份一致：是',
+  ].join('\n'));
 }
 
 async function commandTargets(work, controller, configOverride) {
@@ -659,8 +698,8 @@ async function commandInfo(work, controller, configOverride, to) {
 }
 
 async function main() {
-  if (!command || !['targets', 'list', 'preview', 'download', 'verify', 'info'].includes(command)) {
-    fail('USAGE', '用法: preview.mjs file <targets|list|preview|download|verify|info> --work <目录> --controller <设备> ...');
+  if (!command || !['targets', 'identity', 'list', 'preview', 'download', 'verify', 'info'].includes(command)) {
+    fail('USAGE', '用法: preview.mjs file <targets|identity|list|preview|download|verify|info> --work <目录> --controller <设备> ...');
   }
   const work = args.work ? path.resolve(args.work) : null;
   const controller = args.controller;
@@ -673,6 +712,7 @@ async function main() {
   if (!work) fail('USAGE', '缺少 --work <预览工作目录>');
   if (!controller) fail('USAGE', '缺少 --controller <操作员设备 ID>');
   if (command === 'targets') return commandTargets(work, controller, configOverride);
+  if (command === 'identity') return commandIdentity(work, controller, configOverride);
   if (!args.to) fail('USAGE', `${command} 需要 --to <已批准目标设备 ID>`);
   if (command === 'list') return commandList(work, controller, configOverride, args.to, args.path ?? '');
   if (command === 'preview') {

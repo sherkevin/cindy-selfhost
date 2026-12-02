@@ -378,6 +378,17 @@ class VerifierSafetyTests(unittest.TestCase):
 
 
 class ExampleConfigTests(unittest.TestCase):
+    def test_profile_example_is_credential_free(self) -> None:
+        path = ROOT / "selfhost" / "models" / "profile.example.json"
+        document = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(document["schemaVersion"], 1)
+        self.assertEqual(document["engine"], "claude-code")
+        self.assertIn(document["model"], document["allowedModels"])
+        self.assertEqual(
+            document["env"]["ANTHROPIC_AUTH_TOKEN"], "${ANTHROPIC_AUTH_TOKEN}"
+        )
+        self.assertNotIn("sk-", path.read_text(encoding="utf-8"))
+
     def test_versioned_example_has_no_literal_credential(self) -> None:
         path = ROOT / "selfhost" / "models" / "config.example.json"
         document = json.loads(path.read_text(encoding="utf-8"))

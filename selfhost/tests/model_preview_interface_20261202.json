@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "test": "selfhost/tests/model_preview_interface.py",
+  "observedDate": "2026-12-02",
+  "baseCommit": "345d69d3c44d5352b8e566cbf6c808612a1a27ad",
+  "interfaceVersion": 1,
+  "configSource": "ambient-env",
+  "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
+  "scope": "One configured model through the stable model_cli.py interface on Linux: list/show/resolve, one real Write tool action, same-session resume, model identity, explicit configuration rejection and loopback credential redaction. Not a UI/desktop/mobile run and not a provider-side identity attestation.",
+  "command": "CINDY_MODEL_PREVIEW_MODEL=<model> CINDY_MODEL_PREVIEW_TMP=<data3-tmp> CINDY_MODEL_PREVIEW_EVIDENCE=<evidence.json> python selfhost/tests/model_preview_interface.py -v",
+  "checks": {
+    "list": {
+      "ok": true,
+      "profiles": [
+        "deepseek-preview"
+      ]
+    },
+    "resolve": {
+      "ok": true,
+      "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]"
+    },
+    "start": {
+      "ok": true,
+      "sessionId": "e5476dde-0c5b-4dd7-8524-8b16e9241bf4",
+      "modelIdentity": "exact",
+      "toolCalls": [
+        "Write"
+      ],
+      "fileContentMatches": true,
+      "fileSha256": "44df191d5c6dca491b5308f5dbd86fd070114b51f76429bddd04ea26bb5fc4d4",
+      "transcriptFound": true
+    },
+    "resume": {
+      "ok": true,
+      "sameSession": true,
+      "nonceRecalled": true,
+      "modelIdentity": "exact",
+      "transcriptSha256": "338d9ea4343f627da029da10aa27cb3888e903a1a5a67e52b6327b6b7737e586"
+    },
+    "modelNotAllowed": {
+      "ok": true,
+      "code": "MODEL_NOT_ALLOWED"
+    },
+    "insecureProfile": {
+      "ok": true,
+      "code": "PROFILE_INSECURE"
+    },
+    "missingCredential": {
+      "ok": true,
+      "code": "CREDENTIAL_MISSING"
+    },
+    "authRejectedRedaction": {
+      "ok": true,
+      "code": "AUTH_REJECTED",
+      "status": 401,
+      "credentialAbsent": true,
+      "mockRequests": 1
+    }
+  }
+}

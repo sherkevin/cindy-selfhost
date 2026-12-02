@@ -74,7 +74,22 @@ class ConfigError(Exception):
     """Configuration is missing, ambiguous or unsafe.
 
     Messages must never contain credential values; callers may print them.
+    ``code`` is a stable machine-readable identifier for the private interface.
     """
+
+    def __init__(self, message: str, *, code: str = "CONFIG_INVALID") -> None:
+        super().__init__(message)
+        self.code = code
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "code": self.code,
+            "message": str(self),
+            "status": None,
+            "retryable": False,
+            "detail": None,
+            "sessionId": None,
+        }
 
 
 @dataclasses.dataclass(frozen=True)
@@ -92,6 +107,7 @@ class ProviderConfig:
     source: str
     context_window: int | None = None
     extra_env: Mapping[str, str] = dataclasses.field(default_factory=dict)
+    allowed_models: tuple[str, ...] = ()
 
     def describe(self) -> dict[str, Any]:
         """Return a JSON-safe, credential-free description for reports."""
@@ -117,6 +133,7 @@ class ProviderConfig:
                 "present": bool(self.credential),
             },
             "contextWindow": self.context_window,
+            "allowedModels": list(self.allowed_models) or [self.model],
             "forcedModelEnvKeys": [
                 "ANTHROPIC_MODEL",
                 "ANTHROPIC_SMALL_FAST_MODEL",
@@ -512,6 +529,273 @@ def load_from_preset(
         credential_source=f"env:{env_name}",
         source="upstream-preset",
         context_window=context_window,
+    )
+
+
+PROFILE_SCHEMA_VERSION = 1
+PROFILE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+MAX_PROFILE_FILES = 100
+MAX_ALLOWED_MODELS = 32
+
+
+def default_config_dir() -> Path:
+    """Private profile directory used by the UI-facing interface.
+
+    ``CINDY_MODEL_CONFIG_DIR`` wins; otherwise ``~/.config/cindy/models``.
+    No credential is ever stored in this repository.
+    """
+    configured = os.environ.get("CINDY_MODEL_CONFIG_DIR")
+    return Path(configured).expanduser() if configured else Path.home() / ".config" / "cindy" / "models"
+
+
+@dataclasses.dataclass(frozen=True)
+class ProfileMetadata:
+    """Credential-free profile description safe for frontend/JSON transport."""
+
+    id: str
+    name: str
+    engine: str
+    provider_id: str
+    provider_name: str
+    model: str
+    allowed_models: tuple[str, ...]
+    base_url: str = dataclasses.field(repr=False)
+    credential_kind: str
+    credential_source: str
+    source_file: str
+
+    def describe(self) -> dict[str, Any]:
+        parsed = urllib.parse.urlsplit(self.base_url)
+        return {
+            "id": self.id,
+            "name": self.name,
+            "engine": self.engine,
+            "providerId": self.provider_id,
+            "providerName": self.provider_name,
+            "model": self.model,
+            "allowedModels": list(self.allowed_models),
+            "endpoint": {
+                "kind": endpoint_kind(self.base_url),
+                "scheme": parsed.scheme,
+                "originSha256": hashlib.sha256(
+                    f"{parsed.scheme}://{parsed.netloc}".encode("utf-8")
+                ).hexdigest()[:16],
+            },
+            "credential": {
+                "kind": self.credential_kind,
+                "source": self.credential_source,
+                "declared": True,
+            },
+            "sourceFile": self.source_file,
+        }
+
+
+def validate_profile_id(profile_id: Any) -> str:
+    if not isinstance(profile_id, str) or not PROFILE_ID_RE.fullmatch(profile_id):
+        raise ConfigError(
+            "profile id must match ^[a-z0-9][a-z0-9._-]{0,63}$", code="PROFILE_NOT_FOUND"
+        )
+    return profile_id
+
+
+def _check_private_directory(path: Path, *, create: bool = False) -> bool:
+    if not path.exists():
+        if not create:
+            return False
+        path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if path.is_symlink():
+        raise ConfigError(f"model config directory must not be a symlink: {path}", code="PROFILE_INSECURE")
+    if not path.is_dir():
+        raise ConfigError(f"model config path is not a directory: {path}", code="PROFILE_INSECURE")
+    mode = stat.S_IMODE(path.stat().st_mode)
+    if mode & 0o077:
+        raise ConfigError(
+            f"model config directory must be private (chmod 700 {path})", code="PROFILE_INSECURE"
+        )
+    return True
+
+
+def _read_profile_document(
+    config_dir: str | os.PathLike[str], profile_id: str
+) -> tuple[dict[str, Any], Path, ProfileMetadata]:
+    directory = Path(config_dir).expanduser()
+    profile_id = validate_profile_id(profile_id)
+    if not _check_private_directory(directory):
+        raise ConfigError(f"model config directory does not exist: {directory}", code="PROFILE_NOT_FOUND")
+    path = directory / f"{profile_id}.json"
+    if not path.exists():
+        raise ConfigError(f"unknown model profile: {profile_id}", code="PROFILE_NOT_FOUND")
+    if path.is_symlink():
+        raise ConfigError(f"model profile must not be a symlink: {path.name}", code="PROFILE_INSECURE")
+    try:
+        info = path.stat()
+    except OSError as exc:
+        raise ConfigError(
+            f"cannot stat model profile: {exc.strerror or exc}", code="PROFILE_INSECURE"
+        ) from None
+    if not stat.S_ISREG(info.st_mode):
+        raise ConfigError(f"model profile is not a regular file: {path.name}", code="PROFILE_INSECURE")
+    if info.st_size > MAX_SETTINGS_BYTES:
+        raise ConfigError(f"model profile is larger than 1 MiB: {path.name}", code="PROFILE_INSECURE")
+    if stat.S_IMODE(info.st_mode) & 0o077:
+        raise ConfigError(
+            f"model profile must be private (chmod 600 {path.name})", code="PROFILE_INSECURE"
+        )
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError) as exc:
+        raise ConfigError(
+            f"cannot read model profile: {getattr(exc, 'strerror', None) or exc}",
+            code="PROFILE_INSECURE",
+        ) from None
+    except json.JSONDecodeError as exc:
+        raise ConfigError(
+            f"model profile is not valid JSON (line {exc.lineno})", code="PROFILE_INSECURE"
+        ) from None
+    if not isinstance(document, dict):
+        raise ConfigError("model profile must contain a JSON object")
+
+    schema_version = document.get("schemaVersion", PROFILE_SCHEMA_VERSION)
+    if schema_version != PROFILE_SCHEMA_VERSION:
+        raise ConfigError(f"unsupported profile schemaVersion: {schema_version!r}")
+    engine = document.get("engine", "claude-code")
+    if engine != "claude-code":
+        raise ConfigError(f"unsupported profile engine: {engine!r}")
+    declared_id = document.get("id", profile_id)
+    if declared_id != profile_id:
+        raise ConfigError(f"profile id {declared_id!r} does not match file name {profile_id!r}")
+
+    model = validate_model(document.get("model"))
+    raw_allowed = document.get("allowedModels")
+    if raw_allowed is None:
+        allowed_models = (model,)
+    else:
+        if not isinstance(raw_allowed, list) or not raw_allowed:
+            raise ConfigError("allowedModels must be a non-empty array")
+        if len(raw_allowed) > MAX_ALLOWED_MODELS:
+            raise ConfigError(f"allowedModels may contain at most {MAX_ALLOWED_MODELS} entries")
+        normalized = tuple(validate_model(item) for item in raw_allowed)
+        if len(set(normalized)) != len(normalized):
+            raise ConfigError("allowedModels contains duplicates")
+        if model not in normalized:
+            raise ConfigError("allowedModels must include the default model")
+        allowed_models = normalized
+
+    env = document.get("env")
+    if not isinstance(env, dict):
+        raise ConfigError("profile env must be a JSON object")
+    base_url = validate_base_url(env.get("ANTHROPIC_BASE_URL"))
+    credential_keys = [key for key in SECRET_ENV_KEYS if key in env]
+    if len(credential_keys) != 1:
+        raise ConfigError(
+            "profile env must contain exactly one of ANTHROPIC_AUTH_TOKEN or ANTHROPIC_API_KEY"
+        )
+    credential_key = credential_keys[0]
+    raw_credential = env[credential_key]
+    if not isinstance(raw_credential, str) or not raw_credential.strip():
+        raise ConfigError("profile credential value is empty")
+    reference = _ENV_REF.match(raw_credential.strip())
+    if reference:
+        credential_source = f"env:{reference.group(1)}"
+    else:
+        _validate_credential(raw_credential, source="profile-file")
+        credential_source = "settings-file"
+
+    name = document.get("name", profile_id)
+    provider_id = document.get("providerId", profile_id)
+    provider_name = document.get("providerName", name)
+    for label, value in (("name", name), ("providerId", provider_id), ("providerName", provider_name)):
+        if not isinstance(value, str) or not value.strip():
+            raise ConfigError(f"profile {label} must be a non-empty string")
+
+    metadata = ProfileMetadata(
+        id=profile_id,
+        name=name.strip()[:200],
+        engine="claude-code",
+        provider_id=provider_id.strip()[:100],
+        provider_name=provider_name.strip()[:200],
+        model=model,
+        allowed_models=allowed_models,
+        base_url=base_url,
+        credential_kind="auth_token" if credential_key == "ANTHROPIC_AUTH_TOKEN" else "api_key",
+        credential_source=credential_source,
+        source_file=path.name,
+    )
+    return document, path, metadata
+
+
+def list_profiles(
+    config_dir: str | os.PathLike[str] | None = None,
+) -> tuple[list[ProfileMetadata], list[dict[str, str]]]:
+    """List profiles without resolving credentials.
+
+    Invalid profiles are reported as ``errors`` instead of hiding the healthy
+    ones; the list path never requires a credential environment variable.
+    """
+    directory = Path(config_dir).expanduser() if config_dir is not None else default_config_dir()
+    if not _check_private_directory(directory):
+        return [], []
+    files = sorted(path for path in directory.glob("*.json") if path.is_file() or path.is_symlink())
+    if len(files) > MAX_PROFILE_FILES:
+        raise ConfigError(f"too many model profile files (max {MAX_PROFILE_FILES})", code="PROFILE_INSECURE")
+    profiles: list[ProfileMetadata] = []
+    errors: list[dict[str, str]] = []
+    for path in files:
+        try:
+            _, _, metadata = _read_profile_document(directory, path.stem)
+            profiles.append(metadata)
+        except ConfigError as exc:
+            errors.append({"file": path.name, "code": exc.code, "message": str(exc)})
+    return profiles, errors
+
+
+def load_profile_metadata(
+    config_dir: str | os.PathLike[str] | None,
+    profile_id: str,
+) -> ProfileMetadata:
+    directory = Path(config_dir).expanduser() if config_dir is not None else default_config_dir()
+    _, _, metadata = _read_profile_document(directory, profile_id)
+    return metadata
+
+
+def load_profile(
+    config_dir: str | os.PathLike[str] | None,
+    profile_id: str,
+    *,
+    model: str | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> ProviderConfig:
+    """Resolve one profile into a secret-bearing ProviderConfig.
+
+    ``model`` must be the profile default or one of ``allowedModels``.  The
+    returned config is only for the server-side engine; ``describe()`` remains
+    credential-free for transport to the UI.
+    """
+    environ = os.environ if environ is None else environ
+    directory = Path(config_dir).expanduser() if config_dir is not None else default_config_dir()
+    document, path, metadata = _read_profile_document(directory, profile_id)
+    selected = validate_model(model) if model is not None else metadata.model
+    if selected not in metadata.allowed_models:
+        raise ConfigError(
+            f"model {selected!r} is not allowed by profile {profile_id!r}; "
+            f"allowed: {', '.join(metadata.allowed_models)}",
+            code="MODEL_NOT_ALLOWED",
+        )
+    env = document.get("env")
+    credential_key = next(key for key in SECRET_ENV_KEYS if key in env)
+    reference = _ENV_REF.match(str(env[credential_key]).strip())
+    if reference and reference.group(1) not in environ:
+        raise ConfigError(
+            f"credential environment variable {reference.group(1)} is not set",
+            code="CREDENTIAL_MISSING",
+        )
+    config = load_from_settings(path, environ=environ, model_override=selected)
+    return dataclasses.replace(
+        config,
+        provider_id=metadata.provider_id,
+        provider_name=metadata.provider_name,
+        source=f"profile:{profile_id}",
+        allowed_models=metadata.allowed_models,
     )
 
 

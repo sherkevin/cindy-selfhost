@@ -10,12 +10,20 @@
 
 | 文件 | 用途 |
 | --- | --- |
-| `model_config.py` | 配置读取/校验、隔离环境、模型身份比对、错误分类、凭证脱敏。 |
-| `verify_model.py` | 操作员可直接运行的验证工具。默认做健康检查、真实工具动作、同会话续聊、本地错误路径和引擎检查。 |
+| `model_config.py` | 配置/私有 profile 读取、隔离环境、模型身份比对、错误分类、凭证脱敏。 |
+| `native_claude.py` | 可复用的原生 Claude Code 启动器：`start` / `resume`、显式错误、路由钉住、stdin prompt。 |
+| `service.py` | 面向预览 Agent/任务界面的稳定 `ModelService` API（`list/show/resolve/start/resume`）。 |
+| `model_cli.py` | 同一接口的稳定 JSON CLI；不接收命令行密钥或 prompt 明文。 |
+| `verify_model.py` | 操作员可直接运行的深度验证工具。默认做健康检查、真实工具动作、同会话续聊、本地错误路径和引擎检查。 |
 | `config.example.json` | 原生 Claude Code settings 模板；凭证只写 `${DEEPSEEK_API_KEY}` 引用，不含任何真实密钥。 |
-| `../tests/model_preview_config.py` | 无网络的聚焦单元测试（33 项）。 |
-| `../tests/model_preview_live.py` | 一次完整的真实模型集成测试；无配置时自动跳过。 |
-| `../tests/model_preview_live_20261202.json` | 本次 Linux 实跑生成的脱敏回执。 |
+| `profile.example.json` | 私有 profile 模板（接口 v1）；默认模型与 `allowedModels` 精确固定到已授权 DeepSeek 模型。 |
+| `INTERFACE.zh-CN.md` | 稳定私有接口契约：配置、CLI、Python API、错误码、会话/状态和安全边界。 |
+| `../tests/model_preview_config.py` | 无网络的聚焦单元测试（34 项）。 |
+| `../tests/model_preview_engine.py` | 无网络的 profile/引擎/服务/CLI 测试（23 项）。 |
+| `../tests/model_preview_live.py` | `verify_model.py` 的一次完整真实模型集成测试；无配置时自动跳过。 |
+| `../tests/model_preview_interface.py` | 新接口的一次真实 start/resume、配置拒绝和脱敏集成测试。 |
+| `../tests/model_preview_live_20261202.json` | `verify_model.py` 本次 Linux 实跑的脱敏回执。 |
+| `../tests/model_preview_interface_20261202.json` | 接口 v1 本次 Linux 实跑的脱敏回执。 |
 
 ## 快速开始
 
@@ -60,6 +68,29 @@ python selfhost/models/verify_model.py \
 
 预设的模型列表、上下文窗口和 Claude Code 端点直接读原版目录；默认凭证变量是 `<PRESET>_API_KEY`，可用 `--token-env` 改名。本次环境没有 `DEEPSEEK_API_KEY`，所以这条路径只做了目录/配置单元测试，未向 DeepSeek 发真实请求。
 
+## 预览 Agent/任务界面接口
+
+界面只传 profile 编号、可选模型、prompt、状态目录、workspace 和工具授权；密钥与端点始终留在后端私有 profile/环境里。完整契约见 [INTERFACE.zh-CN.md](INTERFACE.zh-CN.md)。
+
+```sh
+export CINDY_MODEL_CONFIG_DIR=/data3/.../cindy-models   # 0700
+mkdir -p "$CINDY_MODEL_CONFIG_DIR" && chmod 700 "$CINDY_MODEL_CONFIG_DIR"
+# 复制 profile.example.json 为 $CINDY_MODEL_CONFIG_DIR/deepseek-preview.json，
+# 填入私有网关卡地址，保持 chmod 600，并保证 ANTHROPIC_AUTH_TOKEN 已在服务环境。
+
+python selfhost/models/model_cli.py list --config-dir "$CINDY_MODEL_CONFIG_DIR"
+python selfhost/models/model_cli.py resolve --profile deepseek-preview --config-dir "$CINDY_MODEL_CONFIG_DIR"
+python selfhost/models/model_cli.py start --profile deepseek-preview \
+  --state-dir /data3/.../tasks/1/model --prompt-file /data3/.../task.prompt \
+  --tools Write --config-dir "$CINDY_MODEL_CONFIG_DIR"
+# 续聊：同一个 state-dir + 上一步返回的 sessionId
+python selfhost/models/model_cli.py resume --profile deepseek-preview \
+  --session-id <uuid> --state-dir /data3/.../tasks/1/model --prompt-file - \
+  --config-dir "$CINDY_MODEL_CONFIG_DIR"
+```
+
+进程内可以直接用 `ModelService`，返回结构、错误码和退出码与 CLI 相同。
+
 ## 默认验证内容
 
 | 检查 | 做法 | 通过条件 |
@@ -95,6 +126,7 @@ python selfhost/models/verify_model.py \
 - 真实 `Write` 工具调用一次，`note.txt` 内容与随机串一致；随后 `--resume` 使用同一会话编号复核随机串。
 - 原生会话 JSONL：`fca40dc4697e36e5502ac6841514156396fbc3135fade0ead336fe865dc55eb6`（单次运行；证据文件里另有一次运行的值）。
 - 四个本地错误路径均得到预期分类；凭证泄漏扫描 0 次。详见 `../tests/model_preview_live_20261202.json`。
+- **接口 v1**：`model_cli.py list/show/resolve`、真实 `Write` 工具动作、同一 `stateDir`/会话编号 `--resume` 均通过；`MODEL_NOT_ALLOWED`、`PROFILE_INSECURE`、`CREDENTIAL_MISSING` 三个配置拒绝路径和本地 401 的 `AUTH_REJECTED` 脱敏路径全部通过。回执不含凭证或端点主机。详见 `../tests/model_preview_interface_20261202.json`。
 - 原生 Codex `codex-cli 0.171.0` 用仓库原有 `../tests/harness/codex_loopback.py` 和本地确定性 Responses 模拟模型跑通两组会话的创建与续聊（4 次请求、无工具调用、无付费模型）。PATH 上的 `codex` 是共享账号包装器，不是原生 ELF；本次显式使用 `codex-cockpit` 的原生 ELF 并隔离 `CODEX_HOME`。
 - Pi：本机没有 `pi` 可执行文件，也没有已配置的 Pi 模型；按"不下载大型依赖栈"的要求只做适配器静态检查，未运行模型。
 

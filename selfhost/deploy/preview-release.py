@@ -19,6 +19,7 @@ Only the Python standard library is used here.  The backend itself is started
 with a Python interpreter that can import aiohttp and PyJWT; see ``--python``.
 """
 import argparse
+import contextlib
 import json
 import os
 import secrets
@@ -36,6 +37,15 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows
+    fcntl = None
+try:
+    import msvcrt
+except ImportError:  # pragma: no cover - POSIX
+    msvcrt = None
+
 ROOT = Path(__file__).resolve().parents[2]
 SERVER = ROOT / "selfhost" / "chat" / "server.py"
 UI_SERVER = ROOT / "selfhost" / "deploy" / "preview-ui-server.mjs"
@@ -44,6 +54,8 @@ WEB_ADAPTER = ROOT / "apps" / "host" / "src" / "selfhost-web-groups.mjs"
 PREVIEW_AGENT = ROOT / "selfhost" / "runner" / "preview_agent.py"
 PREVIEW_PROVISION = ROOT / "selfhost" / "deploy" / "preview_provision.py"
 PREVIEW_ADD_PARTNER = ROOT / "selfhost" / "deploy" / "preview_add_partner.py"
+PREVIEW_HOT_ADD = ROOT / "selfhost" / "deploy" / "preview_hot_add.py"
+HOT_ADD_SOCKET = "runner/hot-add.sock"
 REAL_MODEL = "tencent-cloud/deepseek-v4.1-flash-1017[1m]"
 REAL_INSTRUCTIONS = (
     "Follow CURRENT_TASK exactly. Return exactly one JSON object with two fields: "
@@ -400,9 +412,13 @@ def runner_env(model_values=None):
 
 
 def runner_process_state(pid, home, index):
-    return process_state(pid, [str(PREVIEW_AGENT), "--config",
-                               str(partner_config_path(home, index)), "--state",
-                               str(partner_state_path(home, index))])
+    return process_state(pid, [
+        str(PREVIEW_AGENT),
+        ("--config", str(partner_config_path(home, index))),
+        ("--state", str(partner_state_path(home, index))),
+        ("--token-file", str(partner_token_path(home, index))),
+        ("--receipt", str(partner_receipt_path(home, index))),
+    ])
 
 
 def partner_status(record, home, index, partner):
@@ -445,6 +461,114 @@ def check_runner(home, python, index, env=None):
         return json.loads(result.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError) as error:
         raise PreviewError("真实 runner 检查没有返回 JSON") from error
+
+
+def sync_ui_state(home, real):
+    """Regenerate the credential-free UI view from the authoritative config."""
+    write_json(runner_ui_state_path(home), {
+        "mode": "real",
+        "projectId": real["projectId"],
+        "projectName": real["projectName"],
+        "publisherId": real.get("publisherId"),
+        "model": real["model"],
+        "modelEnv": real.get("modelEnv"),
+        "managerTokenFile": real["managerTokenFile"],
+        "partners": [{"id": partner["partnerId"], "name": partner["partnerName"]}
+                     for partner in real.get("partners", [])],
+    })
+
+
+def hot_add_supported():
+    return hasattr(socket, "AF_UNIX") and sys.platform.startswith("linux")
+
+
+def hot_add_log_path(home):
+    return home / "logs" / "hot-add.log"
+
+
+def hot_add_process_state(pid, home):
+    if not hot_add_supported():
+        return "unverified"
+    return process_state(pid, [
+        str(PREVIEW_HOT_ADD),
+        ("--home", str(home)),
+        ("--socket", HOT_ADD_SOCKET),
+    ])
+
+
+def hot_add_status(record, home=None):
+    entry = record.get("hotAdd") if isinstance(record, dict) else None
+    if not entry or not entry.get("enabled"):
+        return {"enabled": False,
+                "reason": (entry or {}).get("reason") or
+                ("unsupported platform" if not hot_add_supported()
+                 else "not started")}
+    if entry.get("socket") != HOT_ADD_SOCKET:
+        return {"enabled": True, "running": False, "state": "unverified",
+                "pid": entry.get("pid"), "socket": entry.get("socket"),
+                "modelEnv": bool(entry.get("modelEnv")), "log": entry.get("log"),
+                "error": "unexpected hot-add socket name"}
+    state = hot_add_process_state(entry.get("pid"), home) if home else "unverified"
+    return {"enabled": True, "running": state == "verified", "state": state,
+            "pid": entry.get("pid"), "socket": entry.get("socket"),
+            "modelEnv": bool(entry.get("modelEnv")), "log": entry.get("log")}
+
+
+def start_hot_add(home, python, model_values):
+    """Start the private filesystem-socket controller; never TCP."""
+    if not hot_add_supported():
+        return {"enabled": False, "reason": "平台不支持热添加（需要 Linux 私有 Unix 套接字）"}
+    for path in (PREVIEW_HOT_ADD, PREVIEW_ADD_PARTNER):
+        if not path.is_file():
+            return {"enabled": False, "reason": f"缺少热添加文件：{path}"}
+    ensure_private(home / "logs")
+    log = hot_add_log_path(home)
+    with log.open("a", encoding="utf-8") as stream:
+        os.chmod(log, 0o600)
+        stream.write(f"\n=== preview hot-add controller start {now()} socket={HOT_ADD_SOCKET} ===\n")
+        stream.flush()
+        child = subprocess.Popen(
+            [python, str(PREVIEW_HOT_ADD), "--home", str(home),
+             "--socket", HOT_ADD_SOCKET, "--python", python],
+            cwd=str(home), env=runner_env(model_values), stdin=subprocess.DEVNULL,
+            stdout=stream, stderr=subprocess.STDOUT,
+            start_new_session=(os.name != "nt"), close_fds=True,
+        )
+    time.sleep(0.25)
+    if child.poll() is not None:
+        detail = "\n".join(tail(log, 10))
+        return {"enabled": False, "reason": "热添加控制器启动失败",
+                "log": str(log), "detail": detail}
+    return {"enabled": True, "pid": child.pid, "socket": HOT_ADD_SOCKET,
+            "modelEnv": bool(model_values), "log": str(log), "startedAt": now()}
+
+
+def ensure_hot_add(record, home, python, model_values, with_env):
+    entry = record.get("hotAdd")
+    if entry and entry.get("enabled"):
+        state = hot_add_process_state(entry.get("pid"), home)
+        if state == "unverified":
+            raise PreviewError("热添加控制器进程无法验证；不会覆盖它")
+        if state == "verified" and (not with_env or entry.get("modelEnv")):
+            return entry
+        if state == "verified":
+            stop_process(entry["pid"], 5)
+    entry = start_hot_add(home, python, model_values)
+    record["hotAdd"] = entry
+    write_json(run_path(home), record)
+    return entry
+
+
+def stop_hot_add(record, home, timeout):
+    entry = record.get("hotAdd") if isinstance(record, dict) else None
+    if not entry or not entry.get("enabled"):
+        return False, None
+    state = hot_add_process_state(entry.get("pid"), home)
+    if state == "unverified":
+        return False, "unverified"
+    if state == "verified" and not stop_process(entry["pid"], timeout):
+        return False, "timeout"
+    return state == "verified", None
 
 
 def provision_real(home, python, owner, partner_names, project_name, claude, port):
@@ -521,17 +645,7 @@ def provision_real(home, python, owner, partner_names, project_name, claude, por
     }
     # The Node shell reads only this credential-free reference; the manager token
     # stays in its own 0600 file.
-    write_json(runner_ui_state_path(home), {
-        "mode": "real",
-        "projectId": real["projectId"],
-        "projectName": real["projectName"],
-        "publisherId": real["publisherId"],
-        "model": real["model"],
-        "modelEnv": real["modelEnv"],
-        "managerTokenFile": real["managerTokenFile"],
-        "partners": [{"id": partner["partnerId"], "name": partner["partnerName"]}
-                     for partner in partners],
-    })
+    sync_ui_state(home, real)
     return real
 
 
@@ -587,6 +701,216 @@ def start_runners(home, python, real, model_values):
         raise
 
 
+def lock_supported():
+    return fcntl is not None or msvcrt is not None
+
+
+def _acquire(descriptor):
+    if fcntl is not None:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    else:
+        os.lseek(descriptor, 0, os.SEEK_SET)
+        msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+
+
+def _release(descriptor):
+    if fcntl is not None:
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+    else:
+        os.lseek(descriptor, 0, os.SEEK_SET)
+        msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
+
+
+@contextlib.contextmanager
+def lifecycle_lock(home, timeout=120.0):
+    """Serialize add/start/stop/restart so run.json cannot be lost or resurrected.
+
+    Uses flock on POSIX and msvcrt byte locking on Windows. If neither is
+    available the operation fails closed instead of running unserialized.
+    """
+    if not lock_supported():
+        raise PreviewError("当前平台没有受支持的文件锁；拒绝执行并发敏感的预览操作")
+    ensure_private(home)
+    descriptor = os.open(home / "lifecycle.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    deadline = time.monotonic() + timeout
+    try:
+        while True:
+            try:
+                _acquire(descriptor)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise PreviewError("另一个预览生命周期操作正在进行；请稍后重试")
+                time.sleep(0.05)
+        yield
+    finally:
+        try:
+            _release(descriptor)
+        finally:
+            os.close(descriptor)
+
+
+@contextlib.contextmanager
+def add_lock(home, timeout=120.0):
+    """Serialize provisioning writes without touching the lifecycle registry."""
+    if not lock_supported():
+        raise PreviewError("当前平台没有受支持的文件锁；拒绝执行伙伴添加")
+    ensure_private(partner_root(home))
+    descriptor = os.open(partner_root(home) / ".add.lock",
+                         os.O_RDWR | os.O_CREAT, 0o600)
+    deadline = time.monotonic() + timeout
+    try:
+        while True:
+            try:
+                _acquire(descriptor)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise PreviewError("另一个伙伴添加操作正在进行；请稍后重试")
+                time.sleep(0.05)
+        yield
+    finally:
+        try:
+            _release(descriptor)
+        finally:
+            os.close(descriptor)
+
+
+def run_add_script(home, python, name=None, remove_partner_id=None):
+    command = [python, str(PREVIEW_ADD_PARTNER), "--data-dir", str(home)]
+    if remove_partner_id is not None:
+        command += ["--remove", "--partner-id", remove_partner_id]
+    else:
+        command += ["--name", name]
+    result = subprocess.run(command, cwd=str(ROOT), env=runner_env(None),
+                            capture_output=True, text=True, timeout=120)
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip().splitlines()
+        raise PreviewError("伙伴配置写入失败：" +
+                           (" / ".join(detail[-3:]) if detail else
+                            f"退出码 {result.returncode}"))
+    try:
+        return json.loads(result.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError) as error:
+        raise PreviewError("伙伴配置写入没有返回 JSON") from error
+
+
+def command_add_partner(args):
+    home = home_path(args.data_dir)
+    config = load_config(home)
+    real = config.get("real")
+    if not real or not real.get("enabled"):
+        raise PreviewError("当前预览不是真实模式；不能添加真实伙伴")
+    name = args.name.strip()
+    if not name or len(name) > 100:
+        raise PreviewError("伙伴名称必须非空且不超过 100 个字符")
+    python = backend_python(args.python or config.get("python"))
+    forced_cold = bool(getattr(args, "no_runner", False))
+    if forced_cold:
+        # Explicit cold add: no run.json, hot state, process probe or gateway.
+        with add_lock(home):
+            return _add_partner_locked(home, args, python, forced_cold=True)
+    with lifecycle_lock(home), add_lock(home):
+        return _add_partner_locked(home, args, python, forced_cold=False)
+
+
+def _add_partner_locked(home, args, python, forced_cold):
+    runner = None        # reused or newly started runner record for the response
+    spawned = None       # only a process this invocation started, after ownership verification
+    created = False
+    partner_id = None
+    committed = False
+    record = None
+    state = None
+    if not forced_cold:
+        record, state = record_state(home)
+        if state == "unverified":
+            raise PreviewError("运行记录里的进程无法验证；不会添加伙伴或改动 runner")
+    try:
+        added = run_add_script(home, python, name=args.name.strip())
+        created = not added.get("existing", False)
+        partner_id = added.get("partnerId")
+        config = load_config(home)
+        real = config["real"]
+        partner = next(item for item in real["partners"]
+                       if item.get("partnerId") == partner_id)
+        sync_ui_state(home, real)
+        runner_started = False
+        live = (not forced_cold and bool(record) and state == "verified"
+                and record.get("runnerMode") == "enabled")
+        if live:
+            model_values = inherited_model_env()  # fail closed before adding a live runner
+            existing = next((item for item in record.get("runners", [])
+                             if item.get("index") == partner["index"]), None)
+            existing_state = (runner_process_state(existing.get("pid"), home,
+                                                   partner["index"])
+                              if existing else "missing")
+            if existing_state == "unverified":
+                raise PreviewError("已有 runner 记录无法验证；不会覆盖它")
+            if existing_state == "verified":
+                runner = existing
+            else:
+                runner = start_runner(home, python, real, partner, model_values)
+                spawned = {"pid": runner["pid"], "index": partner["index"]}
+            by_index = {item["index"]: item for item in record.get("runners", [])
+                        if item.get("index") != partner["index"]}
+            by_index[partner["index"]] = runner
+            record["runners"] = [by_index[index] for index in sorted(by_index)]
+            record["runnerMode"] = "enabled"
+            write_json(run_path(home), record)
+            committed = True
+            runner_started = True
+        else:
+            # Cold add publishes the partner config only; run.json is untouched.
+            committed = True
+        payload = {
+            "ok": True,
+            "partner": {
+                "index": partner["index"],
+                "partnerId": partner["partnerId"],
+                "partnerName": partner["partnerName"],
+            },
+            "runnerStarted": runner_started,
+            "restartRequired": not runner_started,
+            "existing": bool(added.get("existing")),
+        }
+        if runner:
+            payload["runner"] = {"index": runner["index"], "pid": runner["pid"],
+                                 "partnerName": runner["partnerName"]}
+        emit(payload, args.json, [
+            f"已添加真实伙伴：{partner['partnerName']}（index {partner['index']}）",
+            ("新 runner 已启动（pid %s）。" % runner["pid"]) if runner_started
+            else "新 runner 将在下次 restart 启动。",
+        ])
+        return 0
+    except BaseException as error:
+        reason = str(error) if isinstance(error, PreviewError) else (
+            f"{type(error).__name__}: {error}")
+        if committed:
+            # The operation is already published in config/run.json. An output
+            # failure must not roll back or stop its runner.
+            raise PreviewError("添加伙伴已提交，但输出失败；重试同一名称可恢复（"
+                               + reason[:200] + "）") from error
+        stopped = False
+        if spawned and is_alive(spawned["pid"]) and runner_process_state(
+                spawned["pid"], home, spawned["index"]) == "verified":
+            stopped = stop_process(spawned["pid"], 5)
+        cleaned = False
+        if created and partner_id:
+            try:
+                removed = run_add_script(home, python, remove_partner_id=partner_id)
+                cleaned = (bool(removed.get("removed"))
+                           and removed.get("actorCleanup") != "failed")
+            except PreviewError:
+                cleaned = False
+        suffix = "；本次启动的新 runner 已停止" if stopped else ""
+        if cleaned:
+            suffix += "；新伙伴配置已回滚"
+        elif created:
+            suffix += "；回滚未完成，请运行 stop 后人工核对"
+        raise PreviewError("添加伙伴失败" + suffix + "（" + reason[:200] + "）") from error
+
+
 def backend_env(config):
     env = {key: os.environ[key] for key in ("PATH", "HOME", "LANG", "LC_ALL", "TZ", "TMPDIR",
                                             "SYSTEMROOT", "COMSPEC") if key in os.environ}
@@ -614,9 +938,33 @@ def server_command(python, home, port):
             "serve", "--port", str(port)]
 
 
-def is_alive(pid):
+def _windows_process_alive(pid):
+    """Non-mutating Windows liveness check via OpenProcess/GetExitCodeProcess."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        STILL_ACTIVE = 259
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+        if not handle:
+            return False
+        try:
+            code = wintypes.DWORD()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return False
+            return code.value == STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
+    except Exception:
+        return False
+
+
+def is_alive(pid, platform=None):
     if not isinstance(pid, int) or pid <= 0:
         return False
+    if (platform or os.name) == "nt":
+        return _windows_process_alive(pid)
     try:
         os.kill(pid, 0)
         return True
@@ -626,8 +974,19 @@ def is_alive(pid):
         return True
 
 
-def process_cmdline(pid):
-    """Read the process command line; /proc first, then ps on systems without it."""
+def process_cmdline(pid, platform=None):
+    """Read the process command line without mutating the target process."""
+    if (platform or os.name) == "nt":
+        shell = shutil.which("powershell") or shutil.which("pwsh")
+        if not shell:
+            raise FileNotFoundError("PowerShell is unavailable")
+        script = (f"(Get-CimInstance Win32_Process -Filter \"ProcessId={int(pid)}\")"
+                  ".CommandLine")
+        probe = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", script],
+                               capture_output=True, text=True, timeout=8)
+        if probe.returncode == 0 and probe.stdout.strip():
+            return probe.stdout.encode("utf-8", "replace")
+        raise FileNotFoundError("process command line unavailable")
     try:
         return (Path("/proc") / str(pid) / "cmdline").read_bytes()
     except FileNotFoundError:
@@ -640,24 +999,43 @@ def process_cmdline(pid):
         raise
 
 
+def _cmdline_matches(argv, expected):
+    """Match exact argv tokens and whole option/value pairs; reject ambiguity."""
+    for item in expected:
+        if isinstance(item, tuple):
+            flag, value = item
+            positions = [index for index, token in enumerate(argv) if token == flag]
+            if len(positions) != 1:
+                return False
+            index = positions[0]
+            if index + 1 >= len(argv) or argv[index + 1] != value:
+                return False
+        elif argv.count(item) != 1:
+            return False
+    return True
+
+
 def process_state(pid, expected):
     """Classify a recorded pid without ever treating an unverifiable pid as ours.
 
-    ``dead`` may be cleaned up. ``verified`` may be stopped. ``unverified`` means
-    the process is alive but /proc (or ps) cannot prove it is the process this
-    record names; the caller must not signal it or remove its record.
+    On Linux the NUL-separated /proc cmdline is matched token-by-token and
+    option-by-value. Other platforms have no reliable argv proof, so a live
+    process is always ``unverified`` (cold add does not probe processes).
     """
     if not is_alive(pid):
         return "dead"
+    if not sys.platform.startswith("linux"):
+        return "unverified"
     try:
-        raw = process_cmdline(pid).decode("utf-8", "replace")
+        raw = process_cmdline(pid)
     except OSError:
         return "unverified"
-    return "verified" if all(item in raw for item in expected) else "unverified"
+    argv = [part.decode("utf-8", "replace") for part in raw.split(b"\0") if part]
+    return "verified" if _cmdline_matches(argv, expected) else "unverified"
 
 
 def database_process_state(pid, home):
-    return process_state(pid, [str(SERVER), str(database_path(home))])
+    return process_state(pid, [str(SERVER), ("--db", str(database_path(home)))])
 
 
 def process_matches(pid, home):
@@ -666,7 +1044,7 @@ def process_matches(pid, home):
 
 
 def ui_process_state(pid, ui_port):
-    return process_state(pid, [str(UI_SERVER), "--port", str(ui_port)])
+    return process_state(pid, [str(UI_SERVER), ("--port", str(ui_port))])
 
 
 def record_state(home):
@@ -789,14 +1167,18 @@ def start_ui(home, config, base, record, args):
     if config.get("real"):
         command += ["--real-file", str(runner_ui_state_path(home)),
                     "--data-dir", str(home),
-                    "--add-partner-script", str(PREVIEW_ADD_PARTNER),
+                    "--hot-add-socket", HOT_ADD_SOCKET,
+                    "--add-partner-script", str(Path(__file__).resolve()),
                     "--python", str(config.get("python") or sys.executable)]
+    # The UI server is a loopback HTTP process. It never receives the model
+    # gateway; hot add goes through the private Unix-socket controller.
+    ui_env = node_env()
     with log.open("a", encoding="utf-8") as stream:
         os.chmod(log, 0o600)
         stream.write(f"\n=== preview ui start {now()} port={ui_port} ===\n")
         stream.flush()
         child = subprocess.Popen(
-            command, cwd=str(ROOT), env=node_env(), stdin=subprocess.DEVNULL,
+            command, cwd=str(ROOT), env=ui_env, stdin=subprocess.DEVNULL,
             stdout=stream, stderr=subprocess.STDOUT,
             start_new_session=(os.name != "nt"), close_fds=True,
         )
@@ -1077,7 +1459,15 @@ def start_missing_runners(record, home, python, real, model_values):
 
 def command_start(args):
     home = home_path(args.data_dir)
+    with lifecycle_lock(home), add_lock(home):
+        return _start_locked(home, args)
+
+
+def _start_locked(home, args):
     config = load_config(home)
+    real = config.get("real")
+    if real:
+        sync_ui_state(home, real)
     record, state = record_state(home)
     if state == "unverified":
         raise PreviewError(
@@ -1105,12 +1495,16 @@ def command_start(args):
         elif real and not record.get("runners"):
             record["runnerMode"] = "disabled"
             write_json(run_path(home), record)
+        if real:
+            python = backend_python(args.python or config.get("python"))
+            ensure_hot_add(record, home, python, model_values, runners_needed)
         payload = {"ok": True, "alreadyRunning": True, "pid": record["pid"],
                    "port": record["port"], "baseUrl": base, "provider": provider,
                    "account": account_summary(home, config),
                    "ui": ui_payload({**ui, "url": ui.get("url") or
                                      (ui.get("baseUrl") if ui.get("enabled") else None)}),
-                   "real": real_payload(config, record, home)}
+                   "real": real_payload(config, record, home),
+                   "hotAdd": hot_add_status(record, home)}
         human = [f"预览已在运行（pid {record['pid']}）：{base}"]
         if ui.get("healthy"):
             human += [f"浏览器界面（最小后备）：{ui.get('baseUrl')}",
@@ -1128,9 +1522,15 @@ def command_start(args):
         runners = record.get("runners") or []
         runner_states = [(runner, runner_process_state(runner.get("pid"), home, runner.get("index")))
                          for runner in runners]
-        if ui_state in ("verified", "unverified") or any(
-                state_value in ("verified", "unverified") for _, state_value in runner_states):
-            raise PreviewError("后端进程已结束，但界面或真实 runner 记录仍存在；先运行 stop 清理，或人工核对。")
+        hot_entry = record.get("hotAdd") or None
+        hot_state = (hot_add_process_state(hot_entry.get("pid"), home)
+                     if hot_entry and hot_entry.get("enabled") else None)
+        if (ui_state in ("verified", "unverified")
+                or hot_state in ("verified", "unverified")
+                or any(state_value in ("verified", "unverified")
+                       for _, state_value in runner_states)):
+            raise PreviewError("后端进程已结束，但界面、热添加控制器或 runner 记录仍存在；"
+                               "先运行 stop 清理，或人工核对。")
         run_path(home).unlink(missing_ok=True)
 
     port = args.port or config["port"]
@@ -1159,6 +1559,7 @@ def command_start(args):
     base = record["baseUrl"]
     ui = None
     runners = []
+    hot = None
     try:
         provider = health(base, limit=args.timeout)
         me = None
@@ -1175,8 +1576,14 @@ def command_start(args):
             runners = start_runners(home, python, real, model_values)
             record["runners"] = runners
             write_json(run_path(home), record)
+        if real:
+            hot = start_hot_add(home, python, model_values)
+            record["hotAdd"] = hot
+            write_json(run_path(home), record)
     except BaseException:
         exit_code = child.poll()
+        if hot and hot.get("pid") and is_alive(hot["pid"]):
+            stop_process(hot["pid"], 5)
         for runner in runners:
             if runner.get("pid") and is_alive(runner["pid"]):
                 stop_process(runner["pid"], 5)
@@ -1203,6 +1610,7 @@ def command_start(args):
                "account": account_summary(home, config),
                "ui": ui_payload({**ui, "url": (ui or {}).get("baseUrl")} if ui else None),
                "real": real_payload(config, record, home),
+               "hotAdd": hot_add_status(record, home),
                "webUi": web_ui_state()}
     human = [
         f"预览已启动：{base}（pid {child.pid}）",
@@ -1222,6 +1630,8 @@ def command_start(args):
         human.append(f"真实 runner 已启动：{len(runners)} 个（{names}），模型 {REAL_MODEL}。")
     elif real:
         human.append("真实 runner 未启动（--no-runner）。")
+    if hot and hot.get("enabled"):
+        human.append("热添加控制器已启动；界面新增伙伴无需重启。")
     human.append("下一步：status / smoke / logs / stop")
     emit(payload, args.json, human)
     return 0
@@ -1260,11 +1670,18 @@ def stop_process(pid, timeout):
 
 def command_stop(args):
     home = home_path(args.data_dir)
+    with lifecycle_lock(home):
+        return _stop_locked(home, args, emit_output=True)
+
+
+def _stop_locked(home, args, emit_output=True):
     load_config(home)
     record, state = record_state(home)
     if record is None:
-        emit({"ok": True, "stopped": False, "alreadyStopped": True,
-              "portListening": False}, args.json, ["预览没有在运行。"])
+        payload = {"ok": True, "stopped": False, "alreadyStopped": True,
+                   "portListening": False}
+        if emit_output:
+            emit(payload, args.json, ["预览没有在运行。"])
         return 0
     if state == "unverified":
         raise PreviewError(
@@ -1276,6 +1693,11 @@ def command_stop(args):
     runners = record.get("runners") or []
     runner_states = [(runner, runner_process_state(runner.get("pid"), home, runner.get("index")))
                      for runner in runners]
+    hot_entry = record.get("hotAdd") or None
+    hot_state = (hot_add_process_state(hot_entry.get("pid"), home)
+                 if hot_entry and hot_entry.get("enabled") else None)
+    if hot_state == "unverified":
+        raise PreviewError("热添加控制器进程无法验证属于本预览；为安全起见没有停止任何进程")
     if ui_state == "unverified":
         raise PreviewError(
             f"界面进程 {ui.get('pid')} 无法验证属于本预览；"
@@ -1287,6 +1709,11 @@ def command_stop(args):
                 f"真实 runner {runner.get('index')}（pid {runner.get('pid')}）无法验证属于本预览；"
                 "为安全起见没有停止任何进程。确认后手动检查/删除 run.json。"
             )
+    hot_stopped = False
+    if hot_state == "verified":
+        if not stop_process(hot_entry["pid"], args.timeout):
+            raise PreviewError(f"热添加控制器进程 {hot_entry['pid']} 未能在 {args.timeout:g} 秒内停止")
+        hot_stopped = True
     stopped_runners = []
     for runner, runner_state in runner_states:
         if runner_state == "verified":
@@ -1309,15 +1736,19 @@ def command_stop(args):
     payload = {"ok": True, "stopped": state == "verified", "alreadyStopped": state != "verified",
                "pid": record.get("pid"), "port": record.get("port"),
                "uiStopped": ui_stopped, "runnerStopped": bool(stopped_runners),
+               "hotAddStopped": hot_stopped,
                "stoppedRunners": stopped_runners,
                "portListening": port_listening(int(record.get("port", 0)))}
     human = [f"已停止预览进程 {record.get('pid')}。" if state == "verified"
              else "预览进程已不在运行。"]
+    if hot_stopped:
+        human.append("热添加控制器已停止。")
     if stopped_runners:
         human.append(f"真实 runner 已停止：{len(stopped_runners)} 个。")
     if ui_stopped:
         human.append("界面进程也已停止。")
-    emit(payload, args.json, human)
+    if emit_output:
+        emit(payload, args.json, human)
     return 0
 
 
@@ -1329,7 +1760,8 @@ def command_status(args):
     result = {"ok": False, "profile": str(home), "database": str(database_path(home)),
               "account": account, "webUi": web_ui_state(),
               "features": config.get("features", {}),
-              "real": real_payload(config, record or {}, home)}
+              "real": real_payload(config, record or {}, home),
+              "hotAdd": hot_add_status(record or {}, home)}
     if record is None:
         result.update(process=False, healthy=False)
         emit(result, args.json, [f"预览未运行：{home}"])
@@ -1342,15 +1774,16 @@ def command_status(args):
         return 3
     ui = ui_status(record)
     runner_states = runners_status(record, home, config.get("real"))
+    hot = hot_add_status(record, home)
     if state == "dead":
         result.update(process=False, healthy=False, pid=record.get("pid"), ui=ui,
-                      real=real_payload(config, record, home))
-        if ui.get("state") == "unverified" or any(
+                      real=real_payload(config, record, home), hotAdd=hot)
+        if ui.get("state") == "unverified" or hot.get("state") == "unverified" or any(
                 item.get("state") == "unverified" for item in runner_states):
-            result["error"] = "后端已结束，但界面或真实 runner 进程无法验证；记录保留。"
-        elif ui.get("state") == "verified" or any(
+            result["error"] = "后端已结束，但界面、热添加控制器或真实 runner 无法验证；记录保留。"
+        elif ui.get("state") == "verified" or hot.get("state") == "verified" or any(
                 item.get("state") == "verified" for item in runner_states):
-            result["error"] = "后端已结束，但界面或真实 runner 仍在运行；请运行 stop。"
+            result["error"] = "后端已结束，但仍有受管进程在运行；请运行 stop。"
         else:
             run_path(home).unlink(missing_ok=True)
             if ui.get("state") in (None, "dead"):
@@ -1360,7 +1793,7 @@ def command_status(args):
     base = record["baseUrl"]
     result.update(process=True, pid=record["pid"], port=record["port"], baseUrl=base,
                   startedAt=record.get("startedAt"), ui=ui,
-                  real=real_payload(config, record, home))
+                  real=real_payload(config, record, home), hotAdd=hot)
     try:
         provider = health(base, limit=2)
         result.update(healthy=True, provider=provider)
@@ -1378,7 +1811,8 @@ def command_status(args):
     runners_enabled = real_enabled and record.get("runnerMode") != "disabled"
     runners_ok = all(item.get("running") for item in runner_states) if runners_enabled else True
     result["ok"] = bool(result.get("healthy")) and (
-        not ui.get("enabled") or ui.get("healthy") is True) and runners_ok
+        not ui.get("enabled") or ui.get("healthy") is True) and runners_ok and (
+        not hot.get("enabled") or hot.get("running") is True)
     human = [f"预览 {'健康' if result['ok'] else '异常'}：{base}",
              f"进程：pid {record['pid']}；账号：{account.get('name')}（{account.get('actorId')}）",
              f"数据库：{database_path(home)}"]
@@ -1401,6 +1835,10 @@ def command_status(args):
         human.append("模型环境："
                      + ("已继承" if env["baseUrlPresent"] and env["tokenSource"]
                         else "未提供（启动 runner 时会失败关闭）"))
+        if hot.get("enabled"):
+            human.append("热添加控制器：" + ("运行中" if hot.get("running") else "未运行"))
+        else:
+            human.append("热添加控制器：不可用（" + str(hot.get("reason", "未启动")) + "）")
     if result.get("error"):
         human.append("错误：" + result["error"])
     emit(result, args.json, human)
@@ -1409,30 +1847,16 @@ def command_status(args):
 
 def command_restart(args):
     home = home_path(args.data_dir)
+    with lifecycle_lock(home), add_lock(home):
+        return _restart_locked(home, args)
+
+
+def _restart_locked(home, args):
     config = load_config(home)
     if want_runners(args, config):
         inherited_model_env()  # fail closed before stopping a working preview
-    record, state = record_state(home)
-    if state == "unverified":
-        raise PreviewError("运行记录里的进程无法验证属于本预览；不会停止它。")
-    if record:
-        ui = record.get("ui") or None
-        ui_state = ui_process_state(ui.get("pid"), ui.get("port")) if ui else None
-        runner_states = [(runner, runner_process_state(runner.get("pid"), home, runner.get("index")))
-                         for runner in record.get("runners") or []]
-        if ui_state == "unverified" or any(
-                state_value == "unverified" for _, state_value in runner_states):
-            raise PreviewError("界面或真实 runner 进程无法验证属于本预览；不会停止任何进程。")
-        for runner, runner_state in runner_states:
-            if runner_state == "verified":
-                stop_process(runner["pid"], args.timeout)
-        if ui_state == "verified":
-            stop_process(ui["pid"], args.timeout)
-        if state == "verified":
-            stop_process(record["pid"], args.timeout)
-        run_path(home).unlink(missing_ok=True)
-        ui_code_path(home).unlink(missing_ok=True)
-    return command_start(args)
+    _stop_locked(home, args, emit_output=False)
+    return _start_locked(home, args)
 
 
 def command_logs(args):
@@ -1645,6 +2069,14 @@ def parser():
     logs = commands.add_parser("logs", parents=[common], help="查看预览日志")
     logs.add_argument("--lines", type=int, default=40)
     logs.set_defaults(handler=command_logs)
+
+    add_partner = commands.add_parser(
+        "add-partner", parents=[common],
+        help="向运行中的真实预览添加伙伴；可用时立即启动其 runner")
+    add_partner.add_argument("--name", required=True)
+    add_partner.add_argument("--no-runner", action="store_true",
+                             help="只登记伙伴并返回 restartRequired，不读取模型环境、不启动 runner")
+    add_partner.set_defaults(handler=command_add_partner)
 
     smoke = commands.add_parser("smoke", parents=[common],
                                 help="建群、发消息、领取并完成一次任务")

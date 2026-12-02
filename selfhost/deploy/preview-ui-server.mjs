@@ -15,6 +15,7 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { execFile } from 'node:child_process';
+import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -50,6 +51,7 @@ try {
     codeFile: argument('--code-file'),
     realFile: argument('--real-file', false),
     dataDir: argument('--data-dir', false),
+    hotAddSocket: argument('--hot-add-socket', false),
     addPartnerScript: argument('--add-partner-script', false),
     python: argument('--python', false),
   };
@@ -82,6 +84,13 @@ if (options.realFile) {
 }
 const MODE = realState ? 'real' : 'test';
 const REAL_PARTNER_IDS = new Set(realState ? realState.partners.map((partner) => partner.id) : []);
+if (options.dataDir && options.hotAddSocket) {
+  try {
+    process.chdir(options.dataDir);
+  } catch {
+    fail('cannot enter the preview profile for the hot-add socket');
+  }
+}
 
 function reloadRealPartners() {
   if (!options.realFile) return;
@@ -384,18 +393,72 @@ async function realSend(input) {
   return { ok: true, real: true, dispatches };
 }
 
-async function addRealPartner(name) {
-  if (!options.dataDir || !options.addPartnerScript || !options.python) {
+function hotAddViaSocket(name) {
+  return new Promise((resolve, reject) => {
+    if (!options.hotAddSocket) {
+      reject(Object.assign(new Error('hot add controller is unavailable'),
+                           { status: 503, code: 'HOT_ADD_UNAVAILABLE' }));
+      return;
+    }
+    const socket = net.connect({ path: options.hotAddSocket });
+    let incoming = '';
+    let answered = false;
+    const timer = setTimeout(() => {
+      socket.destroy();
+      reject(Object.assign(new Error('hot add timed out'),
+                           { status: 504, code: 'HOT_ADD_TIMEOUT' }));
+    }, 180000);
+    const finish = (error, value) => {
+      if (answered) return;
+      answered = true;
+      clearTimeout(timer);
+      socket.destroy();
+      if (error) reject(error);
+      else resolve(value);
+    };
+    socket.setEncoding('utf8');
+    socket.on('connect', () => {
+      socket.write(JSON.stringify({ action: 'add-partner', name }) + '\n');
+    });
+    socket.on('data', (chunk) => {
+      incoming += chunk;
+      const newline = incoming.indexOf('\n');
+      if (newline < 0) return;
+      try {
+        const value = JSON.parse(incoming.slice(0, newline));
+        if (value.ok === false) {
+          finish(Object.assign(new Error('partner provisioning failed'),
+                               { status: 502, code: 'PROVISIONING_FAILED' }));
+        } else {
+          finish(null, value);
+        }
+      } catch {
+        finish(Object.assign(new Error('invalid controller response'),
+                             { status: 502, code: 'PROVISIONING_FAILED' }));
+      }
+    });
+    socket.on('error', () => {
+      finish(Object.assign(new Error('hot add controller unavailable'),
+                           { status: 503, code: 'HOT_ADD_UNAVAILABLE' }));
+    });
+  });
+}
+
+async function coldAddPartner(name) {
+  if (!options.addPartnerScript || !options.python) {
     throw Object.assign(new Error('partner provisioning is not configured'),
-                        { status: 500, code: 'PROVISIONING_UNAVAILABLE' });
+                        { status: 503, code: 'HOT_ADD_UNAVAILABLE' });
   }
-  let result;
+  let child;
   try {
-    const child = await execFileAsync(
+    child = await execFileAsync(
       options.python,
-      [options.addPartnerScript, '--data-dir', options.dataDir, '--name', name],
+      [options.addPartnerScript, 'add-partner', '--data-dir', options.dataDir,
+       '--name', name, '--no-runner', '--json'],
       {
-        timeout: 30000,
+        timeout: 120000,
+        cwd: options.dataDir,
+        // Deliberately no ANTHROPIC_*: a cold add never starts a runner.
         env: {
           PATH: process.env.PATH ?? '/usr/bin:/bin',
           HOME: process.env.HOME ?? '',
@@ -405,12 +468,28 @@ async function addRealPartner(name) {
         maxBuffer: 256 * 1024,
       },
     );
-    result = JSON.parse(child.stdout.trim().split('\n').at(-1));
   } catch (error) {
     const detail = String(error?.stderr ?? error?.message ?? '').slice(0, 500);
-    process.stderr.write(`partner provisioning failed: ${error?.code ?? ''} ${detail}\n`);
+    process.stderr.write(`cold add-partner failed: ${detail}\n`);
     throw Object.assign(new Error('partner provisioning failed'),
                         { status: 502, code: 'PROVISIONING_FAILED' });
+  }
+  try {
+    return JSON.parse(child.stdout.trim());
+  } catch {
+    throw Object.assign(new Error('invalid partner response'),
+                        { status: 502, code: 'PROVISIONING_FAILED' });
+  }
+}
+
+async function addRealPartner(name) {
+  let result;
+  try {
+    result = await hotAddViaSocket(name);
+  } catch (error) {
+    if (error?.code !== 'HOT_ADD_UNAVAILABLE') throw error;
+    // Preserve the published cold-add behaviour with no model environment.
+    result = await coldAddPartner(name);
   }
   reloadRealPartners();
   return result;
@@ -564,8 +643,15 @@ const server = createServer(async (request, response) => {
       const body = await jsonBody(request);
       const name = limitedText(body.name, 100);
       if (MODE === 'real') {
-        const partner = await addRealPartner(name);
-        send(response, 200, { ok: true, partner, restartRequired: true, real: true });
+        const result = await addRealPartner(name);
+        send(response, 200, {
+          ok: true,
+          partner: result.partner,
+          runnerStarted: !!result.runnerStarted,
+          restartRequired: !!result.restartRequired,
+          existing: !!result.existing,
+          real: true,
+        });
         return;
       }
       const actor = await backend('/v1/actors', 'POST', {

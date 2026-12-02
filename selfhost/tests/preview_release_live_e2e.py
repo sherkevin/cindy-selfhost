@@ -61,18 +61,30 @@ class LivePreviewTest(ReferencePreviewTest):
         dispatch(room,[a,b],marker+'_AB');wait_replies(room,[a,b],marker+'_AB')
         first_a=receipts(1,1)[0];first_b=receipts(2,1)[0]
         self.assertNotEqual(first_a['sessionHash'],first_b['sessionHash'])
-        added=api('POST','/api/preview/partners',{'name':'Designer C'});self.assertTrue(added['restartRequired']);c=added['partner']['partnerId']
+        initial_pids={r['index']:r['pid'] for r in started['real']['runners']}
+        added=api('POST','/api/preview/partners',{'name':'Designer C'})
+        self.assertTrue(added['runnerStarted']); self.assertFalse(added['restartRequired']); c=added['partner']['partnerId']
+        record=json.loads((self.home/'run.json').read_text())
+        live_pids={r['index']:r['pid'] for r in record['runners']}
+        for index,pid in initial_pids.items():
+            self.assertEqual(live_pids[index],pid,'hot add disturbed existing runner '+str(index))
+            self.assertTrue(Path(f'/proc/{pid}').exists())
+        self.assertNotIn(live_pids[3],set(initial_pids.values()))
+        new_room=create('Live acceptance C',[c]); dispatch(new_room,[c],marker+'_C'); wait_replies(new_room,[c],marker+'_C')
+        first_c=receipts(3,1)[0]; self.assertNotIn(first_c['sessionHash'],{first_a['sessionHash'],first_b['sessionHash']})
         restarted=self.run_preview('restart',env=env);self.assertEqual(len(restarted['real']['runners']),3);self.assertTrue(all(r['running'] for r in restarted['real']['runners']))
+        restarted_pids={r['index']:r['pid'] for r in restarted['real']['runners']}
+        self.assertNotEqual(restarted_pids[1],live_pids[1]); self.assertNotEqual(restarted_pids[3],live_pids[3])
         opener,base=self.login()
         dispatch(room,[a],marker+'_RESUME');wait_replies(room,[a],marker+'_RESUME')
         second_a=receipts(1,2)[1];self.assertEqual(first_a['sessionHash'],second_a['sessionHash'])
-        new_room=create('Live acceptance C',[c]);dispatch(new_room,[c],marker+'_C');wait_replies(new_room,[c],marker+'_C')
-        first_c=receipts(3,1)[0];self.assertNotIn(first_c['sessionHash'],{first_a['sessionHash'],first_b['sessionHash']})
-        stopped=self.run_preview('stop');self.started=False;self.assertTrue(stopped['stopped']);self.assertEqual(sorted(stopped['stoppedRunners']),[1,2,3])
+        dispatch(new_room,[c],marker+'_C_RESUME');wait_replies(new_room,[c],marker+'_C_RESUME')
+        second_c=receipts(3,2)[1];self.assertEqual(first_c['sessionHash'],second_c['sessionHash'])
+        stopped=self.run_preview('stop');self.started=False;self.assertTrue(stopped['stopped']);self.assertTrue(stopped.get('hotAddStopped'));self.assertEqual(sorted(stopped['stoppedRunners']),[1,2,3])
         for port in (self.port,self.ui_port):
             import socket
             with self.assertRaises(OSError):socket.create_connection(('127.0.0.1',port),timeout=.5).close()
-        result={'result':'PASS','model':MODEL,'mode':'real-native','tasksCompleted':4,'initialPartners':2,'uiAddedPartner':True,'runnersAfterRestart':3,'sessionIsolation':True,'sameSessionAcrossRestart':True,'cleanShutdown':True,'scope':'actual UI HTTP routes and real local DeepSeek, not native GUI or physical devices'}
+        result={'result':'PASS','model':MODEL,'mode':'real-native','tasksCompleted':5,'initialPartners':2,'hotAddedPartnerNoRestart':True,'existingRunnersPreserved':True,'runnersAfterRestart':3,'sessionIsolation':True,'sameSessionAcrossRestart':True,'cleanShutdown':True,'scope':'actual UI HTTP routes and real local DeepSeek, not native GUI or physical devices'}
         target=os.environ.get('CINDY_PREVIEW_LIVE_EVIDENCE')
         if target:Path(target).write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n')
         print('LIVE_PREVIEW_RESULT '+json.dumps(result),flush=True)

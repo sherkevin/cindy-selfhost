@@ -83,7 +83,7 @@ python selfhost/deploy/preview-release.py init --name "你的名字" \
 - 写每个伙伴的 `runner/partners/partner-N/runner.json`，包含 `model_env: true`、伙伴角色和固定模型，不含任何网关或令牌；
 - 用 `preview_agent.py --check-config` 验证配置结构、原生路径和模型名；此时不连接网关。启动时执行完整检查。
 
-运行中的真实预览也可以从界面添加新的命名伙伴：`preview_add_partner.py` 立即登记项目成员、签发独立的 runner 授权并写配置；新 runner 在下一次 `restart` 启动。添加操作不读取模型凭据，也不需要模型环境。
+运行中的真实预览可以从界面添加新的命名伙伴：界面通过预览目录内一个 `0600` 的文件系统 Unix 套接字（`runner/hot-add.sock`，父目录 `0700`）调用 `preview-release.py add-partner`，登记项目成员、签发独立 runner 授权、写配置，并在预览正在运行且继承环境可用时**立即启动新伙伴的 runner**，不改动已有 runner。控制器在已验证的预览目录内 `chdir` 后用相对短路径绑定，并检查连接进程与自身同 uid；不监听 TCP。预览未运行、使用 `--no-runner` 或热控制器不可用时，界面走串行化的 `add-partner --no-runner` 冷添加路径：不读取 `run.json`、不检查热状态、不做进程探测、不读取模型环境，只写配置并如实返回 `restartRequired`。启动新 runner 失败或缺少继承环境时会回滚这次新增的伙伴配置，已有 runner 保持运行。`add-partner`、`start`、`stop`、`restart` 共用同一个跨平台文件锁（POSIX `flock` / Windows `msvcrt`）；没有受支持锁时 fail-closed；冷添加只使用独立的伙伴添加锁。
 
 不含凭据的 `model-settings.json` 元数据（本启动器已按此写入并测试）：
 
@@ -96,11 +96,11 @@ python selfhost/deploy/preview-release.py init --name "你的名字" \
 ```
 
 - `model-settings.json` 只记录元数据；每个 `runner.json` 声明布尔值 `model_env: true`，不同时配置 `settings_file`；
-- 启动器只把父进程的 `ANTHROPIC_BASE_URL` 和一个令牌变量传给 runner 进程环境；
+- 启动器把继承的模型网关环境传给真实 runner 和受同一用户权限保护的热添加控制器。浏览器界面进程不接收这些变量；
 - runner 在 `model_env == true` 时直接从继承环境解析路由，不得读取、写入或打印网关凭据文件；
 - 继承环境缺失时，启动器在创建任何进程前 fail-closed；runner 侧也应拒绝执行。
 
-`init` 不要求 shell 已有 `ANTHROPIC_*`，但会报告 `modelEnvStatus`。`start`/`restart` 在启动任何进程前检查这些变量；缺失时以退出码 2 拒绝启动，且不会生成 `run.json` 或遗留进程。
+`init` 不要求 shell 已有 `ANTHROPIC_*`，但会报告 `modelEnvStatus`。`start`/`restart` 在启动任何进程前检查这些变量；缺失时以退出码 2 拒绝启动，且不会生成 `run.json` 或遗留进程。初始化使用 `--check-config`；启动、重启和新增 runner 使用 `--check`，会解析继承环境但不连接供应商。
 
 真实模式不允许 `--email` 或 `--no-ui`；它需要本地 bootstrap 账号和浏览器界面。模型名固定，不接受其他模型。`start --no-runner` 只启动后端和界面，用于检查项目/伙伴/派单界面，不会调用模型。
 
@@ -122,7 +122,7 @@ python selfhost/deploy/preview-release.py start
 
 界面上的操作：
 
-1. **伙伴**：测试模式可输入名称后点「添加」；真实模式也可以输入名称添加新的真实伙伴。添加操作会立即登记伙伴、签发项目级 runner 授权并写入凭证引用配置，但新 runner 要等下一次 `restart` 才启动；界面会提示。不能删除伙伴。
+1. **伙伴**：测试模式可输入名称后点「添加」；真实模式也可以添加新的真实伙伴。预览正在运行且继承模型环境可用时，新 runner 会立即启动，已有 runner 不受影响；预览未运行、`--no-runner` 或平台不支持热添加时只写配置，下一次 `restart` 启动。添加失败会回滚新伙伴，已有 runner 保持运行。不能删除伙伴。
 2. **群**：输入群名、勾选伙伴后点「建群」。真实模式默认勾选全部真实伙伴，并只允许这些伙伴。
 3. **消息**：在群视图输入文字并发送。真实模式不勾选伙伴时派给群内全部真实伙伴；勾选子集时只派给选中伙伴。
 4. **任务**：
@@ -139,7 +139,7 @@ python selfhost/deploy/preview-release.py logs --lines 40
 python selfhost/deploy/preview-release.py stop
 ```
 
-`status` 同时检查后端进程、`/api/auth/providers`、需要令牌的 `/v1/me`、界面 `/api/health`，以及真实模式下每个伙伴的 `preview_agent` 进程；返回 JSON 时包含 `ui.*`、`real.partners`、`real.runners[*]`、`real.modelEnvStatus` 和原始 renderer 检测结果 `webUi.rendererPresent`。`stop` 依次停全部真实 runner、界面、后端，并确认端口关闭。`--no-runner` 只用于配置/界面验证，状态会标记为 disabled。
+`status` 同时检查后端进程、`/api/auth/providers`、需要令牌的 `/v1/me`、界面 `/api/health`、真实模式下的热添加控制器和每个伙伴的 `preview_agent` 进程；返回 JSON 时包含 `ui.*`、`hotAdd.*`、`real.partners`、`real.runners[*]`、`real.modelEnvStatus` 和原始 renderer 检测结果 `webUi.rendererPresent`。`stop` 依次停热添加控制器、全部真实 runner、界面、后端，并确认端口关闭。`--no-runner` 只用于配置/界面验证，状态会标记为 disabled。
 
 常用参数：
 
@@ -174,7 +174,7 @@ python selfhost/deploy/preview-release.py smoke --check
 python selfhost/tests/preview_release_real_e2e.py -v
 ```
 
-测试覆盖：缺少继承环境时 fail-closed、模型设置文件只有 `model_env=inherit` 和空 `env`、两个命名伙伴的项目/群/派单、`--no-runner` 下真实项目派单进入队列、从 UI 新增第三个命名伙伴、`restart` 后三个 runner 各自启动、两个/三个 runner 的独立生命周期和重启、合成环境只出现在 runner 进程环境而不出现在任何文件/JSON/命令行/日志中。测试使用合成值 `http://127.0.0.1:9` 和固定假令牌，不会连接网关。
+测试覆盖：缺少继承环境时 fail-closed、模型元数据不含凭据、两个命名伙伴的项目/群/派单、`--no-runner` 下真实项目派单进入队列、从 UI 新增第三个命名伙伴、运行中即时新增伙伴并保留已有 runner、新 runner 领取任务、重复名称重试幂等、并发添加串行化、add 与 stop 共用生命周期锁且不会复活进程记录、热控制器被杀后回退串行冷添加并返回 restartRequired、显式冷添加不读取 run.json/热状态/进程且不创建 lifecycle.lock、Linux 进程身份按 NUL argv 匹配完整 `--home`/`--socket` 值对（含空格、同前缀其它 profile 和重复选项均判 unverified）、失败添加只回滚本次新增且不会停止复用的已有 runner、已提交后输出失败不回滚已发布记录、失败插入只删除本次精确 grant/本次创建的 project 链接并保留其它 grant、adopted enabled actor 和 prior records、不支持文件锁时 fail-closed、`restart` 后新增伙伴 runner 启动、独立生命周期和干净停止、热控制器套接字为 `0600` 且界面进程不继承网关、Windows 存活/命令行探测使用 Win32/PowerShell 且不调用 `os.kill`、合成环境只出现在 runner/控制器进程环境而不出现在任何文件/JSON/命令行/日志中。测试使用合成值 `http://127.0.0.1:9` 和固定假令牌，不会连接真实网关；真实 DeepSeek 热添加回归由独立的 opt-in live 测试覆盖。
 
 ## 6. 隔离与安全边界
 
@@ -182,10 +182,13 @@ python selfhost/tests/preview_release_real_e2e.py -v
 - 浏览器只拿到 HttpOnly、SameSite=Strict 的配对会话 Cookie；bootstrap 令牌和配对码都不进入页面或日志。配对码文件、账号文件和日志权限均为 `0600`。
 - **预览完全不继承 `OPEN_CINDY_SMTP_*`**：即使 `init --email` 登记了邮箱身份，后端启动时也不会拿到 SMTP 配置，不会发送真实邮件，`/api/auth/providers` 会显示 `email: false`。邮箱选项只登记身份；预览登录请使用本地账号 + 配对码。
 - 启动器使用最小环境变量集合，不继承代理变量；界面进程只调用回环后端。
-- 真实模式使用**凭证引用**：`runner/model-settings.json` 只保存 `model`、`model_env: "inherit"` 和空 `env: {}`。启动/重启时从父进程环境继承 `ANTHROPIC_BASE_URL` 和 `ANTHROPIC_AUTH_TOKEN`（或 `ANTHROPIC_API_KEY`），只传给 runner 进程；缺少时 fail-closed。预览不读取、不复制、不落盘真实网关值。
-- manager 凭据写入 `runner/partners/manager.token`（`0600`）；每个伙伴的 runner 凭据写入 `runner/partners/partner-N.token`（`0600`）。浏览器只持有配对 Cookie，永远看不到这些凭据；界面 Node 进程只在内存中使用 manager 凭据。从 UI 新增伙伴时，本地 `preview_add_partner.py` 复用现有 store/supervisor/runner 模块签发新授权并写配置，不读取模型凭据、不启动 runner；新 runner 在下一次 `restart` 启动。
+- 真实模式使用环境引用：每个 `runner/partners/partner-N/runner.json` 使用唯一的 `model_env: true`，不配置 `settings_file`；`runner/model-settings.json` 只保留不含凭据的元数据。启动/重启/即时新增 runner 时从父进程环境继承 `ANTHROPIC_BASE_URL` 和 `ANTHROPIC_AUTH_TOKEN`（或 `ANTHROPIC_API_KEY`），只传给 runner 进程；缺少时 fail-closed。预览不读取、不复制、不落盘真实网关值。
+- manager 凭据写入 `runner/partners/manager.token`（`0600`）；每个伙伴的 runner 凭据写入 `runner/partners/partner-N.token`（`0600`）。浏览器只持有配对 Cookie，永远看不到这些凭据；界面 Node 进程只在内存中使用 manager 凭据，**不接收模型网关值**。
+- 热添加由启动器创建的私有控制器处理；它只在预览目录的 `0700` 子目录中绑定 `0600` 文件系统 Unix 套接字（相对路径，避免 sockaddr 长度限制），检查 profile 所有者和权限，并在 Linux 上通过 `SO_PEERCRED` 只接受同 uid 连接。它继承模型环境并只把环境传给短命的 `add-partner` 子进程；界面 HTTP 服务通过该套接字转发请求，不接触网关值。Linux 上进程归属检查按 `/proc/<pid>/cmdline` 的 NUL 参数逐个匹配控制器脚本、完整的 `--home` 值对和 `--socket` 值对（路径含空格也保持单 token），拒绝重复/歧义选项及同前缀的其它 profile。没有可靠 argv 证明的平台一律不判 verified，冷添加不受影响。热控制器不可用（平台/启动失败/被杀）时，界面回退到无模型环境的串行冷添加，返回 `restartRequired: true`。
+- Windows 上不使用 `os.kill(pid, 0)` 判断存活：使用 `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` + `GetExitCodeProcess`，命令行为通过非变异的 PowerShell `Get-CimInstance Win32_Process` 读取。若 PowerShell 不可用或无法证明进程身份，生命周期操作 fail-closed；显式冷添加仍绕过所有进程探测并可用。本仓库只在 Linux 上实测真实生命周期，Windows/非 Linux 路径由单元测试覆盖，未在 Windows 主机执行。
+- 冷添加/失败回滚只删除本次 attempt 的精确 grant id 和本次创建的 `control_bots` 链接，再做 schema 引用审计。若 actor 已被同项目第二个 grant、其它项目链接或消息/工作/成员采用，则保留 actor 为启用状态并保留链接，不全局 disable；无其它引用时才删除 actor。已发布后的输出失败不会回滚记录；重复名称重试幂等。
 - 真实模式没有手动 claim/complete 路由；界面 API 会返回 `REAL_MODE_MANUAL_EXECUTION_DISABLED`。只有现有 `preview_agent.py` 能通过项目 runner 授权领取并提交。
-- 运行记录里的进程（后端、界面、每个真实 runner）必须由 `/proc/<pid>/cmdline`（或 `ps`）证明属于本预览；如果进程无法验证，`stop`/`start`/`restart` 会拒绝发送信号或覆盖记录，绝不会“尽力停止”一个未验证的 PID。
+- 运行记录里的进程（后端、界面、热添加控制器、每个真实 runner）必须由 `/proc/<pid>/cmdline`（或 `ps`）证明属于本预览；如果进程无法验证，`stop`/`start`/`restart` 会拒绝发送信号或覆盖记录，绝不会“尽力停止”一个未验证的 PID。
 - 预览目录独立于仓库和正式数据。不要把 `3018`/界面端口转发到公网；需要给只允许出站的客户端使用时，按[单 IP HTTPS 入口](../deploy/README.zh-CN.md)另行部署。
 
 目录结构：
@@ -194,15 +197,18 @@ python selfhost/tests/preview_release_real_e2e.py -v
 $CINDY_PREVIEW_HOME/
   account.json        账号与本地令牌（0600）
   config.json         端口、区域、能力、Node、界面开关和真实模式引用
-  run.json            后端、界面和真实 runner 进程信息
+  run.json            后端、界面、热添加控制器和真实 runner 进程信息
+  lifecycle.lock      add/start/stop/restart 共用锁（0600）
   ui-code             本次启动的浏览器配对码（0600，停止时删除）
   smoke.json          最近一次后端 smoke 结果
   data/preview.sqlite 账号、群、消息和任务
   logs/server.log     后端日志
   logs/ui.log         最小界面日志
+  logs/hot-add.log    私有热添加控制器日志（脱敏）
+  runner/hot-add.sock 热添加控制器 Unix 套接字（0600，仅同 uid 可用）
   logs/runner-1.log, runner-2.log, ...  每个真实伙伴的 runner 日志（脱敏事件）
   logs/runner-N-receipt.jsonl          每个伙伴的脱敏回执
-  runner/model-settings.json           凭证引用：model_env=inherit，env 为空（0600）
+  runner/model-settings.json           不含凭据的模型元数据（0600）
   runner/partners/manager.token        项目 manager 凭据（0600，仅界面服务读取）
   runner/partners/partner-N.token      每个伙伴的 runner 凭据（0600，仅对应 preview_agent 读取）
   runner/partners/partner-N/runner.json 每个伙伴的 runner 配置（无令牌）
@@ -232,7 +238,12 @@ ssh -L 127.0.0.1:3019:127.0.0.1:3019 my-server
 | `浏览器界面未启动` / `nodeFound: false` | 安装 Node 18+，或只使用后端；`--no-ui` 可显式关闭 |
 | `真实 runner 需要在 start/restart 时继承 ANTHROPIC_BASE_URL...` | 在启动 shell 中设置已授权的 `ANTHROPIC_*`；工具不会读取文件或打印这些值 |
 | `真实 runner 配置检查失败` | 检查 `--claude` 是否为原生 ELF、模型设置文件是否为 `0600`、模型名是否精确 |
-| 真实任务一直 `queued` | 确认启动时没有使用 `--no-runner`，新增伙伴后已 `restart`，再检查每个 `logs/runner-N.log` |
+| 真实任务一直 `queued` | 查对应 `logs/runner-N.log` 和 `status`；确认该伙伴 runner 在运行、后端健康、项目授权未过期 |
+| 新增伙伴后 `runnerStarted: false` | 预览未运行、使用了 `--no-runner`，或即时启动失败已回滚；运行 `restart` 启动全部已配置 runner |
+| 界面提示冷添加 `restartRequired: true` | 热控制器不可用或使用了 `--no-runner`；伙伴已写入配置，运行 `restart` 启动其 runner |
+| Windows 上生命周期提示进程无法验证 | PowerShell/Win32 查询不可用或命令行不匹配；stop/start 会 fail-closed，显式冷添加/restart 仍按平台能力工作 |
+| 界面提示 `另一个预览生命周期操作正在进行` | 另一个 add/start/stop/restart 持有生命周期锁；等待完成后重试 |
+| 两个 UI/CLI 同时添加伙伴 | 文件锁会串行化；等待一个完成后再看结果，不会生成重复索引 |
 | 真实任务 `failed` | 模型/网关/原生 CLI 错误会结束该任务，不会伪造回复；重新发一条任务即可，不会自动重试已可能计费的调用 |
 | 真实模式停止时正在执行任务 | 先等回复完成再 `stop`；停止会终止 runner，未写回的结果不会进入群，原生子进程可能自行结束 |
 | 只想检查多伙伴界面/派单 | `start --no-runner`；不会启动 runner，也不会调用模型 |
@@ -249,7 +260,7 @@ ssh -L 127.0.0.1:3019:127.0.0.1:3019 my-server
 python selfhost/tests/preview_release_e2e.py -v
 ```
 
-测试覆盖：后端健康、身份、回环监听、界面 HTML、错误/正确配对码登录、伙伴/群/消息/任务领取与完成、后端 smoke、干净停止、重启持久化、可选能力，以及无法验证的 PID 不会被停止、邮箱预览不会继承或使用 SMTP。真实模式的凭证引用/多伙伴夹具测试见第 5 节；真实模型验收结果见 `selfhost/tests/controller-preview-integration-20261202.json`。
+测试覆盖：后端健康、身份、回环监听、界面 HTML、错误/正确配对码登录、伙伴/群/消息/任务领取与完成、后端 smoke、干净停止、重启持久化、可选能力，以及无法验证的 PID 不会被停止、邮箱预览不会继承或使用 SMTP。真实模式的凭证引用、多伙伴及热添加夹具测试见第 5 节；既有真实模型验收结果见 `selfhost/tests/controller-preview-integration-20261202.json`。
 
 ### 集成合同
 

@@ -106,10 +106,10 @@
     if (state.real) {
       $('modeBadge').textContent = '真实模式 · 原生模型执行';
       const partnerNames = (state.realConfig?.partners || []).map((partner) => partner.partnerName).join('、');
-      $('modeNotice').textContent = `真实模式：本项目使用本地 preview_agent 和 ${partnerNames || '真实伙伴'}，由已授权的原生 Claude Code / DeepSeek 模型（${state.realConfig?.model || ''}）执行任务。每条任务会派给选中的伙伴；不勾选时派给全部真实伙伴。真实回复会出现在时间线。本模式没有手动领取或完成按钮。所有请求仅到 127.0.0.1。`;
+      $('modeNotice').textContent = `真实模式：本项目使用本地 preview_agent 和 ${partnerNames || '真实伙伴'}，由已授权的原生 Claude Code / DeepSeek 模型（${state.realConfig?.model || ''}）执行任务。每条任务会派给选中的伙伴；不勾选时派给群内全部真实伙伴。真实回复会出现在时间线。本模式没有手动领取或完成按钮。所有请求仅到 127.0.0.1。`;
       $('taskHint').textContent = '真实任务由本地 preview_agent 领取并调用原生 Claude Code / DeepSeek 执行；模型回复会自动进入群时间线。这里只显示状态，不提供手动完成。';
       $('partnerCreateRow').classList.remove('hidden');
-      $('partnerName').placeholder = '新真实伙伴名称（重启后启动 runner）';
+      $('partnerName').placeholder = '新真实伙伴名称';
       $('send').textContent = '派单';
     } else {
       $('modeBadge').textContent = '测试模式 · 合成执行';
@@ -258,8 +258,13 @@
       const result = await api('/api/preview/partners', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) });
       $('partnerName').value = '';
       await loadPartners();
-      error(state.real && result.restartRequired
-        ? '已添加真实伙伴；运行 restart 后会启动它的 runner。' : '');
+      if (state.real) {
+        error(result.runnerStarted
+          ? '已添加真实伙伴并启动其 runner。'
+          : (result.restartRequired ? '已添加真实伙伴；运行 restart 后会启动它的 runner。' : '已添加真实伙伴。'));
+      } else {
+        error('');
+      }
     } catch (err) { error('添加伙伴失败：' + err.message); }
   });
   $('createGroup').addEventListener('click', async () => {

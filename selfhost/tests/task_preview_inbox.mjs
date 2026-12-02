@@ -14,7 +14,8 @@ const planB = { id: 'plan-b', request: 'Second synthetic task', status: 'running
   createdAt: 3000, updatedAt: 4000 };
 const groups = [{ ...room, plans: [planA, planB] }];
 const single = { id: '22222222-2222-4222-8222-222222222222', name: 'Single room',
-  plans: [planA], lastMessage: { preview: 'progress-marker', createdAt: '2026-12-02T11:59:00.000Z' } };
+  plans: [{ ...planA, latestNoteText: '真实计划补充', noteMessageIds: ['note-1'] }],
+  lastMessage: { preview: 'unrelated-announcement', createdAt: '2026-12-02T11:59:00.000Z' } };
 const now = Date.parse('2026-12-02T12:00:00.000Z');
 const accountA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const accountB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -39,7 +40,8 @@ assert.equal(parseTaskId(rows[0].id).planId, 'plan-a');
 assert.equal(parseTaskId('web-plan:nope'), null);
 const singleRows = buildTasks({ groups: [single], accountId: accountA, approvedModel: 'model-x',
   state: { tasks: {} }, now });
-assert.match(singleRows[0].preview, /progress-marker/);
+assert.match(singleRows[0].preview, /真实计划补充/);
+assert.doesNotMatch(singleRows[0].preview, /unrelated-announcement/);
 assert.equal(validatePatch({ status: 'archived' }), null);
 assert.equal(validatePatch({ status: 'deleted' }), 'INVALID_PARAMS');
 assert.equal(validatePatch({ pinnedAt: -1 }), 'INVALID_PARAMS');

@@ -1426,6 +1426,13 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       event.stopPropagation();
       const query = task?.sourceAvailable && task?.sourceMessageId
         ? '?messageId=' + encodeURIComponent(task.sourceMessageId) : '';
+      if (task && task.sourceAvailable === false) {
+        setTimeout(() => {
+          try {
+            window.alert('这条任务的来源消息较早或已不可用，当前只能打开来源群；请在群内向上翻阅或使用搜索。');
+          } catch {}
+        }, 0);
+      }
       location.hash = '#/bots/groups/' + parsed[1] + query;
     };
     window.addEventListener('click', openInboxTask, true);

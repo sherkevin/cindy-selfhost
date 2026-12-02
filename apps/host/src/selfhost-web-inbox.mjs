@@ -37,8 +37,10 @@ function planPreview(plan) {
   const steps = Array.isArray(plan.steps) ? plan.steps : [];
   const current = steps.find((step) => step.position === plan.currentStep);
   const label = current?.botName || plan.organizerName || '';
-  const notes = Array.isArray(plan.noteMessageIds) && plan.noteMessageIds.length
-    ? '补充 ' + plan.noteMessageIds.length : '';
+  const notes = plan.latestNoteText
+    ? '补充：' + plan.latestNoteText
+    : (Array.isArray(plan.noteMessageIds) && plan.noteMessageIds.length
+      ? '补充 ' + plan.noteMessageIds.length : '');
   return [plan.status, label, current?.task, notes].filter(Boolean).join(' · ');
 }
 
@@ -103,17 +105,9 @@ export function buildTasks({ groups, accountId, approvedModel, state, now = Date
     allowedRooms.add(room.id);
     const plans = Array.isArray(room.plans) ? room.plans : [];
     for (const plan of plans) {
+      // Only the plan's own request/steps/note_message_ids are progress. An unrelated
+      // room message is never attributed to a task, even when the room has one plan.
       const row = sessionRow({ plan, room, accountId, approvedModel, state, now });
-      // A room with exactly one task can show its latest readable message as that
-      // task's progress. Multi-task rooms keep the plan-derived preview to avoid
-      // attributing unrelated chatter to every task.
-      if (plans.length === 1 && room.lastMessage?.preview) {
-        row.preview = [row.preview, room.lastMessage.preview].filter(Boolean).join(' · ');
-        const activity = Date.parse(room.lastMessage.createdAt);
-        if (Number.isFinite(activity) && activity > Date.parse(row.updatedAt)) {
-          row.updatedAt = new Date(activity).toISOString();
-        }
-      }
       tasks.push(row);
       seen.add(row.id);
     }

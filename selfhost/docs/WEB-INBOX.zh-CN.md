@@ -35,16 +35,17 @@
 
 - 点击收件箱里的任务行（标题等非按钮区域）会在原版群页打开该任务：地址是
   `#/bots/groups/<room>?messageId=<来源消息>`，群时间线定位到来源消息，安排卡显示实际请求、
-  步骤/当前阶段，后续群消息就是可读进展与补充。
+  步骤/当前阶段；真实计划补充来自 `plans.comment` 的 `note_message_ids`，无关群公告不会成为
+  任何任务的进展。群内消息可在详情中阅读，但列表的进展只取计划请求/步骤/真实计划补充。
 - 返回用浏览器返回或继续使用侧栏；收件箱模式与筛选条件保持不变。刷新、重新登录和重启入口后，
   任务与来源仍可再次打开。
 - 两个同名任务用群 + 计划区分；行 id 为 `web-plan:<room>:<plan>`，点击各自进入自己的来源群，
   不会串群。
-- 单任务群的最新消息显示在该任务行预览（例如新增的进展消息）；多任务群保持计划预览，避免把
-  群聊误记到每条任务。
-- 只有仍能读取来源群的登录账号能看到详情和来源。非成员、已退群或来源消息不在当前加载范围时，
-  原版群页显示稳定的“无法加载这个群聊”提示，或按群打开而不伪造 `messageId`；本机缓存和待同步
-  操作按账号分开。
+- 任务行预览只显示计划自身的状态/步骤和真实计划补充（例如 `补充：…`）；即使群里只有一个计划，
+  普通群消息或公告也不会被当成该任务的进展。
+- 只有仍能读取来源群的登录账号能看到详情和来源。非成员或已退群时原版群页显示稳定的
+  “无法加载这个群聊”提示；来源消息较旧或不可用时，浏览器给出可见提示“只能打开来源群”，并按群
+  打开而不伪造 `messageId`。本机缓存和待同步操作按账号分开。
 - 打开/返回/发送普通进展消息不会启动 Agent，也不会改变计划的执行状态或下发新任务。
 
 ## 复用与许可
@@ -76,17 +77,21 @@ ACCOUNT_EMAIL=... SECOND_EMAIL=... MAIL_FILE=... CHROME_BIN=... BOT_ID=... \
 node selfhost/tests/task_inbox_browser.mjs
 ```
 
-S09 浏览器用例（两个群、两个同名任务、来源/返回、进展、第二窗口与第二账号）：
+S02/S09 完整浏览器用例（同群两个同名任务、真实计划补充、无关公告、较旧来源、置顶/稍后/归档、
+第二窗口、同一浏览器换号与整套重启）：
 
 ```sh
 REAL_E2E_ROOT=... CINDY_WORKTREE=... HOST_ORIGIN=... PROFILE_DIR=... ACCOUNT_EMAIL=... \
-SECOND_EMAIL=... MAIL_FILE=... CHROME_BIN=... BOT_ID=... \
-node selfhost/tests/task_inbox_source_browser.mjs
+SECOND_EMAIL=... MAIL_FILE=... CHROME_BIN=... BOT_ID=... PYTHON_BIN=... LAUNCHER=... \
+BACKEND_REPO=... SMTP_PORT=... node selfhost/tests/task_inbox_progress_browser.mjs
 ```
 
-本机实测：两个同名任务分别在 `Detail room A/B`，点击后地址分别指向
-`?messageId=<各自来源>`，群页显示“同名步骤”安排卡；在 A 群插入 `PROGRESS-A-...` 后刷新，
-只有 A 的任务行预览包含该进展，B 不受影响；重启入口并重新登录后，A 的新进展仍在预览中，
-点击仍回到 A 的来源消息；第二账号直接打开该群得到“无法加载这个群聊”的稳定提示。证据：
-`task-ui-build/real-e2e/evidence/inbox-detail-journey.json`、`inbox-detail-final.json` 及
-`s09-*.png`。
+本机实测（2026-12-02，同一提交）：同一群的两个同名任务中，只有 A 的行预览显示
+`补充：NOTE-A 真实计划补充…`（来自 `plans.comment` 的真实 `note_message_ids`），B 没有；
+无关群公告既不在 A 也不在 B 的预览中。点击 A/B 分别定位到同一群各自的 `?messageId=` 来源。
+较旧来源（来源消息早于一页 100 条）任务显示可见提示并按群打开、不带伪造消息 id。
+A 置顶、B 稍后一小时、D 归档均通过可见控件完成；第二窗口看到相同任务；
+同一浏览器清除 A 的配对会话后 B 登录为空且打开该群得到“无法加载这个群聊”；
+整套入口重启并 A 重新登录后，A 的置顶、真实补充与来源、B 的稍后、D 的归档全部保留。
+执行前后 `group_work` 行数均为 0（没有隐式 Agent 任务或模型调用）。证据目录：
+`/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/controller-review-03/followups-20261202/oss-full-modules-94NL0A9N/task-ui/` 下的 `t13b-journey.json` 和 `t13b-*.png`。

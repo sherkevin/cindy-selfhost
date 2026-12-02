@@ -237,6 +237,18 @@ function planView(plan, self, members, roomRole, messages = []) {
     status: plan.status,
     latestNoteId: plan.note_message_ids?.at(-1) ?? null,
     noteMessageIds: Array.isArray(plan.note_message_ids) ? plan.note_message_ids : [],
+    latestNoteText: (() => {
+      const ids = Array.isArray(plan.note_message_ids) ? plan.note_message_ids : [];
+      for (let index = ids.length - 1; index >= 0; index -= 1) {
+        const found = messages.find((message) => (message.id || message.messageId) === ids[index]);
+        const text = typeof found?.content === 'string' ? found.content
+          : Array.isArray(found?.content)
+            ? found.content.filter((block) => block?.type === 'text').map((block) => block.text).join('')
+            : found?.preview;
+        if (typeof text === 'string' && text.trim()) return text.trim().slice(0, 120);
+      }
+      return '';
+    })(),
     sourceMessageId: plan.source_message_id ?? null,
     sourceAvailable: Boolean(plan.source_message_id) && messages.some(
       (message) => (message.id || message.messageId) === plan.source_message_id && !message.deleted),

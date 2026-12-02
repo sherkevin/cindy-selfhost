@@ -1329,6 +1329,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     window.addEventListener('offline',()=>{watcher?.close();clearTimeout(retryTimer);});
     refreshSelfhostRoom=()=>{connect();changed();};
     const call=(action,args=[])=>requestHost('/selfhost-web/rpc',{action,args});
+    const pendingWebImports = new Map();
     const cacheKey = owner => 'cindy-selfhost-inbox-cache:' + owner;
     const pendingPrefix = owner => 'cindy-selfhost-inbox-pending:' + owner + ':';
     const inboxOwner = () => boot.auth?.ownerId;
@@ -1552,6 +1553,85 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       'localDb.sessions.restoreIfArchived':(args)=>patchWebTask(args?.[0],
         {status:'active',archivedAt:null,snoozedUntil:null,snoozedAt:null}),
       'localDb.sessions.touchUserSend':async()=>{},
+      // History, search and the portable Web task package. The original search box,
+      // export dialog and share-import wizard drive these entries; nothing grants access.
+      'localDb.conversations.search': async (args) => {
+        const request = args?.[0] ?? {};
+        const result = await call('taskSearch', [request]);
+        if (!result?.ok) throw Object.assign(new Error(result?.errorCode || 'SEARCH_FAILED'), { code: result?.errorCode });
+        const { ok, ...response } = result;
+        return response;
+      },
+      'localDb.sessionShare.export': async (args) => {
+        const request = args?.[0] ?? {};
+        if (request.password) throw Object.assign(new Error('Encrypted export is not supported by the Web entry'),
+          { code: 'WEB_EXPORT_ENCRYPTION_UNSUPPORTED' });
+        const result = await call('taskExport', [{ taskId: request.sessionId }]);
+        if (!result?.ok) throw Object.assign(new Error(result?.errorCode || 'EXPORT_FAILED'), { code: result?.errorCode });
+        const text = JSON.stringify(result.package, null, 2) + '\n';
+        const blob = new Blob([text], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = result.filename;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+        return { status: 'done', filePath: result.filename, bytes: blob.size };
+      },
+      'localDb.sessionShare.inspect': async () => {
+        const file = await new Promise((resolve) => {
+          const input = document.createElement('input');
+          input.type = 'file';
+          input.accept = '.json,application/json';
+          input.setAttribute('data-cindy-web-import', '');
+          input.style.display = 'none';
+          document.body.appendChild(input);
+          let settled = false;
+          const finish = (value) => { if (settled) return; settled = true; input.remove(); resolve(value); };
+          input.addEventListener('change', () => finish(input.files?.[0] ?? null));
+          input.addEventListener('cancel', () => finish(null));
+          input.click();
+        });
+        if (!file) return { status: 'canceled' };
+        let value;
+        try { value = JSON.parse(await file.text()); }
+        catch { throw Object.assign(new Error('Unsupported import format'), { code: 'UNSUPPORTED_FORMAT' }); }
+        if (!value || value.schema !== 'cindy.web-task/1' || value.version !== 1) {
+          throw Object.assign(new Error('Unsupported import format'), { code: 'UNSUPPORTED_FORMAT' });
+        }
+        const draftId = 'web-import-' + (crypto.randomUUID?.() ?? String(Date.now()));
+        pendingWebImports.set(draftId, value);
+        return {
+          draftId, encrypted: false,
+          preview: {
+            title: typeof value.title === 'string' ? value.title : 'Web task',
+            agentKind: 'cc', workspaceKind: 'dialogue',
+            messageCount: Array.isArray(value.messages) ? value.messages.length : 0,
+            exportedAt: value.exportedAt || new Date().toISOString(),
+            orcaWorkerCount: 0, fidelity: 'db-only', originalWorkingDir: null,
+          },
+        };
+      },
+      'localDb.sessionShare.unlock': async () => {
+        throw Object.assign(new Error('Encrypted import is not supported by the Web entry'),
+          { code: 'WEB_IMPORT_ENCRYPTION_UNSUPPORTED' });
+      },
+      'localDb.sessionShare.commit': async (args) => {
+        const request = args?.[0] ?? {};
+        const value = pendingWebImports.get(request.draftId);
+        if (!value) throw Object.assign(new Error('Import draft expired'), { code: 'SHARE_DRAFT_MISSING' });
+        const result = await call('taskImport', [{ package: value }]);
+        if (!result?.ok) throw Object.assign(new Error(result?.errorCode || 'IMPORT_FAILED'), { code: result?.errorCode });
+        pendingWebImports.delete(request.draftId);
+        setTimeout(() => emit('maker.onBotGroupChanged', { groupId: result.roomId, change: 'message' }), 0);
+        return { sessionId: result.taskId, fidelity: 'db-only', orcaWorkers: 0, notes: [] };
+      },
+      'localDb.sessionShare.cancel': async (args) => {
+        pendingWebImports.delete(args?.[0]?.draftId);
+        return { canceled: true };
+      },
       // Partners (owned companions) and groups. The renderer's partner/group surfaces call
       // these directly; each one is a documented Chat Server route (selfhost-web-groups.mjs).
       'maker.createBotGroup':(args)=>call('createGroup',args),

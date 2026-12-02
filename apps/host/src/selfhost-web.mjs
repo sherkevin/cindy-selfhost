@@ -7,6 +7,7 @@ import { groupAction } from './selfhost-web-groups.mjs';
 import { readSelfhostBotCatalog } from './selfhost-web-catalog.mjs';
 import { computePartnerExecutions, GRANT_QUERY_SQL } from './selfhost-web-partner-status.mjs';
 import { accountState, applyPatch, buildTasks, parseTaskId, rememberOperation, staleReplay, validatePatch } from './selfhost-web-inbox.mjs';
+import { buildExportPackage, buildSearchResponse, validateImportPackage } from './selfhost-web-history.mjs';
 
 let inboxTail = Promise.resolve();
 function inboxStatePath() {
@@ -222,6 +223,111 @@ export function createSelfhostWeb(
     if (!s.pair)
       throw Object.assign(new Error('Sign in required'), { status: 401 });
     if (action === 'modelCatalog') return readSelfhostBotCatalog();
+    if (action === 'taskSearch' || action === 'taskExport' || action === 'taskImport') {
+      const input = args?.[0] || {};
+      const accountId = s.pair.membership.id;
+      const listed = await groupAction('groups', [], s.pair.membership, request);
+      if (!listed.ok) return listed;
+      const groups = listed.groups || [];
+      const state = readInboxState();
+      const account = accountState(state, accountId);
+      const rows = buildTasks({ groups, accountId,
+                                approvedModel: process.env.CINDY_SELFHOST_APPROVED_MODEL || '',
+                                state: account });
+      if (action === 'taskSearch') {
+        const query = typeof input.query === 'string' ? input.query : '';
+        if (query.length > 500) return { ok: false, errorCode: 'INVALID_PARAMS' };
+        try {
+          return { ok: true, ...buildSearchResponse({ groups, rows, query,
+            filters: input.filters || {}, limit: input.limit, sortBy: input.sortBy }) };
+        } catch (error) {
+          return { ok: false, errorCode: 'SEARCH_FAILED' };
+        }
+      }
+      if (action === 'taskExport') {
+        const task = rows.find((row) => row.id === input.taskId);
+        const group = task ? groups.find((item) => item.id === task.roomId) : null;
+        const pack = task && group ? buildExportPackage({ task, group }) : null;
+        if (!pack) return { ok: false, errorCode: 'NOT_FOUND' };
+        return { ok: true, package: pack, filename: 'cindy-web-task-' + String(input.taskId).split(':').at(-1) + '.json' };
+      }
+      // Import: validate the portable Web package, then create a real plan in one of the
+      // account's groups that already has a bot. The source and transcript are inserted
+      // directly so importing never wakes a bot turn; the plan itself uses the normal route.
+      const invalid = validateImportPackage(input.package);
+      if (invalid) return { ok: false, errorCode: invalid };
+      const pack = input.package;
+      const botGroups = groups.map((group) => ({ group,
+          bot: (group.members || []).find((member) => member.actorKind === 'bot' && member.status === 'active') }))
+        .filter((item) => item.bot);
+      // A group with a running/waiting arrangement cannot accept another plan. Prefer a
+      // matching room that can, otherwise a fresh imported-task group with the same bot.
+      const eligible = botGroups.filter((item) => !(item.group.plans || [])
+        .some((plan) => plan.status === 'running' || plan.status === 'waiting'));
+      let target = eligible.find((item) => item.group.name === pack.roomName) || eligible[0];
+      if (!target) {
+        const bot = botGroups[0]?.bot;
+        if (!bot) return { ok: false, errorCode: 'NO_IMPORT_TARGET' };
+        try {
+          const created = await request('/v1/conversations', 'POST', {
+            kind: 'group', operationId: crypto.randomUUID(),
+            name: ('Imported: ' + pack.title).slice(0, 100), participants: [bot.actorId],
+          });
+          target = { group: { id: created.id, name: ('Imported: ' + pack.title).slice(0, 100) }, bot };
+        } catch {
+          return { ok: false, errorCode: 'IMPORT_TARGET_UNAVAILABLE' };
+        }
+      }
+      const dbFile = process.env.CINDY_SELFHOST_DB;
+      if (!dbFile) return { ok: false, errorCode: 'IMPORT_UNAVAILABLE' };
+      let DatabaseSync;
+      try { ({ DatabaseSync } = await import('node:sqlite')); }
+      catch { return { ok: false, errorCode: 'IMPORT_UNAVAILABLE' }; }
+      const room = target.group.id;
+      const botId = target.bot.actorId;
+      const actorId = accountId;
+      const actorName = s.pair.membership.name || s.pair.membership.email || 'Web user';
+      const inserted = [];
+      try {
+        const database = new DatabaseSync(dbFile, { readOnly: false });
+        database.exec('PRAGMA busy_timeout=5000');
+        try {
+          const maxSeq = database.prepare('SELECT COALESCE(MAX(seq),0) AS s FROM messages WHERE room=?').get(room).s;
+          const insert = database.prepare('INSERT INTO messages(room,id,seq,root,body) VALUES(?,?,?,NULL,?)');
+          const at = new Date().toISOString();
+          const sourceId = crypto.randomUUID();
+          const first = pack.messages.find((message) => message.authorKind === 'user') || pack.messages[0];
+          const sourceText = first?.text || pack.request;
+          const body = (id, seq, kind, name, text) => JSON.stringify({
+            author: { kind: kind === 'assistant' ? 'bot' : (kind === 'system' ? 'system' : 'human'), name },
+            authorId: kind === 'assistant' ? botId : (kind === 'system' ? botId : actorId),
+            content: [{ type: 'text', text }], createdAt: at, deleted: false, id,
+            mentions: [], reactions: [], replyCount: 0, revision: 1, seq: String(seq), threadRootId: null,
+          });
+          insert.run(room, sourceId, maxSeq + 1, body(sourceId, maxSeq + 1, 'user', actorName, sourceText));
+          inserted.push(sourceId);
+          let seq = maxSeq + 1;
+          for (const message of pack.messages) {
+            const id = crypto.randomUUID();
+            seq += 1;
+            insert.run(room, id, seq, body(id, seq, message.authorKind, message.authorName || actorName, message.text));
+            inserted.push(id);
+          }
+          const plan = await request('/v1/conversations/' + encodeURIComponent(room) + '/plans', 'POST', {
+            operationId: crypto.randomUUID(),
+            sourceMessageId: sourceId,
+            organizerId: botId,
+            request: pack.request,
+            steps: (pack.steps.length ? pack.steps : [{ task: pack.request }])
+              .slice(0, 12).map((step) => ({ botId, task: step.task })),
+          });
+          return { ok: true, taskId: 'web-plan:' + room + ':' + plan.id, roomId: room,
+                   roomName: target.group.name, title: pack.title };
+        } finally { database.close(); }
+      } catch (error) {
+        return { ok: false, errorCode: 'IMPORT_FAILED' };
+      }
+    }
     if (action === 'taskInboxList' || action === 'taskInboxPatch') {
       const accountId = s.pair.membership.id;
       const input = args?.[0] || {};

@@ -235,6 +235,7 @@ function planView(plan, self, members, roomRole) {
     id: plan.id,
     revision: plan.revision,
     status: plan.status,
+    latestNoteId: plan.note_message_ids?.at(-1) ?? null,
     request: typeof plan.request === 'string' ? plan.request : (plan.request_text || ''),
     organizerBotId: plan.organizer_id,
     organizerName: memberName(members, plan.organizer_id),

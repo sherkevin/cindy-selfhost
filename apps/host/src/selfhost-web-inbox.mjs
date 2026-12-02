@@ -85,6 +85,7 @@ export function sessionRow({ plan, room, accountId, approvedModel, state, now })
     planId: plan.id,
     planStatus: plan.status,
     planRevision: plan.revision,
+    latestPlanNote: plan.latestNoteId ?? null,
     ...(meta.queued ? { pendingLocalWrite: true } : {}),
   };
 }
@@ -119,6 +120,7 @@ export function buildTasks({ groups, accountId, approvedModel, state, now = Date
       createdAt: meta.createdAt || new Date(now).toISOString(),
       updatedAt: meta.updatedAt || new Date(now).toISOString(),
       archivedAt: meta.archivedAt || null, snoozedUntil: null, snoozedAt: null,
+      latestPlanNote: meta.latestPlanNote ?? null,
       planRevision: meta.planRevision,
       roomId: parsed.roomId, planId: parsed.planId, planStatus: meta.planStatus || 'done',
     });
@@ -150,6 +152,14 @@ export function validatePatch(patch, now = Date.now()) {
   return null;
 }
 
+export function staleReplay(task, patch, expected) {
+  if (expected === undefined) return false;
+  return !expected || task.planRevision !== expected.planRevision
+    || task.latestPlanNote !== (expected.latestPlanNote ?? null)
+    || task.status !== expected.status || task.snoozedUntil !== expected.snoozedUntil
+    || (patch.status === 'archived' && (task.planStatus === 'running' || Boolean(task.pinnedAt)));
+}
+
 export function applyPatch({ task, meta = {}, patch, now = Date.now() }) {
   const next = { ...meta };
   if (patch.status !== undefined) {
@@ -176,6 +186,7 @@ export function applyPatch({ task, meta = {}, patch, now = Date.now() }) {
     next.snoozedAt = null;
   }
   if (patch.archivedAt !== undefined && patch.status === undefined) next.archivedAt = patch.archivedAt;
+  next.latestPlanNote = task?.latestPlanNote ?? null;
   next.planRevision = task?.planRevision ?? meta.planRevision;
   next.title = task?.title || meta.title || '任务';
   next.preview = task?.preview || meta.preview || '';

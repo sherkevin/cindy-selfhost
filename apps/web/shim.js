@@ -1378,7 +1378,8 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
         return result.task;
       } catch (error) {
         if (!inboxNetworkError(error) || !observed || inboxOwner() !== accountId) throw error;
-        item.replayFrom = { planRevision: observed.planRevision, status: observed.status, snoozedUntil: observed.snoozedUntil };
+        item.replayFrom = { planRevision: observed.planRevision, latestPlanNote: observed.latestPlanNote,
+          status: observed.status, snoozedUntil: observed.snoozedUntil };
         const key = pendingPrefix(accountId) + String(Date.now()) + ':' + operationId;
         localStorage.setItem(key, JSON.stringify(item));
         const optimistic = { ...observed, ...clean, pendingLocalWrite: true };

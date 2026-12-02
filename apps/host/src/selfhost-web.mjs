@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { groupAction } from './selfhost-web-groups.mjs';
 import { readSelfhostBotCatalog } from './selfhost-web-catalog.mjs';
 import { computePartnerExecutions, GRANT_QUERY_SQL } from './selfhost-web-partner-status.mjs';
-import { accountState, applyPatch, buildTasks, parseTaskId, rememberOperation, validatePatch } from './selfhost-web-inbox.mjs';
+import { accountState, applyPatch, buildTasks, parseTaskId, rememberOperation, staleReplay, validatePatch } from './selfhost-web-inbox.mjs';
 
 let inboxTail = Promise.resolve();
 function inboxStatePath() {
@@ -254,10 +254,7 @@ export function createSelfhostWeb(
         const operation = rememberOperation(account, input.operationId, input.taskId, input.patch);
         if (operation === 'conflict') return { ok: false, errorCode: 'OPERATION_CONFLICT' };
         const duplicate = operation === 'duplicate';
-        const expected = input.replayFrom;
-        const stale = expected !== undefined && (!expected || task.planRevision !== expected.planRevision
-          || task.status !== expected.status || task.snoozedUntil !== expected.snoozedUntil
-          || (input.patch.status === 'archived' && (task.planStatus === 'running' || task.pinnedAt)));
+        const stale = staleReplay(task, input.patch, input.replayFrom);
         if (!duplicate) {
           if (!stale) account.tasks[input.taskId] = applyPatch({
             task, meta: account.tasks[input.taskId], patch: input.patch, now: Date.now(),

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { accountState, applyPatch, buildTasks, parseTaskId, rememberOperation, taskIdFor, validatePatch } from '../../apps/host/src/selfhost-web-inbox.mjs';
+import { accountState, applyPatch, buildTasks, parseTaskId, rememberOperation, staleReplay, taskIdFor, validatePatch } from '../../apps/host/src/selfhost-web-inbox.mjs';
 
 const room = { id: '11111111-1111-4111-8111-111111111111', name: 'Synthetic room' };
 const planA = { id: 'plan-a', request: 'First synthetic task', status: 'proposed', kind: 'plan',
@@ -69,6 +69,14 @@ const rowsGone = buildTasks({ groups: [{ ...room, plans: [] }], accountId: accou
 assert.equal(rowsGone.length, 1);
 assert.equal(rowsGone[0].status, 'archived');
 assert.deepEqual(buildTasks({ groups: [], accountId: accountA, state: a, now }), []);
+
+// During a running step, the server can append a note without bumping the plan revision.
+const running = { ...rows[0], planStatus: 'running', planRevision: 3, latestPlanNote: 'note-1', pinnedAt: null };
+const beforeNote = { planRevision: 3, latestPlanNote: 'note-1', status: running.status, snoozedUntil: running.snoozedUntil };
+const later = { snoozedUntil: '2026-12-02T15:00:00.000Z' };
+assert.equal(staleReplay(running, later, beforeNote), false);
+assert.equal(staleReplay({ ...running, latestPlanNote: 'note-2' }, later, beforeNote), true);
+assert.equal(staleReplay(running, { status: 'archived' }, beforeNote), true);
 
 const archived = { status: 'archived', pinnedAt: null };
 assert.equal(rememberOperation(a, 'op-1', rows[0].id, archived), 'new');

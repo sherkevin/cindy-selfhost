@@ -59,6 +59,7 @@ node selfhost/device/build.mjs \
 构建从固定提交 `49da5e4cefdedc7b486e1371c8e8bc5e5dcf2815` 的 Git 对象读取 `device-link-protocol`、`device-link`、`device-link-relay`、`agent-net-protocol`、`device-link-sharing`、`agent-net-relay`，以及固定客户端的 `apps/desktop/src/main/device-link/relayAccountPreferences.ts`。该文件依赖的三个 Electron 服务在提取目录里由 `selfhost/tests/device_preview_preferences_stub.mjs` 替身提供，只用于测试，不进入网关。用 esbuild 生成：
 
 - `gateway.mjs`：账号网关；
+- `worker.mjs`：单设备 worker 进程（加入、保持连接、收发、重连、撤销退出）；
 - `smoke.mjs`：第一版中转/数据面自测；
 - `discovery.mjs`：固定客户端 preferences 发现与加入路径自测；
 - `build.json`：固定提交、依赖版本和每个产物的 SHA-256。
@@ -84,6 +85,64 @@ node selfhost/device/build.mjs \
    `relay.port` / `agentNet.port` 为 `0` 时每个账号使用随机回环端口；端口会写回状态并出现在注册响应中。对局域网或公网设备发布时，设置 `relay.publicUrl` / `agentNet.publicUrl`，并用前置代理把这两个地址转发到网关所在机器。
 
    两台物理机的预览还需要操作者显式放宽监听：把 `listen.host`、`relay.host`、`agentNet.host` 改为该机的局域网地址（或 `0.0.0.0`），把 `publicUrl` 写成另一台机器可达的地址，并在代理层提供 TLS。本次测试始终使用回环地址和随机端口，没有验证物理网络、防火墙、NAT 或证书。
+
+## 独立两 worker 预览栈
+
+`selfhost/device/preview.mjs` 把账号、Chat Server、网关和两个上游中转收进一个工作目录，默认全部监听 `127.0.0.1`。不需要系统安装或全局配置；`down` 后目录仍可复用。
+
+```sh
+WORK=/path/on/data/disk/aindy-preview
+
+# 1) 构建（输出到工作目录，不写仓库）
+node selfhost/device/preview.mjs build \
+  --upstream /path/to/cindy-v0.1.150 \
+  --deps /path/on/data/disk/aindy-device-deps/node_modules \
+  --out "$WORK/dist"
+
+# 2) 启动；首次会创建 accounts.json（0600）并分配固定端口（ports.json）
+node selfhost/device/preview.mjs up --work "$WORK" \
+  --python /path/to/venv/bin/python \
+  --accounts "Alpha Owner,Beta Owner"
+
+# 3) 检查状态 / 停止
+node selfhost/device/preview.mjs status --work "$WORK"
+node selfhost/device/preview.mjs down   --work "$WORK"
+```
+
+`up` 只打印 Chat/网关地址和账号 actorId；账号令牌在 `$WORK/accounts.json`（0600），CLI 从不打印。设备 worker 用令牌文件启动，避免把令牌放进命令行：
+
+```sh
+node selfhost/device/preview.mjs token --work "$WORK" --account 0 --out "$WORK/alpha.token"
+chmod 600 "$WORK/alpha.token"
+
+cp selfhost/device/worker.config.example.json "$WORK/worker-alpha-phone.json"
+# 填 gatewayUrl、tokenFile、deviceId、deviceName、stateDir，然后：
+node "$WORK/dist/worker.mjs" --config "$WORK/worker-alpha-phone.json"
+```
+
+Worker 是独立长驻进程，stdout 每行一个 JSON 事件，stdin 接受控制命令：
+
+- 事件：`starting`、`registered`、`pending`、`ready`（device-link/agent-net 各一条）、`worker-ready`、`received`、`agent-received`、`sent`、`relay-error`、`closed`、`reconnecting`、`revoked`、`stopped`；
+- 命令：`{"type":"send","to":"alpha-laptop","text":"hello","id":"m1"}`、`{"type":"send-agent",...}`、`{"type":"status"}`、`{"type":"stop"}`。
+
+### 配对、重连与撤销
+
+同一账号下每台设备是一个 worker：
+
+```sh
+# 设备启动后打印 pending。列出并批准（verifyCode 供操作者核对）
+node selfhost/device/preview.mjs pair    --work "$WORK" --account 0
+node selfhost/device/preview.mjs approve --work "$WORK" --device alpha-phone --account 0
+
+# 撤销
+node selfhost/device/preview.mjs revoke  --work "$WORK" --device alpha-phone --account 0
+```
+
+- **进程重启**：`kill` 或 `{"type":"stop"}` 停止 worker，再用同一份配置/stateDir 启动；worker 读到 active 状态后复用 `worker-state.json` 的凭证，不重新配对。
+- **中转栈重启**：`preview.mjs down` 后 `preview.mjs up`，固定端口和网关状态复用；worker 自动重连（Device Link 和 Agent-Net 独立退避）。
+- **撤销**：两个中转立即断开该设备的现有会话（4410），旧 `CindyRelay` 凭证返回 401；worker 打印 `revoked` 后退出，其他 worker 继续通信。
+- **认证与隔离**：所有设备动作都要 Bearer 账号令牌；无效令牌在注册阶段 `401 INVALID_TOKEN`；另一个账号的令牌不能批准/查看本账号设备。`up`、`status` 和 worker 配置只使用回环地址。
+- **端口**：`ports.json` 固定 Chat、网关、Device Link 和 Agent-Net 端口，保证 `down/up` 后 worker 的保存地址仍有效。预览栈按一个会注册设备的活动账号分配固定中转端口；第二个会注册设备的账号应使用独立工作目录/网关实例，或改用随机端口并接受重连地址变化。
 
 ## 账号级接口
 
@@ -143,12 +202,35 @@ node selfhost/device/build.mjs \
 
 测试输出只含状态、哈希和计数，不打印账号令牌、设备凭证、配对秘密或私钥。
 
+### 两 worker 部署自测
+
+```sh
+/path/to/venv/bin/python selfhost/tests/device_preview_workers.py \
+  --upstream /path/to/cindy-v0.1.150 \
+  --deps /path/on/data/disk/aindy-device-deps/node_modules \
+  --work /path/on/data/disk/device-workers-run
+```
+
+该测试通过 `preview.mjs` 自己启动/停止栈，然后启动三个独立 worker 进程（`alpha-partner`、`alpha-phone`、`alpha-laptop`），验证：
+
+- `preview.mjs up/status/down` 的启动、停止和固定端口；
+- 三个 worker 分别登记、列出 pending、经 CLI 批准并 `worker-ready`；
+- partner→phone→laptop→partner 的真实 Device Link 双向消息，以及 phone→partner 的 Agent-Net 加密数据报；
+- `down`/`up` 后两个通道自动重连并继续收发；
+- 单个 worker 进程重启后复用已批准凭证并继续收发；
+- 撤销 laptop 后 4410 关闭、旧凭证 401、`DEVICE_OFFLINE`，其余 worker 继续通信；
+- 另一账号令牌批准返回 `DEVICE_NOT_REGISTERED`，无效令牌 worker 注册 `401 INVALID_TOKEN`；
+- 所有端点与 worker 配置均为回环地址。
+
+日志、worker 事件流和 `evidence.json` 保留在工作目录；事件文件不包含凭证或令牌。
+
 ## 已知边界
 
 - **固定客户端的 preferences 路径已按原版代码验证，但原生 GUI 尚未运行。** `relay.offers.v1` / `relay.join.v1` 的写入、读取、加入链接、pair 请求、等待批准和证书核对都执行了固定 v0.1.150 源文件；但桌面/手机的 Electron/Expo 界面、登录和完整安装包仍未启动。
 - **测试里的 owner 侧仍由网关签发一次性加入资料。** 正式桌面主人应在自己的电脑上生成加入码并用本地主人密钥签发证书；本预览为最小可用保留了网关代签的边界，没有把主人私钥暴露给设备。
 - **中转主人密钥在网关进程内。** 见上文信任模型；这是为了先让账号级批准可用，不代表最终安全模型。
-- **每账号一个 Device Link 中转。** 上游 Device Link 中转是单主人账号模型；跨账号共享仍走上游官方线路，本预览未实现，也不会把跨账号帧放进自建中转。
+- **每账号一个 Device Link 中转。** 上游 Device Link 中转是单主人账号模型；跨账号共享仍走上游官方线路，本预览未实现，也不会把跨账号帧放进自建中转。`preview.mjs` 的固定端口栈也只为一个会注册设备的活动账号分配中转端口；第二个活动账号需另开工作目录/网关实例。
+- **worker 是协议级设备客户端。** 它证明真实中转上的双进程收发、重连和撤销，但不是 Cindy 桌面/手机界面；GUI 的登录、系统安全存储、深链和安装包仍未验收。
 - **只有回环/前置代理。** 网关默认监听 `127.0.0.1`，没有 TLS、ACME、推送和媒体生产配置；对外发布需要操作者自行加反向代理并设置 `publicUrl`。
 - **未验收真机/物理机。** 本次验证的是上游中转、固定客户端协议代码和真实 HTTP/WebSocket 数据面；两台物理电脑、真机界面、完整安装包和公网网络仍需单独验收。
 - **未覆盖媒体/大文件与丢包重传。** Device Link 媒体、Agent-Net 附件和 `media-v2` 没有纳入本次冒烟；Agent-Net 数据报的完整性由 X25519 + AES-GCM 在接收端校验，但本次没有模拟丢包来观察上层重传。这两项需要各自的验收记录。

@@ -18,7 +18,7 @@
  * credential and reconnects; it does not create a new device.  A relay close of 4410
  * (device removed) stops the worker instead of reconnecting.
  */
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -36,6 +36,13 @@ import {
   createRelaySigningKey,
   verifyRelayDeviceCert,
 } from '@cindy/device-link/relay-auth';
+import {
+  FS_CHANNEL,
+  FileServiceError,
+  ScopedFileService,
+  controllerFileConfig,
+  transferRemote,
+} from './file-service.mjs';
 
 const CRYPTO = nodeRelayAuthCrypto;
 const DEFAULT_JOIN_TIMEOUT_MS = 300_000;
@@ -268,6 +275,9 @@ let reconnectAttempts = 0;
 let agentReconnectAttempts = 0;
 let state = null;
 let agentIdentity = null;
+let fileService = null;
+let controllerFiles = null;
+const fsPending = new Map();
 
 function stop(code = 0) {
   stopping = true;
@@ -283,6 +293,12 @@ function stop(code = 0) {
   } catch {
     // already closed
   }
+  for (const [, entry] of fsPending) {
+    clearTimeout(entry.timer);
+    entry.reject(new FileServiceError('CHANNEL_CLOSED', 'worker stopped'));
+  }
+  fsPending.clear();
+  void fileService?.close().catch(() => undefined);
   const line = JSON.stringify({ type: 'stopped', deviceId, code }) + '\n';
   process.stdout.write(line, () => process.exit(code));
   setTimeout(() => process.exit(code), 500).unref();
@@ -342,7 +358,28 @@ function connectRelay(snapshot) {
         return;
       }
       if (message.kind === 'relay-error') {
+        const pending = fsPending.get(message.id);
+        if (pending) {
+          fsPending.delete(message.id);
+          clearTimeout(pending.timer);
+          pending.reject(new FileServiceError(message.payload?.code ?? 'OPERATION_FAILED', 'relay rejected the file request'));
+        }
         emit('relay-error', { code: message.payload?.code, dst: message.payload?.dst ?? message.dst, id: message.id });
+        return;
+      }
+      if (message.kind === 'invoke') {
+        void handleFsInvoke(message);
+        return;
+      }
+      if (message.kind === 'invoke-result') {
+        const pending = fsPending.get(message.id);
+        if (pending) {
+          fsPending.delete(message.id);
+          clearTimeout(pending.timer);
+          const payload = message.payload ?? {};
+          if (payload.ok) pending.resolve(payload.result);
+          else pending.reject(new FileServiceError(payload.error?.code ?? 'OPERATION_FAILED', payload.error?.message ?? 'file request failed'));
+        }
         return;
       }
       if (message.kind === 'push') {
@@ -383,6 +420,106 @@ function connectRelay(snapshot) {
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ v: 1, kind: 'ping' }));
     }, HEARTBEAT_MS);
   });
+}
+
+async function handleFsInvoke(message) {
+  const payload = message.payload;
+  if (!payload || typeof payload !== 'object' || payload.channel !== FS_CHANNEL) return;
+  const reply = (body) => {
+    if (!relaySocket || relaySocket.readyState !== WebSocket.OPEN) return;
+    relaySocket.send(JSON.stringify({
+      v: 1,
+      kind: 'invoke-result',
+      id: message.id,
+      dst: message.src,
+      payload: body,
+    }));
+  };
+  if (!fileService) {
+    reply({ ok: false, error: { code: 'FILE_SERVICE_DISABLED', message: 'this worker exposes no file service' } });
+    return;
+  }
+  try {
+    const result = await fileService.handle(payload.op, payload);
+    reply({ ok: true, result });
+  } catch (error) {
+    reply({
+      ok: false,
+      error: {
+        code: error instanceof FileServiceError ? error.code : 'OPERATION_FAILED',
+        message: error instanceof Error ? error.message : String(error),
+      },
+    });
+  }
+}
+
+function fsInvoke(to, op, params, timeout = 20_000) {
+  if (!relaySocket || relaySocket.readyState !== WebSocket.OPEN) {
+    return Promise.reject(new FileServiceError('NOT_CONNECTED', 'device link is not connected'));
+  }
+  const id = `fs-${randomUUID()}`;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      fsPending.delete(id);
+      reject(new FileServiceError('TIMEOUT', `file request ${op} timed out`));
+    }, timeout);
+    timer.unref?.();
+    fsPending.set(id, { resolve, reject, timer });
+    relaySocket.send(JSON.stringify({
+      v: 1,
+      kind: 'invoke',
+      id,
+      dst: to,
+      payload: { channel: FS_CHANNEL, ...params, op },
+    }));
+  });
+}
+
+async function runFsCommand(command, id) {
+  if (!controllerFiles) throw new FileServiceError('FILE_SERVICE_DISABLED', 'fileService is not configured');
+  if (command.type === 'fs-list') {
+    const result = await fsInvoke(command.to, 'list', { path: command.path ?? '' });
+    emit('fs-list-result', { id, to: command.to, path: command.path ?? '', entries: result.entries });
+    return;
+  }
+  if (command.type === 'fs-preview') {
+    const result = await fsInvoke(command.to, 'preview', { path: command.path });
+    const localSha = createHash('sha256').update(Buffer.from(result.content, 'utf8')).digest('hex');
+    if (localSha !== result.sha256) throw new FileServiceError('INTEGRITY_MISMATCH', 'preview content hash mismatch');
+    emit('fs-preview-result', {
+      id,
+      to: command.to,
+      path: command.path,
+      content: result.content,
+      size: result.size,
+      mtimeMs: result.mtimeMs,
+      truncated: result.truncated,
+      sha256: localSha,
+      verified: true,
+    });
+    return;
+  }
+  if (command.type === 'fs-transfer') {
+    const result = await transferRemote(
+      (payload) => fsInvoke(command.to, payload.op, payload),
+      controllerFiles,
+      command.path,
+      command.dest,
+    );
+    emit('fs-transfer-result', {
+      id,
+      to: command.to,
+      path: command.path,
+      size: result.size,
+      mtimeMs: result.mtimeMs,
+      sha256: result.sha256,
+      chunks: result.chunks,
+      destination: result.destination,
+      verified: true,
+    });
+    return;
+  }
+  throw new FileServiceError('BAD_REQUEST', `unknown file command ${String(command.type)}`);
 }
 
 async function connectAgent(snapshot) {
@@ -464,6 +601,19 @@ async function main() {
   }
   if (!state.relay || !state.agentNet) throw new Error('STATE_INVALID');
 
+  if (config.fileService) {
+    fileService = new ScopedFileService(config.fileService);
+    controllerFiles = controllerFileConfig(config.fileService);
+    const info = await fileService.start();
+    controllerFiles.receiveRootReal = fileService.config.receiveRootReal;
+    emit('file-service-ready', {
+      workdir: controllerFiles.workdir,
+      receiveDir: controllerFiles.receiveDir,
+      schemaVersion: info.schemaVersion,
+      methods: ['list', 'preview', 'open', 'chunk'],
+    });
+  }
+
   const relayConnected = connectRelay(state);
   let agentClient = null;
   if (config.agentNet !== false) {
@@ -474,7 +624,7 @@ async function main() {
     });
   }
   await relayConnected;
-  emit('worker-ready', { deviceId, deviceName, platform, channels: agentClient ? ['device-link', 'agent-net'] : ['device-link'] });
+  emit('worker-ready', { deviceId, deviceName, platform, files: Boolean(fileService), channels: agentClient ? ['device-link', 'agent-net'] : ['device-link'] });
 
   const input = createInterface({ input: process.stdin, terminal: false });
   for await (const line of input) {
@@ -495,6 +645,7 @@ async function main() {
         deviceId,
         relay: relaySocket?.readyState === WebSocket.OPEN,
         agentNet: Boolean(agentUplink),
+        files: Boolean(fileService),
       });
       continue;
     }
@@ -512,6 +663,22 @@ async function main() {
         payload: { channel: 'aindy.preview', text: command.text, fromDeviceId: deviceId },
       }));
       emit('sent', { channel: 'device-link', to: command.to, id, text: command.text });
+      continue;
+    }
+    if (command.type === 'fs-list' || command.type === 'fs-preview' || command.type === 'fs-transfer') {
+      const id = command.id || `fs-cmd-${randomUUID()}`;
+      try {
+        await runFsCommand(command, id);
+      } catch (error) {
+        emit('fs-error', {
+          id,
+          to: command.to,
+          op: command.type.slice(3),
+          path: command.path,
+          code: error instanceof FileServiceError ? error.code : 'OPERATION_FAILED',
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
       continue;
     }
     if (command.type === 'send-agent') {

@@ -31,8 +31,10 @@ export const PACKAGES = [
   'agent-net-protocol',
   'device-link-sharing',
   'agent-net-relay',
+  'file-browser-core',
+  'remote-file-service',
 ];
-const DEP_VERSIONS = { ws: '8.21.1', jose: '6.2.3', esbuild: '0.28.1' };
+const DEP_VERSIONS = { ws: '8.21.1', jose: '6.2.3', esbuild: '0.28.1', ignore: '7.0.5' };
 /**
  * The account directory is a client-side contract.  The discovery smoke runs the
  * pinned client implementation instead of re-spelling its format:
@@ -108,6 +110,7 @@ async function aliasesFor(sourceRoot, deps) {
   }
   alias.ws = path.join(deps, 'ws', 'index.js');
   alias.jose = path.join(deps, 'jose', 'dist', 'webapi', 'index.js');
+  alias.ignore = path.join(deps, 'ignore', 'index.js');
   // Test-only fixture names for pinned client modules that upstream does not export.
   alias['fixture-desktop-preferences'] = path.join(sourceRoot, CLIENT_FILES[0]);
   alias['fixture-relay-directory'] = path.join(sourceRoot, 'packages/device-link/src/relayAccountDirectory.ts');

@@ -3,7 +3,8 @@
 本目录把仓库里已有的两个上游中转接起来，不复制、不重写中转：
 
 - `packages/device-link-relay`：同账号设备配对、WebSocket 路由、设备证书、移除设备；
-- `packages/agent-net-relay`：私有网络引导、设备证书、加密数据报、目录、移除设备。
+- `packages/agent-net-relay`：私有网络引导、设备证书、加密数据报、目录、移除设备；
+- `packages/remote-file-service` + `packages/file-browser-core`：受 workdir 约束的文件浏览/读取协议与路径安全。
 
 两个上游中转本身已经可以自建，但都缺少与**本仓库自建账号服务**的连接点：
 
@@ -48,7 +49,7 @@ POST /v1/preferences              -> {"key","value","revision"}
 
 ```sh
 npm install --prefix /path/on/data/disk/aindy-device-deps --no-package-lock \
-  ws@8.21.1 jose@6.2.3 esbuild@0.28.1
+  ws@8.21.1 jose@6.2.3 esbuild@0.28.1 ignore@7.0.5
 
 node selfhost/device/build.mjs \
   --upstream /path/to/cindy-v0.1.150 \
@@ -56,10 +57,10 @@ node selfhost/device/build.mjs \
   --out /path/on/data/disk/aindy-device-dist
 ```
 
-构建从固定提交 `49da5e4cefdedc7b486e1371c8e8bc5e5dcf2815` 的 Git 对象读取 `device-link-protocol`、`device-link`、`device-link-relay`、`agent-net-protocol`、`device-link-sharing`、`agent-net-relay`，以及固定客户端的 `apps/desktop/src/main/device-link/relayAccountPreferences.ts`。该文件依赖的三个 Electron 服务在提取目录里由 `selfhost/tests/device_preview_preferences_stub.mjs` 替身提供，只用于测试，不进入网关。用 esbuild 生成：
+构建从固定提交 `49da5e4cefdedc7b486e1371c8e8bc5e5dcf2815` 的 Git 对象读取 `device-link-protocol`、`device-link`、`device-link-relay`、`agent-net-protocol`、`device-link-sharing`、`agent-net-relay`、`file-browser-core`、`remote-file-service`，以及固定客户端的 `apps/desktop/src/main/device-link/relayAccountPreferences.ts`。该文件依赖的三个 Electron 服务在提取目录里由 `selfhost/tests/device_preview_preferences_stub.mjs` 替身提供，只用于测试，不进入网关。用 esbuild 生成：
 
 - `gateway.mjs`：账号网关；
-- `worker.mjs`：单设备 worker 进程（加入、保持连接、收发、重连、撤销退出）；
+- `worker.mjs`：单设备 worker 进程（加入、保持连接、收发、重连、撤销退出；可选受 workdir 约束的文件浏览/传输）；
 - `smoke.mjs`：第一版中转/数据面自测；
 - `discovery.mjs`：固定客户端 preferences 发现与加入路径自测；
 - `build.json`：固定提交、依赖版本和每个产物的 SHA-256。
@@ -144,6 +145,40 @@ node selfhost/device/preview.mjs revoke  --work "$WORK" --device alpha-phone --a
 - **认证与隔离**：所有设备动作都要 Bearer 账号令牌；无效令牌在注册阶段 `401 INVALID_TOKEN`；另一个账号的令牌不能批准/查看本账号设备。`up`、`status` 和 worker 配置只使用回环地址。
 - **端口**：`ports.json` 固定 Chat、网关、Device Link 和 Agent-Net 端口，保证 `down/up` 后 worker 的保存地址仍有效。预览栈按一个会注册设备的活动账号分配固定中转端口；第二个会注册设备的账号应使用独立工作目录/网关实例，或改用随机端口并接受重连地址变化。
 
+### 设备间受控文件浏览与传输（N06）
+
+需要在设备间浏览或接收文件时，操作员可在两端显式添加下面的 `fileService` 配置。请为 `workdir` 和 `receiveDir` 选择由该操作员控制的专用目录。传输过程中，应保持源文件、目录和父目录的位置稳定。其他本机进程能够改名、移出目录或替换源文件时，请先把待发送文件放入独立目录。接收端的描述符会跟随本机已移动的目录，发送端则会为不同分片分别打开源文件。
+
+上游 file-service 的原始传输是 SSH exec 的 stdio NDJSON。本包没有改它的协议或安全层，而是在 worker 内用内存 `PassThrough` 跑同一个 `runFileService`，把它的 JSON-RPC 请求/响应封装进 Device Link 的 `invoke`/`invoke-result` 帧；每次分片最大 64 KiB。固定源码没有提供 Device Link 原生文件通道，这是本预览新增的最小适配层，不是另一个 relay。
+
+```json
+"fileService": {
+  "workdir": "/absolute/path/on/data3/files/phone",
+  "receiveDir": "/absolute/path/on/data3/files/laptop/received",
+  "maxPreviewBytes": 65536,
+  "maxTransferBytes": 1048576,
+  "chunkBytes": 65536
+}
+```
+
+- workdir 由目标 worker 配置固定；对端只能给 workdir 相对路径，不能传自己的 `workdir`。
+- 允许的 peer 操作只有 `list`、`preview`、`open`、`chunk`。没有写、删、改名、搜索、watch 或任意命令。
+- 传输由控制方发起 `fs-transfer`；目标先返回 sender manifest（大小、mtime、整文件 SHA-256、分片大小），再按配置分片返回 base64 数据。每片携带 `expectedSize`/`expectedMtimeMs`，目标发现文件在接收中变化就返回 `METADATA_CHANGED`；控制方同时限制单片长度、累计字节和 manifest 大小。
+- 控制方重算 SHA-256 后写入自己的 `receiveDir`，再读回校验。目标、传输、落盘三处 SHA 必须一致。
+- Linux 接收端逐级打开并固定目录，拒绝跟随最终文件及父目录的符号链接。文件先写入同目录的新临时文件，完成后原子改名，并再次校验大小和 SHA-256。缺少所需文件描述符支持的平台会拒绝接收。
+- `preview` 走上游 `readFile`，二进制文件返回 `BINARY_FILE`；`fs-transfer` 可传二进制，但 manifest 大小必须不超过 `maxTransferBytes`。
+- 没有 `fileService` 配置的 worker 默认不提供文件服务：目标返回 `FILE_SERVICE_DISABLED`，控制方也不会发起或落盘。
+- `..`、绝对路径、workdir 内指向外部的 symlink 由上游拒绝；控制方 `dest` 也必须落在自己的 `receiveDir` 内。
+- 撤销目标设备后，控制方得到 `DEVICE_OFFLINE`，旧 `CindyRelay` 凭证 401。
+
+Controller 命令（stdin JSON）：
+
+```json
+{"type":"fs-list","to":"alpha-file-phone","path":".","id":"l1"}
+{"type":"fs-preview","to":"alpha-file-phone","path":"notes/readme.txt","id":"p1"}
+{"type":"fs-transfer","to":"alpha-file-phone","path":"data/payload.bin","dest":"from-phone/payload.bin","id":"t1"}
+```
+
 ## 账号级接口
 
 所有 `/v1/device/*` 路由（除 `info`）都要求 `Authorization: Bearer <Chat Server 访问令牌>`。账号由令牌决定，不能带在路径或请求体里。
@@ -224,6 +259,14 @@ node selfhost/device/preview.mjs revoke  --work "$WORK" --device alpha-phone --a
 
 日志、worker 事件流和 `evidence.json` 保留在工作目录；事件文件不包含凭证或令牌。
 
+### 文件浏览/传输自测
+
+```sh
+/path/to/venv/bin/python selfhost/tests/device_preview_files.py   --upstream /path/to/cindy-v0.1.150   --deps /path/on/data/disk/aindy-device-deps/node_modules   --work /path/on/data/disk/device-files-run
+```
+
+该测试创建两个不同的合成 workdir（`files/phone`、`files/laptop`）、一个无文件服务的对照 worker，共三个独立进程，经实际本地 Device Link 验证：目录列表、文本预览、200000 字节合成二进制按 16 KiB 分 13 片传输、三处 SHA-256 一致、二进制预览拒绝、`../`、绝对路径、目标 workdir 内 symlink escape、控制方 `dest` 越界、接收目录父/最终 symlink 拒绝、超出 `maxTransferBytes` 的 manifest 在接收前拒绝、无文件服务的默认关闭、外部内容未进入任何事件流、撤销后 `DEVICE_OFFLINE`/401，以及另一设备文件仍可读。所有内容为合成数据，不读取用户文件，不开放公网端口。
+
 ## 已知边界
 
 - **固定客户端的 preferences 路径已按原版代码验证，但原生 GUI 尚未运行。** `relay.offers.v1` / `relay.join.v1` 的写入、读取、加入链接、pair 请求、等待批准和证书核对都执行了固定 v0.1.150 源文件；但桌面/手机的 Electron/Expo 界面、登录和完整安装包仍未启动。
@@ -233,6 +276,9 @@ node selfhost/device/preview.mjs revoke  --work "$WORK" --device alpha-phone --a
 - **worker 是协议级设备客户端。** 它证明真实中转上的双进程收发、重连和撤销，但不是 Cindy 桌面/手机界面；GUI 的登录、系统安全存储、深链和安装包仍未验收。
 - **只有回环/前置代理。** 网关默认监听 `127.0.0.1`，没有 TLS、ACME、推送和媒体生产配置；对外发布需要操作者自行加反向代理并设置 `publicUrl`。
 - **未验收真机/物理机。** 本次验证的是上游中转、固定客户端协议代码和真实 HTTP/WebSocket 数据面；两台物理电脑、真机界面、完整安装包和公网网络仍需单独验收。
+- **文件服务为只读、非通用文件系统。** 当前 bridge 只开放 list/preview/transfer（open/chunk），没有写、删、改名、搜索、watch、断点续传或目录压缩；传输上限默认 4 MiB（测试配置 1 MiB）。它不是 SSH 文件服务，也不替代 `maker-remote-ssh`。
+- **安全接收写入目前是 Linux 实现。** 使用 `/proc/self/fd` 固定目录、`O_NOFOLLOW`、临时文件与原子 rename；没有该能力的平台会 fail closed（`UNSAFE_PLATFORM`），不会退回仅字符串检查的写入。Windows reparse point、macOS 和其它平台的等价安全写仍需单独实现与验收。
+- **仍是回环协议级验收。** 未在两台物理设备、原生 GUI、Windows 文件系统或公网环境运行；这些属于后续真机/物理设备测试。
 - **未覆盖媒体/大文件与丢包重传。** Device Link 媒体、Agent-Net 附件和 `media-v2` 没有纳入本次冒烟；Agent-Net 数据报的完整性由 X25519 + AES-GCM 在接收端校验，但本次没有模拟丢包来观察上层重传。这两项需要各自的验收记录。
 - **未实现账号删除或设备重新登记为 `revoked` 后恢复。** 撤销后需使用新的设备 ID，或由操作者清理该账号状态。
 - **共享 chat 文件冲突。** `selfhost/chat/server.py` 增加了 `from preferences import install_preferences` 和 `install_preferences(app, store)` 两行；`selfhost/chat/preferences.py` 是新文件。若与其他候选的 chat 改动同时合入，需要 controller 处理 `server.py` 的上下文合并。

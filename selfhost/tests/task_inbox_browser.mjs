@@ -218,9 +218,9 @@ try{
   }, {groupId:ROOM, organizerId:organizer, number});
   const plan4 = await newPlan(page2, 4);
   const id4 = 'web-plan:' + ROOM + ':' + plan4;
-  const show = async tab => {
+  const show = async (tab, rowId=id4) => {
     await tab.reload({waitUntil:'domcontentloaded'});
-    await tab.locator('[data-session-id="'+id4+'"]').first().waitFor({timeout:30000});
+    await tab.locator('[data-session-id="'+rowId+'"]').first().waitFor({timeout:30000});
     await dismiss(tab);
   };
   await Promise.all([show(page),show(page2)]);
@@ -262,6 +262,23 @@ try{
   assert.equal(concurrentA.snoozedUntil,concurrentB.snoozedUntil);
   ev.concurrentWindows={pin:concurrentA.pinnedAt,snooze:concurrentA.snoozedUntil,agreed:true};
   await page.screenshot({path:path.join(EVIDENCE,'inbox-09-concurrent.png')});
+  const id5='web-plan:'+ROOM+':'+await newPlan(page2,5);
+  await Promise.all([show(page,id5),show(page2,id5)]);
+  const conflictA=page.locator('[data-session-id="'+id5+'"]').first();
+  const conflictB=page2.locator('[data-session-id="'+id5+'"]').first();
+  await Promise.all([conflictA.hover(),conflictB.hover()]);
+  await conflictB.locator('[aria-label="稍后处理"],[title="稍后处理"]').first().click();
+  await conflictA.locator('[aria-label="完成"]').click();
+  await page.getByRole('button',{name:/^归档$/}).first().click({timeout:5000}).catch(()=>{});
+  await page.waitForFunction(async id=>(await window.electronAPI.localDb.sessions.list()).find(r=>r.id===id)?.status==='archived',id5);
+  await page2.getByRole('menuitem').filter({hasText:/1 小时后|In 1 hour/}).first().click();
+  await page2.waitForFunction(async id=>(await window.electronAPI.localDb.sessions.list()).find(r=>r.id===id)?.status==='archived',id5);
+  for(const tab of [page,page2]){
+    const result=(await rows(tab)).find(r=>r.id===id5);
+    assert.equal(result.status,'archived');
+    assert.equal(result.snoozedUntil,null);
+  }
+  ev.overlappingWindows={earlier:'archive',later:'stale snooze',archivePreserved:true,snoozeCleared:true};
   // A second account with no access sees no tasks and no group.
   if(SECOND){
     const previousOwner=await page.evaluate(()=>window.__cindyBoot.auth.ownerId);

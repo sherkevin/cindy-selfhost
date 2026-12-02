@@ -170,6 +170,11 @@ export function applyPatch({ task, meta = {}, patch, now = Date.now() }) {
     }
     if (key === 'snoozedUntil' && patch.snoozedUntil === null) next.snoozedAt = null;
   }
+  // An archive already confirmed in another window wins over a stale snooze menu.
+  if (next.status === 'archived') {
+    next.snoozedUntil = null;
+    next.snoozedAt = null;
+  }
   if (patch.archivedAt !== undefined && patch.status === undefined) next.archivedAt = patch.archivedAt;
   next.planRevision = task?.planRevision ?? meta.planRevision;
   next.title = task?.title || meta.title || '任务';

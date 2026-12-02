@@ -52,6 +52,10 @@ rows = buildTasks({ groups, accountId: accountA, approvedModel: 'model-x', state
 assert.equal(rows[1].status, 'archived');
 assert.equal(rows[1].snoozedUntil, null);
 assert.ok(rows[1].archivedAt);
+const staleSnooze = applyPatch({ task: rows[1], meta: a.tasks[rows[1].id],
+  patch: { snoozedUntil: '2026-12-02T15:00:00.000Z' }, now });
+assert.equal(staleSnooze.status, 'archived');
+assert.equal(staleSnooze.snoozedUntil, null);
 
 // Another account has its own state and its own mutation never leaks into A.
 assert.deepEqual(b.tasks, {});

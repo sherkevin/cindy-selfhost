@@ -74,6 +74,11 @@ assert.equal(bound.assistantDeviceWaits,undefined);
 assert.ok(!bound.messages.some(message=>message.canChooseAssistantDevice));
 // The account's other computer is not the one chosen for this group.
 assert.equal(await claim(owner.devices.b,assistant.id),null);
+// The chosen computer has not probed yet, so that attempt says it is away — once.
+const away=(await bare(path+'/snapshot')).messages.filter(message=>message.authorId===assistant.id&&message.content[0]?.data?.reason==='offline');
+assert.equal(away.length,1);
+assert.equal(away[0].content[0].data.requesterId,owner.actorId);
+assert.equal(away[0].actingFor.actorId,owner.actorId);
 const running=await claim(owner.devices.a,assistant.id);
 assert.equal(running.bot_id,assistant.id);
 assert.equal(running.requester_id,owner.actorId);
@@ -89,4 +94,4 @@ assert.equal(typeof reply.actingFor.name,'string');
 assert.ok(reply.actingFor.name.length>0);
 assert.equal(reply.author.name,'Cindy');
 
-console.log(JSON.stringify({result:'PASS',upstream:'v0.1.150',httpRequests:requests,accounts:2,companions:1,checks:['/me declares groupAssistantDevice and the device of this session','snapshot lists exactly this account\'s computers and no bound one','a request before binding is held for its requester with the unbound notice','another member sees neither the wait nor the notice and cannot claim it','the native assistantDevice action binds the chosen computer and releases the turn','only the bound computer claims; the execution names it','the answer projects as Cindy','the reply names the member it spoke for through actingFor'],scope:'unmodified mobile client and view projection over real loopback HTTPS/SQLite, synthetic worker; device sessions issued server-side, no GUI or model'}));
+console.log(JSON.stringify({result:'PASS',upstream:'v0.1.150',httpRequests:requests,accounts:2,companions:1,checks:['/me declares groupAssistantDevice and the device of this session','snapshot lists exactly this account\'s computers and no bound one','a request before binding is held for its requester with the unbound notice','another member sees neither the wait nor the notice and cannot claim it','the native assistantDevice action binds the chosen computer and releases the turn','only the bound computer claims; the execution names it','the answer projects as Cindy','the reply names the member it spoke for through actingFor','a quiet chosen computer is reported offline once'],scope:'unmodified mobile client and view projection over real loopback HTTPS/SQLite, synthetic worker; device sessions issued server-side, no GUI or model'}));

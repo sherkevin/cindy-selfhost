@@ -10,7 +10,8 @@ WORK_TABLE = """CREATE TABLE IF NOT EXISTS group_work (
     bot TEXT NOT NULL REFERENCES actors(id), source TEXT NOT NULL REFERENCES messages(id),
     requested_by TEXT NOT NULL REFERENCES actors(id), lane TEXT NOT NULL, seq INTEGER NOT NULL,
     depth INTEGER NOT NULL, status TEXT NOT NULL, epoch INTEGER NOT NULL DEFAULT 0,
-    executor TEXT, device TEXT, expires REAL, created TEXT NOT NULL, updated TEXT NOT NULL,
+    executor TEXT, device TEXT, offline_notice INTEGER NOT NULL DEFAULT 0,
+    expires REAL, created TEXT NOT NULL, updated TEXT NOT NULL,
     mask_owner TEXT REFERENCES actors(id), mask_kind TEXT,
     plan TEXT NOT NULL DEFAULT '', plan_step INTEGER NOT NULL DEFAULT -1,
     round TEXT NOT NULL DEFAULT '', circle INTEGER NOT NULL DEFAULT 0,
@@ -47,6 +48,10 @@ CREATE INDEX IF NOT EXISTS work_by_origin ON work_chain(origin);
 """
 
 LEASE_SECONDS = 90
+# A desktop with nothing to do probes at most once a minute (chatWorkPolling.ts:85 caps the
+# idle fallback at 60 s). Silence for longer than that means the chosen computer stopped
+# answering, which is what the `offline` wait reason reports (§9).
+ASSISTANT_OFFLINE_SECONDS = 90
 MAX_HANDOFFS = 12
 MAX_JOBS_PER_ORIGIN = 64
 # A round is one person's message and the circles of answers it earns (§4.2). Everyone who
@@ -89,7 +94,7 @@ class GroupWork:
         # A database created before personal proxy replies gains the two columns in place.
         columns = {row[1] for row in self.db.execute("PRAGMA table_info(group_work)")}
         for name, kind in (("mask_owner", "TEXT REFERENCES actors(id)"), ("mask_kind", "TEXT"),
-                           ("device", "TEXT")):
+                           ("device", "TEXT"), ("offline_notice", "INTEGER NOT NULL DEFAULT 0")):
             if name not in columns:
                 self.db.execute(f"ALTER TABLE group_work ADD COLUMN {name} {kind}")
         for name, kind in (("plan", "TEXT NOT NULL DEFAULT ''"), ("plan_step", "INTEGER NOT NULL DEFAULT -1")):
@@ -129,15 +134,17 @@ class GroupWork:
                     bot TEXT NOT NULL REFERENCES actors(id), source TEXT NOT NULL REFERENCES messages(id),
                     requested_by TEXT NOT NULL REFERENCES actors(id), lane TEXT NOT NULL, seq INTEGER NOT NULL,
                     depth INTEGER NOT NULL, status TEXT NOT NULL, epoch INTEGER NOT NULL DEFAULT 0,
-                    executor TEXT, device TEXT, expires REAL, created TEXT NOT NULL, updated TEXT NOT NULL,
+                    executor TEXT, device TEXT, offline_notice INTEGER NOT NULL DEFAULT 0,
+                    expires REAL, created TEXT NOT NULL, updated TEXT NOT NULL,
                     mask_owner TEXT REFERENCES actors(id), mask_kind TEXT,
                     plan TEXT NOT NULL DEFAULT '', plan_step INTEGER NOT NULL DEFAULT -1,
                     round TEXT NOT NULL DEFAULT '', circle INTEGER NOT NULL DEFAULT 0,
                     UNIQUE (bot,source,plan,plan_step,round,circle))""")
                 self.db.execute("""INSERT INTO group_work_new
-                    (id,room,bot,source,requested_by,lane,seq,depth,status,epoch,executor,device,expires,
+                    (id,room,bot,source,requested_by,lane,seq,depth,status,epoch,executor,device,
+                     offline_notice,expires,
                      created,updated,mask_owner,mask_kind,plan,plan_step,round,circle)
-                    SELECT id,room,bot,source,requested_by,lane,seq,depth,status,epoch,executor,NULL,expires,
+                    SELECT id,room,bot,source,requested_by,lane,seq,depth,status,epoch,executor,NULL,0,expires,
                      created,updated,mask_owner,mask_kind,plan,plan_step,'',0 FROM group_work""")
                 self.db.execute("DROP TABLE group_work")
                 self.db.execute("ALTER TABLE group_work_new RENAME TO group_work")
@@ -716,9 +723,19 @@ class GroupWork:
                 continue
             if device is None or device != bound:
                 # This account's other computer, or a key with no device: leave it for the
-                # computer the member chose, and keep looking in other groups.
+                # computer the member chose. If that computer has gone quiet, say so once
+                # instead of leaving the turn silently queued (§9 offline).
+                if row["offline_notice"] == 0 and self._device_asleep(user, bound):
+                    self.db.execute("UPDATE group_work SET offline_notice=1 WHERE id=?", (row["id"],))
+                    self.store.assistant_notice(row["room"], bot, user, "offline")
+                    self.notify(row["room"], bot, row["id"], "queued")
                 continue
             return row
+
+    def _device_asleep(self, actor, device):
+        """Whether the chosen computer stopped answering work probes (§9)."""
+        seen = self.store.device_seen(actor, device)
+        return seen is None or self.clock() - seen > ASSISTANT_OFFLINE_SECONDS
 
     def release_waits(self, room, member):
         """Let the turns held for a computer choice run now that the member chose one."""
@@ -731,14 +748,22 @@ class GroupWork:
             self.notify(room, row["bot"], row["id"], "queued")
         return len(rows)
 
-    def availability(self, user, body):
+    def availability(self, user, body, device=None):
         ids = body.get("botIds")
         check(isinstance(ids, list) and len(ids) <= 128 and all(isinstance(x,str) for x in ids))
         check(len(ids) == len(set(ids)))
+        direct = type(body.get("directRoomVersion")) is int and body["directRoomVersion"] == 1
+        if self.store.group_assistant_device and device:
+            # Probing is how a desktop says it is awake; the offline wait reason reads this (§9).
+            self.store.note_presence(user, device, self.clock())
         items = []
         for bot in ids:
+            if self.store.is_assistant_actor(bot):
+                # The group's Cindy belongs to no account: its queue is this member's asks.
+                pending = self.next_job(bot, include_direct=direct, requested_by=user) is not None
+                items.append({"botId":bot, "pending":pending, "enabled":True})
+                continue
             self.store.owned_bot(user, bot)
-            direct = type(body.get("directRoomVersion")) is int and body["directRoomVersion"] == 1
             items.append({"botId":bot, "pending":self.next_job(bot,include_direct=direct) is not None, "enabled":True})
         return {"items":items}
 

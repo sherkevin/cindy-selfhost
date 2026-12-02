@@ -326,3 +326,13 @@ A05 由「未验」升为「局部」，矩阵 **10 已验 / 13 局部 / 57 未�
 验证（最终代码）：`test_group_assistant` 13/13，连同复核模块 15/15（68.357 秒）；固定 v0.1.150 未修改移动客户端在真实回环 HTTPS/SQLite 上 46 次请求 PASS（新增断言：回帖在原始消息体里带 `actingFor`，作者仍是 Cindy）；完整后端 **32 模块 / 256 项全部通过，0 失败、0 跳过（1144.513 秒）**。
 
 边界：`actingFor` 只覆盖 Cindy 自己写的回复与提示；任务卡与卡片话题里的消息、附件上传仍未实现；`name` 取写入时的账号显示名，之后改名不回溯旧消息。真实桌面/手机图形界面、真机、真实模型与人工验收未做；矩阵维持 **10 已验 / 13 局部 / 57 未验**。
+
+## 2026-12-02 群里的 Cindy：选中的电脑离线时提示（§9 第四片）
+
+固定 v0.1.150 的协议（`docs/dev-rules/protocol-compatibility/group-assistant-device.md:7`）要求：请求保留期间，选中的电脑离线时用 `reason: 'offline'` 的 `executor_unavailable` 提示；它与 `unbound` 共用同一张 `cindy.group-assistant` 卡（`schemaRevision 1`），只有请求人可见。在线信号来自桌面带 `deviceName` 的 `/executions/availability` 探测（`apps/desktop/src/main/maker-ipc/chatServer.ts:4517`）。
+
+实现：新增 `device_presence` 表，`availability` 每次按已认证会话记录该设备的时间；`availability` 现在也接受公共 Cindy 的探测（队列按请求人过滤，不暴露他人）。当一次领取来自本账号的另一台电脑、而该群绑定电脑超过 90 秒没有探测（桌面空闲时最多每 60 秒探测一次，见 `chatWorkPolling.ts:85`），服务端写一条 `reason: 'offline'` 的提示并把该回合留在 `queued`；同一回合只提示一次（`group_work.offline_notice`），电脑回来后照常领取。
+
+验证（最终代码）：`test_group_assistant` 14/14，连同复核模块 16/16（77.965 秒）；固定 v0.1.150 未修改移动客户端 47 次请求 PASS（新增：绑定后另一台电脑领取时收到一次 `offline` 提示，`requesterId` 与 `actingFor` 均为请求人）；完整后端 **32 模块 / 257 项全部通过，0 失败、0 跳过（1673.829 秒）**。
+
+边界：在线判据是「最近一次探测」而不是真实网络状态；90 秒窗口按客户端最大空闲探测间隔的 1.5 倍取，属服务端选择；提示只由领取或探测事件触发，账号完全没有任何客户端活动时不会产生提示；`needs_input` 仍无超时。真实桌面/手机图形界面、真机、真实模型与人工验收未做；矩阵维持 **10 已验 / 13 局部 / 57 未验**。

@@ -23,7 +23,7 @@ def route(store, user, actor, method, parts, query, body, device=None, desktop=F
         return store.work.claim(actor, body, user, device)
     if parts == ["executions","availability"] and method == "POST":
         check(user == actor, "FORBIDDEN", 403)
-        return store.work.availability(user, body)
+        return store.work.availability(user, body, device)
     if parts == ["me"] and method == "GET":
         return {"actor": store.actor_view(store.actor(user)),
                 # The device this person signed in with, so a desktop can name itself when it

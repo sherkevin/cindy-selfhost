@@ -28,4 +28,4 @@ cd selfhost/chat
 AINDY_GROUP_ASSISTANT=1 AINDY_GROUP_ASSISTANT_DEVICE=1 python -m unittest -v test_group_assistant test_assistant_device_review
 ```
 
-边界：本片不实现 `reason: 'offline'`——服务端没有独立的在线状态目录，只以「哪台电脑来领取」为信号；等待中的 `needs_input` 也还没有超时（上游把 `unclaimed_timeout` 限定在 `queued`，文档将其列为服务端遗留）。未验证真实桌面/手机图形界面的电脑选择与卡片、真机、真实模型或人工验收；80 项矩阵维持 10 已验 / 13 局部 / 57 未验。
+边界：`reason: 'offline'` 已由同日「电脑离线提示」小节补齐（服务端按账号记录每台电脑最近一次探测，静默超过 90 秒即视为离线并提示一次）；等待中的 `needs_input` 仍没有超时（上游把 `unclaimed_timeout` 限定在 `queued`，文档将其列为服务端遗留）。未验证真实桌面/手机图形界面的电脑选择与卡片、真机、真实模型或人工验收；80 项矩阵维持 10 已验 / 13 局部 / 57 未验。

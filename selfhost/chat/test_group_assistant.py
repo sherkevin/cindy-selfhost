@@ -315,6 +315,34 @@ class GroupAssistantDevice(AssistantFixture):
         self.assertEqual(claimed["executor"], {"deviceId": "device-a"})
         await self.complete(claimed, "All good.")
 
+    async def test_a_quiet_computer_is_reported_offline_once(self):
+        assistant = await self.assistant()
+        await self.post(f"conversations/{self.room}/assistant-device",
+                        {"operationId": uid(), "deviceId": "device-a"})
+        await self.message("Is my computer awake?")
+        # The chosen computer has not probed, so the account's other one sees it as away.
+        self.assertIsNone(await self.claim(assistant["id"], user=self.owner_alt))
+        notices = [block for row in (await self.snapshot())["messages"]
+                   for block in row["content"]
+                   if block.get("namespace") == "cindy.group-assistant"
+                   and block.get("data", {}).get("reason") == "offline"]
+        self.assertEqual(len(notices), 1)
+        self.assertEqual(notices[0]["data"]["requesterId"], self.owner["actorId"])
+        # The turn waits for that computer rather than becoming a computer choice.
+        self.assertEqual([row["status"] for row in await self.executions()], ["queued"])
+        # Looking again does not repeat the notice.
+        self.assertIsNone(await self.claim(assistant["id"], user=self.owner_alt))
+        self.assertEqual(len([block for row in (await self.snapshot())["messages"]
+                              for block in row["content"]
+                              if block.get("data", {}).get("reason") == "offline"]), 1)
+        # The chosen computer answers a probe, then runs its turn as usual.
+        probe = await self.post("executions/availability", {"botIds": [assistant["id"]]})
+        self.assertEqual(probe["items"],
+                         [{"botId": assistant["id"], "pending": True, "enabled": True}])
+        claimed = await self.claim(assistant["id"])
+        self.assertEqual(claimed["executor"], {"deviceId": "device-a"})
+        await self.complete(claimed, "Awake.")
+
     async def test_binding_refuses_a_computer_the_account_does_not_have(self):
         await self.post(f"conversations/{self.room}/assistant-device",
                         {"operationId": uid(), "deviceId": "device-x"},

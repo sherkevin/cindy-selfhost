@@ -90,6 +90,10 @@ CREATE TABLE IF NOT EXISTS room_assistant_devices (
     room TEXT NOT NULL REFERENCES rooms(id), member TEXT NOT NULL REFERENCES actors(id),
     device TEXT NOT NULL, updated TEXT NOT NULL, PRIMARY KEY(room, member)
 );
+CREATE TABLE IF NOT EXISTS device_presence (
+    actor TEXT NOT NULL REFERENCES actors(id), device TEXT NOT NULL,
+    seen REAL NOT NULL, PRIMARY KEY(actor, device)
+);
 CREATE TABLE IF NOT EXISTS members (
     room TEXT NOT NULL REFERENCES rooms(id), actor TEXT NOT NULL REFERENCES actors(id),
     role TEXT NOT NULL, PRIMARY KEY(room,actor)
@@ -306,6 +310,18 @@ class Store:
         row = self.db.execute("SELECT device FROM room_assistant_devices WHERE room=? AND member=?",
                               (room, member)).fetchone()
         return row["device"] if row else None
+
+    def note_presence(self, actor, device, seen):
+        """Remember when this computer last answered a work probe (§9 offline reason)."""
+        self.db.execute("""INSERT INTO device_presence VALUES(?,?,?)
+            ON CONFLICT(actor,device) DO UPDATE SET seen=excluded.seen""",
+            (actor, device, seen))
+
+    def device_seen(self, actor, device):
+        """The last probe time of this computer, or None if it never probed."""
+        row = self.db.execute("SELECT seen FROM device_presence WHERE actor=? AND device=?",
+                              (actor, device)).fetchone()
+        return row["seen"] if row else None
 
     def bind_assistant_device(self, room, user, device, *, from_desktop=False):
         """Choose the member's own computer for the group Cindy (§9 device binding)."""

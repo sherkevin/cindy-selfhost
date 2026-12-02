@@ -1,0 +1,51 @@
+{
+  "date": "2026-12-02",
+  "base": "5864504faf7f5ea5eb82faccf74488d473891b50",
+  "upstream": "v0.1.150",
+  "client": {
+    "file": "apps/mobile/src/chat/chatServerClient.ts",
+    "blob": "11ed96bd97cb4fd939450dd754ae7922e071bccf"
+  },
+  "native": {
+    "script": "selfhost/tests/upstream_group_assistant_device.mjs",
+    "result": "PASS",
+    "httpRequests": 47,
+    "accounts": 2,
+    "companions": 1,
+    "checks": [
+      "/me declares groupAssistantDevice and the device of this session",
+      "snapshot lists exactly this account's computers and no bound one",
+      "a request before binding is held for its requester with the unbound notice",
+      "another member sees neither the wait nor the notice and cannot claim it",
+      "the native assistantDevice action binds the chosen computer and releases the turn",
+      "only the bound computer claims; the execution names it",
+      "the answer projects as Cindy",
+      "the reply names the member it spoke for through actingFor",
+      "a quiet chosen computer is reported offline once"
+    ]
+  },
+  "moduleTests": {
+    "modules": ["test_group_assistant", "test_assistant_device_review"],
+    "tests": 16,
+    "passed": 16,
+    "seconds": 77.965
+  },
+  "fullBackendRegression": {
+    "modules": 32,
+    "tests": 257,
+    "passed": 257,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 1673.829
+  },
+  "offlineWindowSeconds": 90,
+  "offlineWindowBasis": "the desktop caps its idle availability probe at 60 s (chatWorkPolling.ts:85); 90 s is 1.5x that",
+  "parity": {
+    "features": 80,
+    "areas": 11,
+    "productRuleFiles": 60,
+    "sourceAdapters": 16,
+    "acceptanceRows": {"verified": 10, "partial": 13, "unverified": 57}
+  },
+  "boundary": "online means 'answered a probe recently', not real reachability; the notice needs a claim or probe event, so an account with no client activity gets none; needs_input still has no timeout; no real GUI, phone, model, or human acceptance"
+}

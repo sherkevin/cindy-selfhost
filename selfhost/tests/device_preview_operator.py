@@ -86,7 +86,7 @@ def main():
 
     work = args.work.resolve()
     if work.exists():
-        shutil.rmtree(work)
+        raise SystemExit(f"--work must be a new directory; existing data is preserved: {work}")
     work.mkdir(parents=True, mode=0o700)
     logs = work / "logs"
     logs.mkdir(mode=0o700)

@@ -22,6 +22,7 @@ import { lstat, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import WebSocket from 'ws';
 import { FileServiceError, prepareReceiveRoot, resolveReceivePath } from './file-service.mjs';
+import { cancelTransfer, listTransfers, runResumableDownload } from './file-transfer.mjs';
 import {
   FS_RPC_OUT,
   callOriginalFileService,
@@ -404,10 +405,29 @@ async function withOperator(work, controller, target, fn, configOverride) {
   }
 }
 
+const TRANSFER_GUIDANCE = {
+  SOURCE_CHANGED: '源文件内容或版本已变化（内容指纹不一致，size/mtime 也可能变化）；旧临时片段已删除；请重新发起新的 transfer，不会拼接旧残片。',
+  CANCELLED: '传输已取消，临时片段已清理；可用同一目的地重新下载。',
+  PARTIAL_MISSING: '临时片段缺失，无法安全续传；请重新发起新的 transfer。',
+  PARTIAL_INVALID: '临时片段与记录的哈希不一致，已丢弃；请重新发起新的 transfer。',
+  TRANSFER_ACTIVE: '该 transfer 正在另一个进程运行；先等待完成或取消，再重试。',
+  TRANSFER_CANCELLED: '该 transfer 已取消；请使用新的 transfer。',
+  COMPLETED_FILE_MISSING: '已完成记录对应的目标文件缺失或被改动；请重新发起新的 transfer。',
+  TRANSFER_MISMATCH: 'transfer-id 对应的目标、路径、目的地或期望摘要不一致。',
+  DEVICE_OFFLINE: '目标离线；恢复后用同一 transfer-id 继续。',
+  TARGET_OFFLINE: '目标离线；恢复后用同一 transfer-id 继续。',
+  CHANNEL_CLOSED: '连接中断；恢复后用同一 transfer-id 继续。',
+  CHANNEL_ERROR: '连接中断；恢复后用同一 transfer-id 继续。',
+  RELAY_UNAVAILABLE: '中转不可达；恢复后用同一 transfer-id 继续。',
+  TIMEOUT: '读取超时；恢复后用同一 transfer-id 继续。',
+  NOT_CONNECTED: '中转未连接；恢复后用同一 transfer-id 继续。',
+};
+
 function integrityLabel(integrity) {
   if (!integrity) return '未知';
-  return integrity.mode === 'expected_sha256'
-    ? '已知期望摘要核对通过'
+  if (integrity.mode === 'expected_sha256') return '已知期望摘要核对通过';
+  return integrity.sourceVerified
+    ? '来源内容指纹与落盘内容一致（原版 daemon 无签名清单）'
     : '仅本机接收与落盘比对（原版 daemon 无来源签名清单）';
 }
 
@@ -566,8 +586,11 @@ async function commandPreview(work, controller, configOverride, to, relPath) {
   }, configOverride);
 }
 
-async function commandDownload(work, controller, configOverride, to, relPath, dest, expected) {
+async function commandDownload(work, controller, configOverride, to, relPath, dest, expected, transferId, progressFile, showProgress) {
   if (expected !== undefined && !SHA256.test(String(expected))) fail('BAD_EXPECTED_SHA256', '--expect-sha256 必须是 64 位小写十六进制 SHA-256');
+  if (transferId !== undefined && !/^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/.test(String(transferId))) {
+    fail('BAD_TRANSFER_ID', '--transfer-id 必须是 8 到 64 位字母、数字、下划线或连字符');
+  }
   await withOperator(work, controller, to, async (operator, connection) => {
     const fileConfig = operator.config.fileService;
     if (!fileConfig?.receiveDir) fail('CONTROLLER_INVALID', '控制器配置缺少 fileService.receiveDir');
@@ -587,11 +610,19 @@ async function commandDownload(work, controller, configOverride, to, relPath, de
       if (!info?.isFile() || info.isSymbolicLink()) return null;
       return readFile(file).then(sha256).catch(() => null);
     };
-    let before = await hashRegular(predicted);
+    const before = await hashRegular(predicted);
+    const progress = showProgress
+      ? (snapshot) => process.stderr.write(JSON.stringify({ type: 'progress', ...snapshot }) + '\n')
+      : null;
     let stream = null;
     try {
-      const result = await downloadOriginalFile({
+      const result = await runResumableDownload({
         sendPush: connection.sendPush,
+        registerStream: (value) => {
+          stream = value;
+          connection.register(value);
+        },
+        controller: operator.state.deviceId,
         to,
         relPath,
         dest,
@@ -600,21 +631,29 @@ async function commandDownload(work, controller, configOverride, to, relPath, de
         chunkBytes: fileConfig.chunkBytes ?? 64 * 1024,
         maxTransferBytes: fileConfig.maxTransferBytes ?? 4 * 1024 * 1024,
         expectSha256: expected,
-        onStream: (value) => {
-          stream = value;
-          connection.register(value);
-        },
+        transferId,
+        progressFile,
+        onProgress: progress,
       });
+      const t = result.transfer;
       out({
         ok: true,
         command: 'download',
         controller: operator.state.deviceId,
         target: to,
+        sourceDevice: to,
         path: relPath,
         ...result,
+        receivedBytes: t.receivedBytes,
+        totalBytes: t.totalBytes,
+        status: t.status,
+        transferId: t.transferId,
       }, [
-        `下载完成：${relPath} → ${result.destination}`,
-        `大小：${result.size} 字节，分片：${result.chunks}`,
+        `来源设备：${to}`,
+        `已接收/总字节：${t.receivedBytes}/${t.totalBytes}`,
+        `目的地：${result.destination}`,
+        `传输状态：${t.status}${t.alreadyCompleted ? '（已完成，重复请求幂等）' : ''}`,
+        `transferId：${t.transferId}${t.resumed ? `，已确认偏移 ${t.resumeOffset}` : ''}`,
         `SHA-256：${result.sha256}`,
         `完整性证据：${integrityLabel(result.integrity)}`,
         result.integrity.caveat,
@@ -625,12 +664,34 @@ async function commandDownload(work, controller, configOverride, to, relPath, de
       fail(code, error instanceof Error ? error.message : String(error), {
         target: to,
         path: relPath,
+        transferId: error?.transferId ?? transferId ?? null,
+        guidance: TRANSFER_GUIDANCE[code] ?? null,
         destinationUnchanged: before === after,
         destinationExistedBefore: before !== null,
         destinationExistsAfter: after !== null,
+        progressFile: progressFile ?? null,
       });
     }
   }, configOverride);
+}
+
+async function commandTransfers(work, controller, configOverride) {
+  const operator = await loadOperator(work, controller, configOverride);
+  const receiveDir = operator.config.fileService?.receiveDir;
+  if (!receiveDir) fail('CONTROLLER_INVALID', '控制器配置缺少 fileService.receiveDir');
+  const transfers = await listTransfers(receiveDir);
+  out({ ok: true, command: 'transfers', controller: operator.state.deviceId, transfers },
+    transfers.map((t) => `${t.status.padEnd(11)} ${t.transferId}  ${t.receivedBytes}/${t.totalBytes}  ${t.target}:${t.path} -> ${t.destination}${t.recoverable ? '  可恢复' : ''}`).join('\n'));
+}
+
+async function commandCancel(work, controller, configOverride, transferId) {
+  if (!transferId) fail('USAGE', 'cancel 需要 --transfer-id');
+  const operator = await loadOperator(work, controller, configOverride);
+  const receiveDir = operator.config.fileService?.receiveDir;
+  if (!receiveDir) fail('CONTROLLER_INVALID', '控制器配置缺少 fileService.receiveDir');
+  const result = await cancelTransfer(receiveDir, transferId);
+  out({ ok: true, command: 'cancel', controller: operator.state.deviceId, ...result },
+    result.cancelRequested ? `已请求取消 ${transferId}` : `已取消 ${transferId}`);
 }
 
 async function commandVerify(work, controller, configOverride, localPath, expected) {
@@ -698,8 +759,8 @@ async function commandInfo(work, controller, configOverride, to) {
 }
 
 async function main() {
-  if (!command || !['targets', 'identity', 'list', 'preview', 'download', 'verify', 'info'].includes(command)) {
-    fail('USAGE', '用法: preview.mjs file <targets|identity|list|preview|download|verify|info> --work <目录> --controller <设备> ...');
+  if (!command || !['targets', 'identity', 'list', 'preview', 'download', 'transfers', 'cancel', 'verify', 'info'].includes(command)) {
+    fail('USAGE', '用法: preview.mjs file <targets|identity|list|preview|download|transfers|cancel|verify|info> --work <目录> --controller <设备> ...');
   }
   const work = args.work ? path.resolve(args.work) : null;
   const controller = args.controller;
@@ -713,6 +774,8 @@ async function main() {
   if (!controller) fail('USAGE', '缺少 --controller <操作员设备 ID>');
   if (command === 'targets') return commandTargets(work, controller, configOverride);
   if (command === 'identity') return commandIdentity(work, controller, configOverride);
+  if (command === 'transfers') return commandTransfers(work, controller, configOverride);
+  if (command === 'cancel') return commandCancel(work, controller, configOverride, args['transfer-id']);
   if (!args.to) fail('USAGE', `${command} 需要 --to <已批准目标设备 ID>`);
   if (command === 'list') return commandList(work, controller, configOverride, args.to, args.path ?? '');
   if (command === 'preview') {
@@ -721,7 +784,7 @@ async function main() {
   }
   if (command === 'download') {
     if (!args.path) fail('USAGE', 'download 需要 --path <相对文件路径>');
-    return commandDownload(work, controller, configOverride, args.to, args.path, args.dest, args['expect-sha256']);
+    return commandDownload(work, controller, configOverride, args.to, args.path, args.dest, args['expect-sha256'], args['transfer-id'], args['progress-file'], Boolean(args.progress));
   }
   if (command === 'info') return commandInfo(work, controller, configOverride, args.to);
   fail('USAGE', '未知命令');

@@ -1,5 +1,7 @@
 # 操作员只读设备文件工作流
 
+产品基线：`2dddbd58e81221c92c48e44486487ff2aad1506f`；上游客户端源码固定为 `49da5e4cefdedc7b486e1371c8e8bc5e5dcf2815`（Cindy v0.1.150）。
+
 面向普通操作员的统一入口，建立在已有的自建配对、已批准设备和显式 `originalRpc` 开关上。它只读：列目录、预览文本、下载到操作员专用接收目录并核验；不提供写、删、改名、搜索、watch 或远控。
 
 ## 前提
@@ -49,6 +51,56 @@ node selfhost/device/preview.mjs file identity \
 ```
 
 全部命令支持 `--json`，便于复跑和证据采集；默认输出中文操作员文本。两台已批准设备的跨主机部署、双向业务、断开/重启/撤销旅程见 [`CROSS-HOST-JOURNEY.zh-CN.md`](CROSS-HOST-JOURNEY.zh-CN.md)。
+
+## 断点续传、进度与取消
+
+`download` 现在会为每次传输建立租约式 journal 和临时片段，位于操作员 `receiveDir/.aindy-transfers/`：
+
+```sh
+# 进度文件；--progress 还会在 stderr 输出 JSON 进度行
+node selfhost/device/preview.mjs file download \
+  --work "$WORK" --controller alpha-operator \
+  --to alpha-phone --path data/medium.bin --dest medium.bin \
+  --expect-sha256 <已知SHA256> \
+  --progress-file "$WORK/progress.json"
+
+# 中断/读端进程被杀后：列出并恢复同一 transfer
+node selfhost/device/preview.mjs file transfers --work "$WORK" --controller alpha-operator
+node selfhost/device/preview.mjs file download \
+  --work "$WORK" --controller alpha-operator \
+  --to alpha-phone --path data/medium.bin --dest medium.bin \
+  --expect-sha256 <已知SHA256> --transfer-id <transferId>
+
+# 取消；运行中的传输会在下一个分片边界停止并清理临时片段
+node selfhost/device/preview.mjs file cancel \
+  --work "$WORK" --controller alpha-operator --transfer-id <transferId>
+```
+
+- 进度字段：`transferId`、`status`、`target`、`receivedBytes/confirmedBytes/totalBytes`、`percent`、`destination`、`source`、`error`。
+- journal 只在分片写入并 `fsync` 后推进 `confirmedBytes`；恢复从该偏移继续。分段大小、目标、路径、目的地或期望摘要不一致会拒绝续传。
+- 源文件 size/mtime 在开始、每片和结束前核对；恢复时发现内容换版会返回 `SOURCE_CHANGED`，删除旧临时片段并要求新的 transfer，绝不拼接旧残片。
+- 取消会删除临时片段并把 journal 标为 `cancelled`；已有目标文件在完整校验并原子替换前保持不变。完成后的重复 `--transfer-id` 请求返回 `alreadyCompleted:true`，不重传。
+- 每个 transfer 有独立 journal/临时文件；不同操作员或不同 transfer 并行时不会共享片段。操作员同一 deviceId 的多个 CLI 进程不能同时连接 relay，请使用不同操作员身份并行。
+- 旧 `download` JSON 字段（`size`、`sha256`、`chunks`、`destination`、`source`、`integrity`）保留，新增 `transfer` 和 `receivedBytes/totalBytes/status/transferId/sourceDevice`。
+
+## 复跑（G1–G4）
+
+```sh
+/path/to/venv/bin/python selfhost/tests/device_preview_transfer.py \
+  --upstream /path/to/cindy-v0.1.150 \
+  --deps /path/on/data/disk/aindy-device-deps/node_modules \
+  --work /path/on/data3/device-transfer-run \
+  --evidence-dir /path/on/data3/.../oss-full-modules-94NL0A9N/device
+```
+
+覆盖普通小文件路径、进度与来源/目的地/状态；读取端进程被杀后从确认偏移续传；源 worker 断开后恢复同一 transfer；内容换版拒绝旧残片并要求重来；取消、临时片段清理、已有目标文件保护、重复完成幂等和两个操作员的并行传输；旧下载 JSON 字段保持兼容。所有源数据为合成文件，全部端口回环。
+
+## 复用与许可
+
+- Device Link 传输：`packages/device-link`、`packages/device-link-protocol`、`packages/device-link-relay`，Apache-2.0；线协议 v1 JSON/WebSocket。
+- 文件读取：`packages/remote-file-service` 公共 `FileServiceClient`/NDJSON schema v4，Apache-2.0；路径/binary/workdir 安全由 `packages/file-browser-core`（Apache-2.0）负责。
+- 运行时依赖：`ws@8.21.1`（MIT）、`jose@6.2.3`（MIT）、`ignore@7.0.5`（MIT）；本轮未新增依赖。
+- 本模块只新增 journal/进度/取消/续传编排和 CLI 入口；不新增 relay、不增加对端写权限或命令执行。
 
 ## 设备授权状态与错误恢复
 

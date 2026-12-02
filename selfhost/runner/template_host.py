@@ -93,7 +93,17 @@ class TemplateHost:
                         json.dumps(
                             {
                                 k: event[k]
-                                for k in ("role", "status", "jobId", "roomId", "nativeSessionId", "nativeElapsedSeconds")
+                                for k in (
+                                    "role",
+                                    "status",
+                                    "jobId",
+                                    "roomId",
+                                    "nativeSessionId",
+                                    "nativeElapsedSeconds",
+                                    "errorCategory",
+                                    "errorAt",
+                                    "reason",
+                                )
                                 if k in event
                             },
                             ensure_ascii=False,

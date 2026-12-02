@@ -82,10 +82,12 @@ try {
     receipt.task = 'restored';
   } else {
     if (realMode) {
+      await page.locator('[data-testid="partner-name"]').fill('Chromium 真实伙伴');
+      await page.locator('[data-testid="create-partner"]').click();
       await page.waitForFunction(
-        () => (document.querySelector('#partners')?.textContent || '').trim().length > 0
-          && !document.querySelector('[data-testid="partners-empty"]'),
-        null, { timeout: 20_000 });
+        () => document.querySelector('#partners')?.textContent?.includes('Chromium 真实伙伴'),
+        null, { timeout: 60_000 });
+      receipt.partnerAdded = true;
     } else {
       await page.locator('[data-testid="partner-name"]').fill('合成伙伴 A');
       await page.locator('[data-testid="create-partner"]').click();
@@ -98,7 +100,13 @@ try {
     if (!nextAfterPartner.includes('建群')) throw new Error('guide did not advance to group step');
 
     await page.locator('[data-testid="group-name"]').fill('首个合成群');
-    await page.locator('[data-participant]').first().check();
+    if (realMode) {
+      await page.locator('[data-participant]').evaluateAll(
+        (nodes) => nodes.forEach((node) => { node.checked = false; }));
+      await page.locator('[data-participant]').last().check();
+    } else {
+      await page.locator('[data-participant]').first().check();
+    }
     await page.locator('[data-testid="create-group"]').click();
     await page.waitForFunction(
       () => document.querySelector('#groupTitle')?.textContent === '首个合成群',

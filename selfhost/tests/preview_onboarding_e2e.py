@@ -312,15 +312,18 @@ class PreviewOnboardingTest(unittest.TestCase):
         self.assertIn(marker, setup.get("realReplyText", ""), setup)
         self.assertEqual(setup.get("task"), "real-reply")
         self.assertTrue(setup["steps"]["task"])
-        receipt_path = self.profile / "logs" / "runner-1-receipt.jsonl"
         deadline = time.monotonic() + 30
         receipt_rows = []
+        receipt_paths = []
         while time.monotonic() < deadline:
-            if receipt_path.is_file():
-                receipt_rows = [json.loads(line) for line in receipt_path.read_text().splitlines()
-                                if line.strip()]
-                if any(row.get("status") == "completed" for row in receipt_rows):
-                    break
+            receipt_paths = sorted((self.profile / "logs").glob("runner-*-receipt.jsonl"))
+            receipt_rows = []
+            for path in receipt_paths:
+                receipt_rows.extend(json.loads(line) for line in path.read_text().splitlines()
+                                    if line.strip())
+            if any(row.get("status") == "completed" and row.get("model") ==
+                   "tencent-cloud/deepseek-v4.1-flash-1017[1m]" for row in receipt_rows):
+                break
             time.sleep(0.5)
         self.assertTrue(any(row.get("status") == "completed" and row.get("model") ==
                             "tencent-cloud/deepseek-v4.1-flash-1017[1m]"
@@ -328,7 +331,7 @@ class PreviewOnboardingTest(unittest.TestCase):
         artifacts = Path(os.environ.get("CINDY_ONBOARDING_ARTIFACTS") or self.base)
         artifacts.mkdir(mode=0o700, parents=True, exist_ok=True)
         kept_receipt = artifacts / "real-runner-receipt.jsonl"
-        kept_receipt.write_bytes(receipt_path.read_bytes())
+        kept_receipt.write_bytes(b"".join(path.read_bytes() for path in receipt_paths))
         self.stop()
         self.start()
         _, started2 = self.preview_for(self.profile, "status")

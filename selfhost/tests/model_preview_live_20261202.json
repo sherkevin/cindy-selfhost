@@ -1,0 +1,287 @@
+{
+  "schemaVersion": 1,
+  "test": "selfhost/tests/model_preview_live.py",
+  "observedDate": "2026-12-02",
+  "baseCommit": "4ca6d3c663756d03b5a68c4091533856950fcb85",
+  "scope": "One configured BYOK model through the native Claude Code headless CLI on Linux: health, one real Write tool action, same-session resume, transcript, and local loopback error probes. Not a provider-side identity attestation, not Codex/Pi model execution, and not desktop/mobile UI.",
+  "command": "CINDY_MODEL_PREVIEW_MODEL=<model> CINDY_MODEL_PREVIEW_TMP=<data3-tmp> CINDY_MODEL_PREVIEW_EVIDENCE=<evidence.json> python selfhost/tests/model_preview_live.py -v",
+  "startedAt": "2026-12-02T02:49:47Z",
+  "finishedAt": "2026-12-02T02:50:01Z",
+  "configSource": "ambient-env",
+  "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
+  "nativeBinary": "/home/dengkw/.local/bin/claude",
+  "verifierSha256": "81b1c2877d1a4e17f0d51008c29c853e3216745180f9b81c8bba787f42f72cd6",
+  "python": "3.12.16",
+  "exitCode": 0,
+  "report": {
+    "schemaVersion": 1,
+    "tool": "cindy-selfhost-model-preview",
+    "startedAt": "2026-12-02T02:49:47Z",
+    "finishedAt": "2026-12-02T02:50:01Z",
+    "engine": "claude-code",
+    "binary": {
+      "present": true,
+      "path": "/home/dengkw/.local/bin/claude",
+      "resolvedPath": "/media/data3/dengkw/runtime/ai-stack/bin/claude",
+      "symlink": true,
+      "native": true,
+      "version": "2.1.312 (Claude Code)"
+    },
+    "provider": {
+      "engine": "claude-code",
+      "providerId": "ambient-env",
+      "providerName": "Ambient Claude Code BYOK provider",
+      "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
+      "source": "ambient-env",
+      "endpoint": {
+        "kind": "loopback-http",
+        "scheme": "http",
+        "originSha256": "eba96daec9d7342c"
+      },
+      "credential": {
+        "kind": "auth_token",
+        "source": "env:ANTHROPIC_AUTH_TOKEN",
+        "present": true
+      },
+      "contextWindow": null,
+      "forcedModelEnvKeys": [
+        "ANTHROPIC_MODEL",
+        "ANTHROPIC_SMALL_FAST_MODEL",
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+        "ANTHROPIC_DEFAULT_SONNET_MODEL",
+        "ANTHROPIC_DEFAULT_OPUS_MODEL"
+      ]
+    },
+    "isolation": {
+      "cleanEnvironment": true,
+      "freshClaudeConfigDir": true,
+      "workspace": "temporary per-run directory",
+      "settingsSources": "disabled; only disableAllHooks is passed",
+      "mcpServers": "none",
+      "defaultModelFallback": "disabled; alias/small-model env pinned to selected model",
+      "credentialWrittenToDisk": false
+    },
+    "checks": [
+      {
+        "name": "engineInspection",
+        "ok": true,
+        "detail": {
+          "engines": {
+            "claude-code": {
+              "binary": {
+                "present": true,
+                "path": "/home/dengkw/.local/bin/claude",
+                "resolvedPath": "/media/data3/dengkw/runtime/ai-stack/bin/claude",
+                "symlink": true,
+                "native": true,
+                "version": "2.1.312 (Claude Code)"
+              },
+              "upstreamAdapter": {
+                "path": "packages/maker-core/src/agents/claude-code/index.ts",
+                "present": true,
+                "sha256": "bda05f3765ab6f6be81519789a21b166d338d113a190d629a7f79d165bb86547",
+                "sizeBytes": 469476
+              }
+            },
+            "codex": {
+              "binary": {
+                "present": true,
+                "path": "/home/dengkw/.local/bin/codex",
+                "resolvedPath": "/media/data3/dengkw/projects/thesis/codexsession/codex-ssh-shared-wrapper.sh",
+                "symlink": true,
+                "native": false,
+                "version": "codex-cli 0.171.0"
+              },
+              "authStatus": "logged-in",
+              "upstreamAdapter": {
+                "path": "packages/maker-core/src/agents/codex/index.ts",
+                "present": true,
+                "sha256": "783ae6533c7359b416fdeaab2baae69b9bd9cec8d32964ab836f3336748cd0fc",
+                "sizeBytes": 863921
+              },
+              "modelCall": "not run (would use the paid default account model)"
+            },
+            "pi": {
+              "binary": {
+                "present": false,
+                "path": null,
+                "native": false,
+                "version": null
+              },
+              "upstreamAdapter": {
+                "path": "packages/maker-core/src/agents/pi/index.ts",
+                "present": true,
+                "sha256": "96a99662984a4280c66129bdfbbc9801e152af319e91bf645222fb9c0a158f17",
+                "sizeBytes": 543294
+              },
+              "modelCall": "not run (binary not installed)"
+            }
+          },
+          "durationMs": 248.3,
+          "modelCalls": "none (read-only inspection)"
+        }
+      },
+      {
+        "name": "health",
+        "ok": true,
+        "detail": {
+          "answerMatched": true,
+          "sessionId": "d7cb5749-3663-4772-8e3d-607d4f368127",
+          "modelIdentity": {
+            "match": "exact",
+            "configuredModel": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
+            "reportedModels": [
+              "tencent-cloud/deepseek-v4.1-flash-1017[1m]"
+            ],
+            "matchedModel": "tencent-cloud/deepseek-v4.1-flash-1017[1m]"
+          },
+          "numTurns": 1,
+          "costUsd": 0.004437000000000001,
+          "durationMs": 2343.7
+        }
+      },
+      {
+        "name": "toolAction",
+        "ok": true,
+        "detail": {
+          "tool": "Write",
+          "toolCalls": 1,
+          "toolTargetedNote": true,
+          "file": "note.txt",
+          "filePresent": true,
+          "fileContentMatches": true,
+          "fileSha256": "3b18020ad0700628397647610d5412a4cfebd4ed42085b259da0af2e194cff01",
+          "answerMatched": true,
+          "sessionId": "db997b43-5d52-4926-bb9b-cec70a42986e",
+          "modelIdentity": {
+            "match": "exact",
+            "configuredModel": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
+            "reportedModels": [
+              "tencent-cloud/deepseek-v4.1-flash-1017[1m]"
+            ],
+            "matchedModel": "tencent-cloud/deepseek-v4.1-flash-1017[1m]"
+          },
+          "numTurns": 2,
+          "costUsd": 0.012322,
+          "permissionDenials": 0,
+          "durationMs": 3316.5
+        }
+      },
+      {
+        "name": "resume",
+        "ok": true,
+        "detail": {
+          "sessionId": "db997b43-5d52-4926-bb9b-cec70a42986e",
+          "sameSession": true,
+          "nonceRecalled": true,
+          "modelIdentity": {
+            "match": "exact",
+            "configuredModel": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
+            "reportedModels": [
+              "tencent-cloud/deepseek-v4.1-flash-1017[1m]"
+            ],
+            "matchedModel": "tencent-cloud/deepseek-v4.1-flash-1017[1m]"
+          },
+          "numTurns": 1,
+          "costUsd": 0.019577,
+          "durationMs": 1956.9
+        }
+      },
+      {
+        "name": "transcript",
+        "ok": true,
+        "detail": {
+          "found": true,
+          "path": "projects/-media-data3-dengkw-projects-cindy-selfhost-work-verify-direct-claude-20261202-tmp-models-model-preview-live-0og5f9f8-cindy-model-preview-1c69e2f5-wkueai2e-workspace/db997b43-5d52-4926-bb9b-cec70a42986e.jsonl",
+          "sizeBytes": 41483,
+          "sha256": "be38c852feb7b698193a52cab732ab710779065316a7a720e33b08f367962204",
+          "noncePresent": true,
+          "writeToolPresent": true,
+          "workspaceTranscript": true,
+          "candidateCount": 1
+        }
+      },
+      {
+        "name": "providerError:unreachableEndpoints",
+        "ok": true,
+        "detail": {
+          "probe": "unreachableEndpoints",
+          "category": "unavailable",
+          "status": null,
+          "retryable": true,
+          "reselectHint": false,
+          "exitCode": 1,
+          "timedOut": false,
+          "durationMs": 989.5,
+          "detail": "API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)"
+        }
+      },
+      {
+        "name": "providerError:providerUnavailable",
+        "ok": true,
+        "detail": {
+          "probe": "providerUnavailable",
+          "category": "provider_unavailable",
+          "status": 503,
+          "retryable": true,
+          "reselectHint": false,
+          "exitCode": 1,
+          "timedOut": false,
+          "durationMs": 1500.9,
+          "detail": "API Error: 503 mock provider is temporarily unavailable. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway ([endpoint]).",
+          "mockRequests": 1
+        }
+      },
+      {
+        "name": "providerError:credentialRejected",
+        "ok": true,
+        "detail": {
+          "probe": "credentialRejected",
+          "category": "auth",
+          "status": 401,
+          "retryable": false,
+          "reselectHint": false,
+          "exitCode": 1,
+          "timedOut": false,
+          "durationMs": 971.0,
+          "detail": "Failed to authenticate. API Error: 401 invalid api key",
+          "mockRequests": 1
+        }
+      },
+      {
+        "name": "providerError:modelUnavailable",
+        "ok": true,
+        "detail": {
+          "probe": "modelUnavailable",
+          "category": "model_unavailable",
+          "status": 404,
+          "retryable": false,
+          "reselectHint": true,
+          "exitCode": 1,
+          "timedOut": false,
+          "durationMs": 1163.0,
+          "detail": "There's an issue with the selected model (tencent-cloud/deepseek-v4.1-flash-1017[1m]). It may not exist or you may not have access to it. Run --model to pick a different model.",
+          "mockRequests": 2
+        }
+      },
+      {
+        "name": "credentialLeakage",
+        "ok": true,
+        "detail": {
+          "occurrences": 0,
+          "scannedBytes": 44144,
+          "rawOutputsStored": false
+        }
+      }
+    ],
+    "limitations": [
+      "Only the claude-code engine was exercised against a configured provider.",
+      "Model identity comes from the native CLI modelUsage report; it is not provider-side attestation.",
+      "Provider error paths use loopback mocks and a closed loopback port; they consume no provider quota.",
+      "Codex/Pi model calls are not run: Codex would use a paid default account model and Pi is not installed.",
+      "Desktop/mobile model-picker UI, routing/balance and shared-provider flows remain outside this module."
+    ],
+    "ok": true
+  },
+  "stderrSummary": "model preview: PASS engine=claude-code model=tencent-cloud/deepseek-v4.1-flash-1017[1m] provider=ambient-env endpoint=loopback-http credential=redacted"
+}

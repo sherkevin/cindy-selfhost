@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "engine": "codex",
+  "date": "2026-12-02",
+  "binary": "native codex-cli 0.171.0 (codex-cockpit standalone ELF, isolated CODEX_HOME)",
+  "mode": "local deterministic Responses fixture; no provider account, no paid model, no tool call",
+  "existingHarness": "selfhost/tests/harness/codex_loopback.py",
+  "passed": true,
+  "result": {
+    "harness": "codex-cli 0.171.0",
+    "model": "local deterministic fixture",
+    "role": "Project lead",
+    "requestMarkerCounts": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "turns": [
+      {
+        "group": "A",
+        "operation": "seed",
+        "threadId": "01a234a5-2c2e-7142-9c8b-d1cc8dd7e094",
+        "ownMarkerOnly": true,
+        "fixtureMetadataFallbackWarnings": 1
+      },
+      {
+        "group": "B",
+        "operation": "seed",
+        "threadId": "01a234a5-2fc0-7000-83d2-a88f97a979aa",
+        "ownMarkerOnly": true,
+        "fixtureMetadataFallbackWarnings": 1
+      },
+      {
+        "group": "B",
+        "operation": "resume",
+        "threadId": "01a234a5-2fc0-7000-83d2-a88f97a979aa",
+        "ownMarkerOnly": true,
+        "fixtureMetadataFallbackWarnings": 1
+      },
+      {
+        "group": "A",
+        "operation": "resume",
+        "threadId": "01a234a5-2c2e-7142-9c8b-d1cc8dd7e094",
+        "ownMarkerOnly": true,
+        "fixtureMetadataFallbackWarnings": 1
+      }
+    ],
+    "toolCalls": 0
+  },
+  "notes": [
+    "The PATH codex entry is a shared-account wrapper script; the native ELF was passed explicitly.",
+    "Each group owns its thread id and resumes the same thread; the fixture server has no cross-request memory.",
+    "Model metadata fallback warnings are expected for the synthetic fixture name."
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "deepseek-preview",
+  "name": "Authorized DeepSeek preview",
+  "engine": "claude-code",
+  "providerId": "deepseek-authorized",
+  "providerName": "Authorized DeepSeek gateway",
+  "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
+  "allowedModels": [
+    "tencent-cloud/deepseek-v4.1-flash-1017[1m]"
+  ],
+  "env": {
+    "ANTHROPIC_BASE_URL": "https://<private-gateway>/...",
+    "ANTHROPIC_AUTH_TOKEN": "${ANTHROPIC_AUTH_TOKEN}"
+  }
+}

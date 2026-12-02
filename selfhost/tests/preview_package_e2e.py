@@ -20,6 +20,9 @@ import urllib.request
 import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "selfhost" / "chat"))
+from store import Store  # noqa: E402
+from supervisor import Supervisor  # noqa: E402
 PACKAGE = ROOT / "selfhost" / "deploy" / "preview_package.py"
 PYTHON = os.environ.get("CINDY_PREVIEW_PYTHON") or sys.executable
 
@@ -134,6 +137,8 @@ class PreviewPackageTest(unittest.TestCase):
                 "completed": connection.execute(
                     "SELECT count(*) FROM group_work WHERE status='completed'").fetchone()[0],
                 "rooms": connection.execute("SELECT count(*) FROM rooms").fetchone()[0],
+                "projects": connection.execute(
+                    "SELECT count(*) FROM control_projects").fetchone()[0],
             }
         finally:
             connection.close()
@@ -172,7 +177,15 @@ class PreviewPackageTest(unittest.TestCase):
         self.assertEqual(status["current"], "0.1.0-preview.1")
         smoke = self.init_profile()
         self.assertTrue(smoke["ok"], smoke)
+        store = Store(self.profile / "data" / "preview.sqlite")
+        try:
+            project = Supervisor(store).create_project(
+                smoke["actorId"], "Synthetic package project", [smoke["botActorId"]])
+        finally:
+            store.db.close()
+        self.assertTrue(project["projectId"])
         counts_before = self.database_counts()
+        self.assertEqual(counts_before["projects"], 1)
         self.assertGreaterEqual(counts_before["messages"], 2)
         self.assertGreaterEqual(counts_before["completed"], 1)
         groups = self.ui_groups()

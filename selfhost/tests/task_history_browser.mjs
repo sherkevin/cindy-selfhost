@@ -1,12 +1,14 @@
 // Browser acceptance for the original-Web task history, search and portable package.
 // Uses the original search box, export dialog and share-import wizard; no model call.
-// Prerequisites: running original-Web launcher on a provisioned profile, synthetic
-// accounts, a test SMTP sink, and pre-authenticated Host cookie files (AUTH_COOKIE_A /
-// AUTH_COOKIE_B) created through the normal session+email RPC. Environment:
-// REAL_E2E_ROOT, CINDY_WORKTREE, HOST_ORIGIN, PROFILE_DIR, ACCOUNT_EMAIL, SECOND_EMAIL,
-// MAIL_FILE, CHROME_BIN, AUTH_COOKIE_A, AUTH_COOKIE_B. It searches a real plan note,
-// exports and validates the portable JSON, imports it through Settings -> Task import,
-// rejects an unsupported format, checks refresh persistence and the second account.
+// Prerequisites: running original-Web launcher on a provisioned profile and synthetic
+// accounts. AUTH_COOKIE_A/AUTH_COOKIE_B are the Host cookie values created through the
+// normal session+email RPC (the test also supports a normal UI login when omitted).
+// Environment: REAL_E2E_ROOT, CINDY_WORKTREE, HOST_ORIGIN, PROFILE_DIR, ACCOUNT_EMAIL,
+// SECOND_EMAIL, MAIL_FILE, CHROME_BIN, AUTH_COOKIE_A, AUTH_COOKIE_B. It searches a real
+// plan note, exports and validates the portable JSON, imports it through Settings ->
+// Task import, rejects an unsupported format, and checks refresh and the second account.
+// Supported package: cindy.web-task/1 JSON. Binary/encrypted .cshare and unknown JSON
+// schemas are rejected; the Web entry marks these as unsupported.
 import fs from 'node:fs'; import path from 'node:path';
 const ROOT=process.env.REAL_E2E_ROOT, WT=process.env.CINDY_WORKTREE, HOST=process.env.HOST_ORIGIN,
   PROFILE=process.env.PROFILE_DIR, EMAIL=process.env.ACCOUNT_EMAIL, SECOND=process.env.SECOND_EMAIL,

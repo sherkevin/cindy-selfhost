@@ -29,6 +29,10 @@
 }
 ```
 
+## 操作员 CLI
+
+面向普通操作员的 `preview.mjs file targets/list/preview/download/verify/info` 流程见 [`FILE-WORKFLOW.zh-CN.md`](FILE-WORKFLOW.zh-CN.md)。该 CLI 复用本桥，并把不同完整性证据区分为已知期望摘要、仅本机落盘比对和源元数据变化。
+
 ## 自测
 
 ```sh

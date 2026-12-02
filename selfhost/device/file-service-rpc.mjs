@@ -271,6 +271,7 @@ export class RelayFileServiceStream {
     this.error = new Set();
     this.dead = false;
     this.closeInfo = null;
+    this.failure = null;
     if (!this.sendPush(this.to, { channel: FS_RPC_CTL, session: this.sessionId, kind: 'open' }, this)) {
       setTimeout(() => this.remoteError(new FileServiceError('NOT_CONNECTED', 'device link is not connected')), 0);
     }
@@ -337,6 +338,10 @@ export class RelayFileServiceStream {
   remoteError(error) {
     if (this.dead) return;
     this.dead = true;
+    this.failure = {
+      code: error?.code ?? 'CHANNEL_ERROR',
+      message: error instanceof Error ? error.message : String(error),
+    };
     for (const cb of this.error) cb(error instanceof Error ? error : new Error(String(error)));
     this.error.clear();
     this.remoteClose({ code: 1006, signal: null, reason: 'CHANNEL_ERROR' });
@@ -421,6 +426,8 @@ export async function downloadOriginalFile({
     if (!Number.isSafeInteger(stat.size) || stat.size < 0 || stat.size > maxTransferBytes) {
       throw new FileServiceError('FILE_TOO_LARGE', `file is ${stat.size} bytes, limit is ${maxTransferBytes}`);
     }
+    if (!Number.isFinite(stat.mtimeMs)) throw new FileServiceError('BAD_RESPONSE', 'stat returned no mtime');
+    const initial = { size: stat.size, mtimeMs: stat.mtimeMs };
     const hash = createHash('sha256');
     const parts = [];
     let offset = 0;
@@ -433,6 +440,9 @@ export async function downloadOriginalFile({
         offset,
         length,
       });
+      if (chunk.size !== initial.size || chunk.mtimeMs !== initial.mtimeMs) {
+        throw new FileServiceError('SOURCE_CHANGED', 'source size or mtime changed during download; no destination was written');
+      }
       const bytes = Buffer.from(chunk.dataBase64 ?? '', 'base64');
       if (bytes.length === 0 || bytes.length > length || offset + bytes.length > stat.size) {
         throw new FileServiceError('INTEGRITY_MISMATCH', 'daemon returned an out-of-range chunk');
@@ -443,6 +453,10 @@ export async function downloadOriginalFile({
       if (++chunks > 65536) throw new FileServiceError('INTEGRITY_MISMATCH', 'too many chunks');
     }
     if (offset !== stat.size) throw new FileServiceError('INTEGRITY_MISMATCH', 'download ended before declared size');
+    const finalStat = await client.request('stat', { workdir: FS_RPC_WORKDIR_SENTINEL, relPath });
+    if (finalStat.type !== 'file' || finalStat.size !== initial.size || finalStat.mtimeMs !== initial.mtimeMs) {
+      throw new FileServiceError('SOURCE_CHANGED', 'source changed after the last chunk; no destination was written');
+    }
     const sha256 = hash.digest('hex');
     if (expectSha256 && sha256 !== expectSha256) {
       throw new FileServiceError('INTEGRITY_MISMATCH', 'downloaded bytes do not match the expected SHA-256');
@@ -454,7 +468,22 @@ export async function downloadOriginalFile({
       { size: stat.size, sha256 },
       receiveRootReal,
     );
-    return { size: stat.size, sha256, chunks, destination: written.destination };
+    return {
+      size: stat.size,
+      sha256,
+      chunks,
+      destination: written.destination,
+      source: { size: initial.size, mtimeMs: initial.mtimeMs, metadataStableDuringRead: true, snapshotGuarantee: false },
+      integrity: {
+        mode: expectSha256 ? 'expected_sha256' : 'local_only',
+        expectedSha256: expectSha256 ?? null,
+        localSha256: sha256,
+        localCopyVerified: true,
+        caveat: expectSha256
+          ? 'The expected digest was supplied by the operator; the original daemon has no source-signed manifest.'
+          : 'Only received bytes and the local written copy were compared; the original daemon has no source-signed manifest.',
+      },
+    };
   } finally {
     client.dispose();
   }

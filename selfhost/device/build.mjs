@@ -181,6 +181,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const here = path.dirname(fileURLToPath(import.meta.url));
   const entries = {
     worker: path.resolve(here, 'worker.mjs'),
+    'file-cli': path.resolve(here, 'file-cli.mjs'),
     smoke: path.resolve(here, '..', 'tests', 'device_preview.mjs'),
     discovery: path.resolve(here, '..', 'tests', 'device_preview_discovery.mjs'),
   };

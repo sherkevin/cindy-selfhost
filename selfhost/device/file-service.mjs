@@ -57,6 +57,20 @@ function positiveInteger(value, fallback) {
 }
 
 /**
+ * Create and canonicalize a receiveDir at an operator-controlled time.  The
+ * returned canonical path is later compared with the descriptor opened at write
+ * time, so path changes during receipt fail closed.  Never accepts the filesystem
+ * root.
+ */
+export async function prepareReceiveRoot(receiveDir) {
+  const input = path.resolve(receiveDir);
+  await mkdir(input, { recursive: true, mode: 0o700 });
+  const real = await realpath(input);
+  if (real === path.parse(real).root) throw new FileServiceError('BAD_REQUEST', 'receiveDir may not be the filesystem root');
+  return real;
+}
+
+/**
  * Truncate a UTF-8 string to at most maxBytes bytes without splitting a code
  * point.  The returned content always re-encodes to <= maxBytes bytes.
  */
@@ -130,11 +144,7 @@ export class ScopedFileService {
     await mkdir(this.config.workdir, { recursive: true, mode: 0o700 });
     // Prepare receiveDir once at worker start, then pin its canonical path for
     // the lifetime of the worker.  Receipt never recursively creates paths.
-    await mkdir(this.config.receiveDir, { recursive: true, mode: 0o700 });
-    this.config.receiveRootReal = await realpath(this.config.receiveDir);
-    if (this.config.receiveRootReal === path.parse(this.config.receiveRootReal).root) {
-      throw new FileServiceError('BAD_REQUEST', 'receiveDir may not be the filesystem root');
-    }
+    this.config.receiveRootReal = await prepareReceiveRoot(this.config.receiveDir);
     const info = await this.rpc('handshake', { clientSchemaVersion: FILE_SERVICE_SCHEMA_VERSION });
     if (info?.schemaVersion !== FILE_SERVICE_SCHEMA_VERSION) {
       throw new Error(`file-service schema ${info?.schemaVersion} does not match ${FILE_SERVICE_SCHEMA_VERSION}`);

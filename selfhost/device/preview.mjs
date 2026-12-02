@@ -210,7 +210,7 @@ async function commandBuild(args) {
     upstream: path.resolve(args.upstream),
     deps: path.resolve(args.deps),
     out: path.resolve(args.out),
-    entries: { worker: path.join(HERE, 'worker.mjs') },
+    entries: { worker: path.join(HERE, 'worker.mjs'), 'file-cli': path.join(HERE, 'file-cli.mjs') },
     log: (line) => process.stderr.write(line + '\n'),
   });
   process.stdout.write(JSON.stringify(metadata, null, 2) + '\n');
@@ -418,6 +418,19 @@ async function commandRevoke(args) {
   process.stdout.write(JSON.stringify(result.body, null, 2) + '\n');
 }
 
+async function commandFile(args, rest) {
+  if (!args.work) fail('usage: preview.mjs file <targets|list|preview|download|verify|info> --work <dir> --controller <device> ...');
+  const cli = path.join(path.resolve(args.work), 'dist', 'file-cli.mjs');
+  try {
+    await readFile(cli);
+  } catch {
+    fail(`missing ${cli}; run preview.mjs build first`);
+  }
+  const child = spawn(process.execPath, [cli, ...rest], { stdio: 'inherit' });
+  const code = await new Promise((resolve) => child.once('exit', (value) => resolve(value ?? 1)));
+  process.exitCode = code;
+}
+
 async function main() {
   const [command, ...rest] = process.argv.slice(2);
   const args = parseArgs(rest);
@@ -429,7 +442,8 @@ async function main() {
   if (command === 'approve') return commandApprove(args);
   if (command === 'revoke') return commandRevoke(args);
   if (command === 'token') return commandToken(args);
-  fail(`usage: preview.mjs <build|up|down|status|pair|approve|revoke|token> ...`);
+  if (command === 'file') return commandFile(args, rest);
+  fail(`usage: preview.mjs <build|up|down|status|pair|approve|revoke|token|file> ...`);
 }
 
 await main();

@@ -1,0 +1,80 @@
+{
+  "date": "2026-12-02",
+  "package": "single-project Git worktree review, rework, merge or abandon (checked-out merge and protected abandon)",
+  "previousCandidate": "39e10ac47750792a4cc14d86a0e42e35f1083a33",
+  "baseline": "2dddbd58e81221c92c48e44486487ff2aad1506f",
+  "defectsFixed": [
+    "merge only moved the main ref, leaving the checked-out main file stale and a staged reverse modification in the index",
+    "abandon force-removed a worktree containing uncommitted/untracked in-progress edits",
+    "reviewer identity was a free-form --reviewer string instead of the existing project reviewer grant"
+  ],
+  "changes": [
+    "manage merge: when the main branch is checked out, run git merge --ff-only so the checked-out files and index become the accepted revision; unrelated uncommitted, staged and untracked content is preserved; related local edits return MAINLINE_DIRTY and leave the original file/branch/state; bare or unchecked-out main uses a compare-and-swap ref update and returns checkedOut=false",
+    "manage abandon: inspect the delivery worktree, return WORKTREE_DIRTY with the path and a save action when uncommitted/untracked edits exist, and require explicit --discard; only the delivery worktree is removed, never the main ref/workspace or other worktrees",
+    "identities: init/merge/abandon resolve the existing manager grant; commit/write resolve the developer's existing runner grant and must match the delivery developer; review resolves the existing reviewer grant and records reviewerId/Name/Kind, never a free-form name",
+    "interruption recovery: commit adopts a worktree HEAD that landed before the record; merge adopts a main ref already at the accepted commit and completes the record; duplicate operation IDs settle once",
+    "two projects, room/project records and old delivery/supervisor modules remain compatible; docs updated with the real CLI, upstream reuse and recovery instructions"
+  ],
+  "tests": {
+    "worktree": {
+      "module": "test_worktree_delivery",
+      "tests": 4,
+      "passed": 4,
+      "failed": 0,
+      "seconds": 48.563,
+      "names": [
+        "test_checked_out_merge_updates_main_and_preserves_local_work",
+        "test_related_local_edit_is_refused_and_retry_succeeds",
+        "test_abandon_protects_in_progress_edits_and_supports_discard",
+        "test_role_identities_two_projects_and_interruption_recovery"
+      ]
+    },
+    "oldDelivery": {
+      "modules": [
+        "test_delivery",
+        "test_supervisor"
+      ],
+      "tests": 9,
+      "passed": 9,
+      "failed": 0,
+      "seconds": 92.794
+    }
+  },
+  "assertions": [
+    "after merge git show main:brief.md and the checked-out repo/brief.md both contain the accepted revision; git status has no staged or unstaged brief.md reverse change",
+    "unrelated staged (A  staged.txt), untracked (?? untracked.txt) and uncommitted local notes survive the merge",
+    "a related local edit to brief.md makes merge return MAINLINE_DIRTY, leaves the local file and main ref unchanged, keeps the delivery open, and a new operation succeeds after the edit is restored",
+    "abandon on a worktree with an untracked draft returns WORKTREE_DIRTY and keeps the draft; explicit --discard removes it; the main ref and local notes stay; a duplicate operation returns the same receipt and a new one is DELIVERY_NOT_OPEN",
+    "the developer runner grant must match the delivery developer; the independent reviewer grant records reviewerId/Name/Kind; the manager grant is refused for review",
+    "two projects and deliveries stay independent; a fresh process continues an open delivery; a worktree commit and an already-moved main ref are reconciled after simulated interruption; existing project/room records remain readable"
+  ],
+  "evidence": {
+    "worktreeLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/worktree-delivery-turn14b.log",
+    "oldDeliveryLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/worktree-old-delivery-turn14.log",
+    "operatorJourneyReceipt": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/worktree-operator-journey/receipt.json"
+  },
+  "notRun": [
+    "remote Git push or fetch",
+    "real desktop or phone UI",
+    "real model acceptance of the new Git worktree flow (the flow is a local fixed CLI)"
+  ],
+  "boundary": "local synthetic Git repositories and loopback SQLite only; fixed server-side Git operations, no shell, arbitrary Git arguments or model-generated commands; merge updates the checked-out main only when that branch is checked out, otherwise it updates the ref and reports checkedOut=false; no remote, no credentials, no real user data, no other worktree or shared service touched",
+  "operatorJourney": {
+    "script": "selfhost/tests/harness/worktree_operator_journey.py",
+    "result": "PASS",
+    "mergeCode": 0,
+    "mainCommitContainsAcceptedRevision": true,
+    "mainCheckoutContainsAcceptedRevision": true,
+    "localNotesStillPresent": true,
+    "statusAfterMerge": [
+      "?? .cindy-worktrees/",
+      "?? local-notes.txt"
+    ],
+    "reviewerNameFromGrant": "Reviewer Journey",
+    "abandonCode": 1,
+    "abandonError": "WORKTREE_DIRTY",
+    "draftSurvived": true,
+    "discardState": "abandoned",
+    "discardRemovedWorktree": true
+  }
+}

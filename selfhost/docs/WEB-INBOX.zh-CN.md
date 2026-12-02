@@ -31,6 +31,33 @@
 - 网页只能修改自己的收件箱状态，不能创建 runner 授权或读取任何令牌。伙伴关联仍走
   `original-web.py link-partner` 的操作员显式授权流程。
 
+## 从任务回到来源群与详情
+
+- 点击收件箱里的任务行（标题等非按钮区域）会在原版群页打开该任务：地址是
+  `#/bots/groups/<room>?messageId=<来源消息>`，群时间线定位到来源消息，安排卡显示实际请求、
+  步骤/当前阶段；真实计划补充来自 `plans.comment` 的 `note_message_ids`，无关群公告不会成为
+  任何任务的进展。群内消息可在详情中阅读，但列表的进展只取计划请求/步骤/真实计划补充。
+- 返回用浏览器返回或继续使用侧栏；收件箱模式与筛选条件保持不变。刷新、重新登录和重启入口后，
+  任务与来源仍可再次打开。
+- 两个同名任务用群 + 计划区分；行 id 为 `web-plan:<room>:<plan>`，点击各自进入自己的来源群，
+  不会串群。
+- 任务行预览只显示计划自身的状态/步骤和真实计划补充（例如 `补充：…`）；即使群里只有一个计划，
+  普通群消息或公告也不会被当成该任务的进展。
+- 只有仍能读取来源群的登录账号能看到详情和来源。非成员或已退群时原版群页显示稳定的
+  “无法加载这个群聊”提示；来源消息较旧或不可用时，浏览器给出可见提示“只能打开来源群”，并按群
+  打开而不伪造 `messageId`。本机缓存和待同步操作按账号分开。
+- 打开/返回/发送普通进展消息不会启动 Agent，也不会改变计划的执行状态或下发新任务。
+
+## 复用与许可
+
+本功能复用 Cindy v0.1.150 的原版 renderer 与组件（仓库根 `LICENSE`，Apache-2.0）：任务列表/
+收件箱 `apps/desktop/src/renderer/features/cc-agent/sidebar/TaskInbox.tsx`、任务行
+`SessionCard.tsx`/`SessionItem.tsx`、任务菜单 `SessionTaskMenu.tsx`、群聊与来源定位
+`apps/desktop/src/renderer/features/bots/BotGroupChatView.tsx`（其 `?messageId=` 跳转）、计划卡
+`apps/host/src/selfhost-web-groups.mjs` 投影的 `cindy.plan`。Host/自托管桥在
+`apps/host/src/selfhost-web-inbox.mjs`、`selfhost-web-groups.mjs` 和 `apps/web/shim.js` 中做
+最小适配；没有新增依赖，也没有分发闭源二进制或凭据。
+
 ## 验证
 
 ```sh
@@ -49,3 +76,21 @@ REAL_E2E_ROOT=... CINDY_WORKTREE=... HOST_ORIGIN=... PROFILE_DIR=... ROOM_ID=...
 ACCOUNT_EMAIL=... SECOND_EMAIL=... MAIL_FILE=... CHROME_BIN=... BOT_ID=... \
 node selfhost/tests/task_inbox_browser.mjs
 ```
+
+S02/S09 完整浏览器用例（同群两个同名任务、真实计划补充、无关公告、较旧来源、置顶/稍后/归档、
+第二窗口、同一浏览器换号与整套重启）：
+
+```sh
+REAL_E2E_ROOT=... CINDY_WORKTREE=... HOST_ORIGIN=... PROFILE_DIR=... ACCOUNT_EMAIL=... \
+SECOND_EMAIL=... MAIL_FILE=... CHROME_BIN=... BOT_ID=... PYTHON_BIN=... LAUNCHER=... \
+BACKEND_REPO=... SMTP_PORT=... node selfhost/tests/task_inbox_progress_browser.mjs
+```
+
+本机实测（2026-12-02，同一提交）：同一群的两个同名任务中，只有 A 的行预览显示
+`补充：NOTE-A 真实计划补充…`（来自 `plans.comment` 的真实 `note_message_ids`），B 没有；
+无关群公告既不在 A 也不在 B 的预览中。点击 A/B 分别定位到同一群各自的 `?messageId=` 来源。
+较旧来源（来源消息早于一页 100 条）任务显示可见提示并按群打开、不带伪造消息 id。
+A 置顶、B 稍后一小时、D 归档均通过可见控件完成；第二窗口看到相同任务；
+同一浏览器清除 A 的配对会话后 B 登录为空且打开该群得到“无法加载这个群聊”；
+整套入口重启并 A 重新登录后，A 的置顶、真实补充与来源、B 的稍后、D 的归档全部保留。
+执行前后 `group_work` 行数均为 0（没有隐式 Agent 任务或模型调用）。运行上面的浏览器验收后，可在指定的证据目录查看测试记录和截图。

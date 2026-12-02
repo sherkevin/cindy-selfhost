@@ -37,7 +37,11 @@ function planPreview(plan) {
   const steps = Array.isArray(plan.steps) ? plan.steps : [];
   const current = steps.find((step) => step.position === plan.currentStep);
   const label = current?.botName || plan.organizerName || '';
-  return [plan.status, label, current?.task].filter(Boolean).join(' · ');
+  const notes = plan.latestNoteText
+    ? '补充：' + plan.latestNoteText
+    : (Array.isArray(plan.noteMessageIds) && plan.noteMessageIds.length
+      ? '补充 ' + plan.noteMessageIds.length : '');
+  return [plan.status, label, current?.task, notes].filter(Boolean).join(' · ');
 }
 
 export function sessionRow({ plan, room, accountId, approvedModel, state, now }) {
@@ -83,6 +87,9 @@ export function sessionRow({ plan, room, accountId, approvedModel, state, now })
     snoozedAt: meta.snoozedAt || null,
     roomId: room.id,
     planId: plan.id,
+    sourceMessageId: plan.sourceMessageId || null,
+    sourceAvailable: Boolean(plan.sourceAvailable),
+    noteCount: Array.isArray(plan.noteMessageIds) ? plan.noteMessageIds.length : 0,
     planStatus: plan.status,
     planRevision: plan.revision,
     latestPlanNote: plan.latestNoteId ?? null,
@@ -96,7 +103,10 @@ export function buildTasks({ groups, accountId, approvedModel, state, now = Date
   const allowedRooms = new Set();
   for (const room of Array.isArray(groups) ? groups : []) {
     allowedRooms.add(room.id);
-    for (const plan of Array.isArray(room.plans) ? room.plans : []) {
+    const plans = Array.isArray(room.plans) ? room.plans : [];
+    for (const plan of plans) {
+      // Only the plan's own request/steps/note_message_ids are progress. An unrelated
+      // room message is never attributed to a task, even when the room has one plan.
       const row = sessionRow({ plan, room, accountId, approvedModel, state, now });
       tasks.push(row);
       seen.add(row.id);
@@ -123,6 +133,8 @@ export function buildTasks({ groups, accountId, approvedModel, state, now = Date
       latestPlanNote: meta.latestPlanNote ?? null,
       planRevision: meta.planRevision,
       roomId: parsed.roomId, planId: parsed.planId, planStatus: meta.planStatus || 'done',
+      sourceMessageId: meta.sourceMessageId || null, sourceAvailable: false,
+      noteCount: meta.noteCount || 0,
     });
   }
   return tasks;
@@ -193,6 +205,9 @@ export function applyPatch({ task, meta = {}, patch, now = Date.now() }) {
   next.roomName = task?.projectName || meta.roomName || '';
   next.planStatus = task?.planStatus || meta.planStatus || '';
   next.updatedAt = new Date(now).toISOString();
+  next.sourceMessageId = meta.sourceMessageId || task?.sourceMessageId || null;
+  next.sourceAvailable = task?.sourceAvailable ?? meta.sourceAvailable ?? false;
+  next.noteCount = task?.noteCount ?? meta.noteCount ?? 0;
   if (task?.createdAt) next.createdAt = task.createdAt;
   return next;
 }

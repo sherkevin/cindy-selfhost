@@ -1407,6 +1407,35 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       return job;
     }
     window.addEventListener('online', () => { void flushInboxQueue(); });
+    // A Web task lives in an original group plan. Clicking its row opens that exact
+    // group at the plan's source message (or the room when the source is gone); the
+    // original plan card and timeline are the task detail, so there is no fallback UI.
+    const openInboxTask = (event) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey
+          || event.shiftKey || event.altKey) return;
+      const target = event.target instanceof Element ? event.target : null;
+      const row = target?.closest('[data-session-id^="web-plan:"]');
+      if (!row) return;
+      if (target.closest('button, a, input, textarea, select, [role="menuitem"], [role="menu"], [contenteditable="true"]')) return;
+      const id = row.getAttribute('data-session-id') || '';
+      const parsed = /^web-plan:([0-9a-f-]{36}):([\w-]{1,128})$/i.exec(id);
+      if (!parsed) return;
+      const owner = inboxOwner();
+      const task = owner ? cachedTasks(owner).find((item) => item.id === id) : null;
+      event.preventDefault();
+      event.stopPropagation();
+      const query = task?.sourceAvailable && task?.sourceMessageId
+        ? '?messageId=' + encodeURIComponent(task.sourceMessageId) : '';
+      if (task && task.sourceAvailable === false) {
+        setTimeout(() => {
+          try {
+            window.alert('这条任务的来源消息较早或已不可用，当前只能打开来源群；请在群内向上翻阅或使用搜索。');
+          } catch {}
+        }, 0);
+      }
+      location.hash = '#/bots/groups/' + parsed[1] + query;
+    };
+    window.addEventListener('click', openInboxTask, true);
     // Read-only execution association status for this account's partners. The operator CLI
     // creates the grant; the page only renders the resulting state and the exact next command.
     const executionStatus=async()=>{

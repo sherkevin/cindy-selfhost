@@ -6,12 +6,16 @@ import { accountState, applyPatch, buildTasks, parseTaskId, rememberOperation, s
 
 const room = { id: '11111111-1111-4111-8111-111111111111', name: 'Synthetic room' };
 const planA = { id: 'plan-a', request: 'First synthetic task', status: 'proposed', kind: 'plan',
+  sourceMessageId: 'source-a', sourceAvailable: true, noteMessageIds: [],
   steps: [{ position: 1, botName: 'Partner', task: 'Do A' }], currentStep: 1,
   createdAt: 1000, updatedAt: 2000 };
 const planB = { id: 'plan-b', request: 'Second synthetic task', status: 'running', kind: 'plan',
   steps: [{ position: 1, botName: 'Partner', task: 'Do B' }], currentStep: 1,
   createdAt: 3000, updatedAt: 4000 };
 const groups = [{ ...room, plans: [planA, planB] }];
+const single = { id: '22222222-2222-4222-8222-222222222222', name: 'Single room',
+  plans: [{ ...planA, latestNoteText: '真实计划补充', noteMessageIds: ['note-1'] }],
+  lastMessage: { preview: 'unrelated-announcement', createdAt: '2026-12-02T11:59:00.000Z' } };
 const now = Date.parse('2026-12-02T12:00:00.000Z');
 const accountA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const accountB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -28,9 +32,16 @@ assert.equal(rows[0].status, 'active');
 assert.equal(rows[0].pinnedAt, null);
 assert.equal(rows[0].snoozedUntil, null);
 assert.equal(rows[0].model, 'model-x');
+assert.equal(rows[0].sourceMessageId, 'source-a');
+assert.equal(rows[0].sourceAvailable, true);
+assert.equal(rows[0].noteCount, 0);
 
 assert.equal(parseTaskId(rows[0].id).planId, 'plan-a');
 assert.equal(parseTaskId('web-plan:nope'), null);
+const singleRows = buildTasks({ groups: [single], accountId: accountA, approvedModel: 'model-x',
+  state: { tasks: {} }, now });
+assert.match(singleRows[0].preview, /真实计划补充/);
+assert.doesNotMatch(singleRows[0].preview, /unrelated-announcement/);
 assert.equal(validatePatch({ status: 'archived' }), null);
 assert.equal(validatePatch({ status: 'deleted' }), 'INVALID_PARAMS');
 assert.equal(validatePatch({ pinnedAt: -1 }), 'INVALID_PARAMS');

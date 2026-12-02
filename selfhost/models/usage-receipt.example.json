@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "synthetic-receipt-0001",
+  "accountId": "synthetic-account-a",
+  "partnerId": "synthetic-partner-a",
+  "projectId": "synthetic-project-a",
+  "taskId": "synthetic-task-a",
+  "roundId": "round-1",
+  "engine": "claude-code",
+  "providerId": "deepseek",
+  "billingSource": "provider",
+  "model": "deepseek-flash",
+  "at": "2026-12-02T10:00:00Z",
+  "modelUsage": {
+    "deepseek-flash": {
+      "inputTokens": 1200,
+      "outputTokens": 240,
+      "cacheReadInputTokens": 300,
+      "cacheCreationInputTokens": 40,
+      "costUSD": 0.00042
+    }
+  },
+  "turnUsageDetails": {
+    "inputTokens": 1200,
+    "outputTokens": 240,
+    "cacheReadTokens": 300,
+    "cacheCreateTokens": 40,
+    "totalTokens": 1780,
+    "perModelTokens": [
+      {
+        "model": "deepseek-flash",
+        "inputTokens": 1200,
+        "outputTokens": 240,
+        "cacheReadTokens": 300,
+        "cacheCreateTokens": 40
+      }
+    ]
+  }
+}

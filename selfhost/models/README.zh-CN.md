@@ -25,15 +25,20 @@
 | `health-observations.example.json` | 健康观测输入示例（available/unavailable）。 |
 | `disabled-models.example.json` | 独立停用轴示例。 |
 | `prices.example.json` | 独立用户参考价覆盖示例。 |
+| `usage_ledger.py` | S08 收据级模型用量/成本账本：真实回执字段、幂等导入、按账号/伙伴/项目/任务/模型/引擎/币种查询、价格快照。 |
+| `usage_ledger_cli.py` | S08 稳定 JSON CLI（`import/list/summary/show/prices`）；无网络、无模型调用。 |
+| `USAGE-LEDGER.zh-CN.md` | 回执格式、价格/币种/缺失值语义、持久化/去重/重启、复用与边界。 |
+| `usage-receipt.example.json` | 合成 S08 回执行示例（无凭证/消息/私有路径）。 |
 | `verify_model.py` | 操作员可直接运行的深度验证工具。默认做健康检查、真实工具动作、同会话续聊、本地错误路径和引擎检查。 |
 | `config.example.json` | 原生 Claude Code settings 模板；凭证只写 `${DEEPSEEK_API_KEY}` 引用，不含任何真实密钥。 |
 | `profile.example.json` | 私有 profile 模板（接口 v1）；默认模型与 `allowedModels` 精确固定到已授权 DeepSeek 模型。 |
 | `INTERFACE.zh-CN.md` | 稳定私有接口契约：配置、CLI、Python API、错误码、会话/状态和安全边界。 |
 | `../tests/model_preview_config.py` | 无网络的聚焦单元测试（34 项）。 |
 | `../tests/model_preview_engine.py` | 无网络的 profile/引擎/服务/CLI 测试（23 项）。 |
-| `../tests/model_preview_operator.py` | 无网络的 operator launch/restart、严格 pin、隔离和 artifact 测试（18 项）。 |
+| `../tests/model_preview_operator.py` | 无网络的 operator launch/restart、严格 pin、隔离和 artifact 测试（20 项）。 |
 | `../tests/model_preview_metadata.py` | 无网络的 M08 优先级/身份/价格/健康/停用/CLI 测试（38 项）。 |
 | `../tests/model_preview_local_models.py` | loopback 合成服务的 M04 发现/选择/快照/探针测试（37 项）。 |
+| `../tests/model_preview_usage_ledger.py` | S08 回执导入/查询/重复/价格变化/脱敏测试（20 项）。 |
 | `../tests/model_preview_live.py` | `verify_model.py` 的一次完整真实模型集成测试；无配置时自动跳过。 |
 | `../tests/model_preview_interface.py` | start/resume、配置拒绝和脱敏的真实集成测试。 |
 | `../tests/model_preview_operator_live.py` | launch + 新进程 restart、缺失环境、隔离和脱敏的真实集成测试。 |
@@ -130,6 +135,19 @@ python selfhost/models/model_cli.py catalog \
 ```
 
 优先级从低到高：preset 回退 → 固定 provider 目录 → 供应商观察 → 带 reason 的强制修正 → 用户 `baseModels` → 用户 provider patch → `perAgent`。每行输出 context/maxOutput/status/price 等字段的来源；缺字段为 `null`/`unknown`。健康状态只接受调用方观测（`available`/`unavailable`/`unknown`）；没有观测就是 `unknown`，不伪造时间或成功。停用是独立轴，不覆盖已观测健康值。同名供应商/模型按 `providerId:modelId` 分开，不按显示名合并。详见 [METADATA.zh-CN.md](METADATA.zh-CN.md)。
+
+## 任务用量与成本账本（S08）
+
+原生 `model_cli` 结果或执行端回执可通过同一产品 CLI 落到本地 SQLite 账本，按账号、伙伴、项目、任务、模型、引擎和原始币种核对：
+
+```sh
+python selfhost/models/usage_ledger_cli.py import   --ledger /data3/.../usage-ledger.sqlite   --receipt /data3/.../usage-receipt.json --price /data3/.../prices.json
+python selfhost/models/usage_ledger_cli.py list --ledger /data3/.../usage-ledger.sqlite   --account acct-a --task task-1 --model deepseek-flash
+python selfhost/models/usage_ledger_cli.py summary --ledger /data3/.../usage-ledger.sqlite
+python selfhost/models/usage_ledger_cli.py prices --ledger /data3/.../usage-ledger.sqlite
+```
+
+缺失价格、缺失 token、订阅/赠送和不同币种分别显示，未知值不写 0；同一回执 ID/轮次重复导入只记一次。格式、幂等、价格快照、许可与边界见 [USAGE-LEDGER.zh-CN.md](USAGE-LEDGER.zh-CN.md)。
 
 ## 本地模型发现与选择（M04）
 

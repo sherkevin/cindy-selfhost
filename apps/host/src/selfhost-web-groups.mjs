@@ -229,13 +229,29 @@ function planStep(step, members) {
   };
 }
 
-function planView(plan, self, members, roomRole) {
+function planView(plan, self, members, roomRole, messages = []) {
   const canManage = plan.creator_id === self || roomRole === 'owner' || roomRole === 'admin';
   return {
     id: plan.id,
     revision: plan.revision,
     status: plan.status,
     latestNoteId: plan.note_message_ids?.at(-1) ?? null,
+    noteMessageIds: Array.isArray(plan.note_message_ids) ? plan.note_message_ids : [],
+    latestNoteText: (() => {
+      const ids = Array.isArray(plan.note_message_ids) ? plan.note_message_ids : [];
+      for (let index = ids.length - 1; index >= 0; index -= 1) {
+        const found = messages.find((message) => (message.id || message.messageId) === ids[index]);
+        const text = typeof found?.content === 'string' ? found.content
+          : Array.isArray(found?.content)
+            ? found.content.filter((block) => block?.type === 'text').map((block) => block.text).join('')
+            : found?.preview;
+        if (typeof text === 'string' && text.trim()) return text.trim().slice(0, 120);
+      }
+      return '';
+    })(),
+    sourceMessageId: plan.source_message_id ?? null,
+    sourceAvailable: Boolean(plan.source_message_id) && messages.some(
+      (message) => (message.id || message.messageId) === plan.source_message_id && !message.deleted),
     request: typeof plan.request === 'string' ? plan.request : (plan.request_text || ''),
     organizerBotId: plan.organizer_id,
     organizerName: memberName(members, plan.organizer_id),
@@ -283,7 +299,8 @@ function project(snapshot, latest, self, limit, plans = []) {
     .sort((a, b) => a.sequence - b.sequence);
   const last = rows.at(-1);
   const mainRead = (snapshot.reads || []).find((r) => r.thread_key === 'main');
-  const projectedPlans = (plans || []).map((plan) => planView(plan, self, members, room.role));
+  const projectedPlans = (plans || []).map((plan) => planView(plan, self, members, room.role,
+      latest || []));
   const openPlan = (plans || []).map(openPlanView).find(Boolean) ?? null;
   return {
     selfhostCursor: snapshot.cursor,

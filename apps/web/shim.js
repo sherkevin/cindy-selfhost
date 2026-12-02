@@ -1301,6 +1301,52 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
         if(result.ok) emit('maker.onBotGroupChanged',{groupId:args[0].groupId,change:'message'});
         return result;
       },
+      // Partners (owned companions) and groups. The renderer's partner/group surfaces call
+      // these directly; each one is a documented Chat Server route (selfhost-web-groups.mjs).
+      'maker.createBotGroup':(args)=>call('createGroup',args),
+      'maker.updateBotGroup':(args)=>call('updateGroup',args),
+      'maker.ownedBots':()=>call('ownedBots'),
+      // Partner roster: the Desktop renderer reads the same profile rows from its local
+      // database; on the self-hosted server they are the account's bot actors.
+      'localDb.bots.list':async()=>{
+        const result=await call('ownedBots');
+        return result.ok ? result.bots.map(bot=>({
+          id:bot.actorId,name:bot.name,description:'',avatar:bot.avatar||'🤖',
+          avatarColor:'violet',enabled:true,status:'active',skills:[],capabilities:{},createdAt:0,
+        })) : [];
+      },
+      'localDb.bots.get':async args=>{
+        const result=await call('getPartner',[args?.[0]]);
+        return result.ok ? result.partner : null;
+      },
+      'localDb.bots.create':async args=>{
+        const result=await call('createPartner',[args?.[0]??{}]);
+        if(!result.ok) throw Object.assign(new Error(result.errorCode||'CREATE_FAILED'),{code:result.errorCode});
+        return result.partner;
+      },
+      'localDb.bots.update':async args=>{
+        const result=await call('updatePartner',[args?.[0]??{}]);
+        if(!result.ok) throw Object.assign(new Error(result.errorCode||'UPDATE_FAILED'),{code:result.errorCode});
+        return result.partner;
+      },
+      // 分工: start / dismiss / continue / retry a plan, and edit one proposed step.
+      'maker.startBotGroupPlan':(args)=>call('planAction',[{...(args[0]??{}),action:'start'}]),
+      'maker.dismissBotGroupPlan':(args)=>call('planAction',[{...(args[0]??{}),action:'dismiss'}]),
+      'maker.continueBotGroupPlan':(args)=>call('planAction',[{...(args[0]??{}),action:'continue'}]),
+      'maker.retryBotGroupPlan':(args)=>call('planAction',[{...(args[0]??{}),action:'retry'}]),
+      'maker.editBotGroupPlanStep':(args)=>call('planAction',[args[0]??{}]),
+      'maker.chatServer.status':()=>call('status'),
+      'maker.chatServer.ownedBots':()=>call('ownedBots'),
+      'maker.chatServer.manage':(args)=>call('manage',args),
+      'maker.chatServer.mask':(args)=>call('mask',args),
+      'maker.chatServer.mentions':(args)=>call('mentions',args),
+      'maker.chatServer.thread':(args)=>call('thread',args),
+      'maker.chatServer.followThread':(args)=>call('followThread',args),
+      'maker.chatServer.reply':(args)=>call('reply',args),
+      'maker.chatServer.react':(args)=>call('react',args),
+      'maker.chatServer.reactors':(args)=>call('reactors',args),
+      'maker.chatServer.readers':()=>Promise.resolve({ok:false,errorCode:'UNSUPPORTED_CAPABILITY'}),
+      'maker.chatServer.refreshProfile':()=>call('refreshProfile'),
     });
   }
   window.electronAPI = makeNode('');

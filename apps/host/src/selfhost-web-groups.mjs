@@ -1,10 +1,144 @@
-/** Text-only view of the self-hosted chat API, in the upstream Desktop group's presentation shape. */
+/**
+ * Text-only view of the self-hosted chat API, in the upstream Desktop group's presentation shape.
+ *
+ * The browser client reuses the Desktop renderer unchanged, so this adapter is the single place
+ * where the self-hosted Chat Server's JSON becomes `BotGroupDetail` / `BotGroupMessageView`
+ * (packages/maker-shared/src/botGroupChat.ts). It projects the task cards the group product
+ * posts — a plan's 安排卡 (`cindy.plan`), a teammate's task card (`cindy.task`) and its live
+ * revision — plus the plan list, so the native task/partner surfaces render server state instead
+ * of an empty list. Unknown cards stay out of the text body; they are never silently flattened.
+ *
+ * Everything here is a projection over the server's documented routes; no state is invented.
+ */
 const idPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const roomPath = (id) => {
   if (!idPattern.test(id)) throw new Error('INVALID_GROUP_ID');
   return '/v1/conversations/' + id;
 };
+const isObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const cardData = (block) => (isObject(block) && isObject(block.data) ? block.data : null);
+const cardWithNamespace = (blocks, namespace, revision) =>
+  (Array.isArray(blocks) ? blocks : []).find(
+    (block) => isObject(block) && block.type === 'card' && block.namespace === namespace
+      && (revision === undefined || block.schemaRevision === revision),
+  );
+
+const TASK_STATES = ['started', 'waiting', 'completed', 'failed', 'cancelled', 'timed-out'];
+const LIVE_TASK_STATES = ['running', 'waiting', 'idle', 'failed'];
+const clip = (text, max) => {
+  const value = String(text ?? '').replace(/\s+/g, ' ').trim();
+  if (value.length <= max) return value;
+  let end = max - 1;
+  const high = value.charCodeAt(end - 1);
+  if (high >= 0xd800 && high <= 0xdbff) end -= 1;
+  return value.slice(0, end) + '…';
+};
+const safeUrl = (value) =>
+  typeof value === 'string' && /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/\d+$/.test(value)
+    ? value : undefined;
+
+/** `cindy.task` revision 1: an independent background task started from the group. */
+function readTaskCard(block) {
+  const data = cardData(block);
+  if (!data || !isObject(data.meta) || data.meta.role !== 'delegation-request') return null;
+  if (typeof data.state !== 'string' || !TASK_STATES.includes(data.state)) return null;
+  if (typeof data.title !== 'string') return null;
+  if (data.summary !== undefined && typeof data.summary !== 'string') return null;
+  return {
+    meta: data.meta,
+    state: data.state,
+    title: clip(data.title, 120),
+    ...(data.summary ? { summary: clip(data.summary, 400) } : {}),
+  };
+}
+
+/** `cindy.task` revision 2: an ordinary task opened from a group request. */
+function readLiveTaskCard(block) {
+  const data = cardData(block);
+  if (!data) return null;
+  if (typeof data.taskId !== 'string' || !/^[\w-]{1,128}$/.test(data.taskId)) return null;
+  if (data.deviceId !== null && (typeof data.deviceId !== 'string' || !/^[\w.:-]{1,128}$/.test(data.deviceId))) return null;
+  if (typeof data.state !== 'string' || !LIVE_TASK_STATES.includes(data.state)) return null;
+  if (typeof data.title !== 'string' || typeof data.requesterName !== 'string' || typeof data.botName !== 'string') return null;
+  const prUrl = safeUrl(data.prUrl);
+  return {
+    taskId: data.taskId,
+    deviceId: data.deviceId,
+    title: clip(data.title, 120),
+    state: data.state,
+    requesterName: clip(data.requesterName, 80),
+    botName: clip(data.botName, 80),
+    ...(prUrl ? { prUrl } : {}),
+    ...(typeof data.summary === 'string' && clip(data.summary, 80) ? { summary: clip(data.summary, 80) } : {}),
+  };
+}
+
+/** `cindy.quote` revision 1: 引用回复. */
+function readQuoteCard(block) {
+  const data = cardData(block);
+  if (!data) return null;
+  if (typeof data.messageId !== 'string' || typeof data.authorName !== 'string'
+    || (data.authorKind !== 'user' && data.authorKind !== 'bot')
+    || typeof data.excerpt !== 'string') return null;
+  return {
+    messageId: data.messageId,
+    authorName: data.authorName,
+    authorKind: data.authorKind,
+    excerpt: data.excerpt,
+    attachmentCount: Number.isInteger(data.attachmentCount) ? data.attachmentCount : 0,
+    ...(typeof data.attachmentName === 'string' ? { attachmentName: data.attachmentName } : {}),
+    sequence: typeof data.seq === 'string' && /^\d+$/.test(data.seq) ? Number(data.seq) : null,
+    ...(data.originalDeleted === true ? { originalDeleted: true } : {}),
+  };
+}
+
+/** `cindy.work-record` revision 1: a public locator for one execution's private process. */
+function readProcessCard(block) {
+  const data = cardData(block);
+  if (!data || !['groupId', 'executionId', 'sessionId', 'clientId'].every(
+    (key) => typeof data[key] === 'string' && data[key].length > 0 && data[key].length <= 500)) return null;
+  return {
+    groupId: data.groupId,
+    executionId: data.executionId,
+    sessionId: data.sessionId,
+    clientId: data.clientId,
+    ...(typeof data.deviceId === 'string' && data.deviceId ? { deviceId: data.deviceId } : {}),
+    ...(typeof data.durationMs === 'number' && data.durationMs >= 0 ? { durationMs: data.durationMs } : {}),
+  };
+}
+
+const memberName = (members, id) => {
+  const row = members.find((m) => m.id === id);
+  return row ? row.displayName || row.name : '';
+};
+
+/** The profile row `normalizeDbProfile` (renderer/features/bots/botStore.ts) expects. */
+function partnerRow(actor, local) {
+  const avatar = actor.avatar || local?.avatar || '🤖';
+  return {
+    id: actor.id,
+    name: actor.name,
+    description: typeof local?.description === 'string' ? local.description : '',
+    avatar,
+    avatarColor: typeof local?.avatarColor === 'string' ? local.avatarColor : 'violet',
+    enabled: actor.disabled !== true,
+    hiddenAt: null,
+    pinnedAt: null,
+    failureReason: null,
+    needsAttention: false,
+    status: actor.disabled ? 'archived' : 'active',
+    skills: [],
+    capabilities: {},
+    canonicalSessionId: local?.canonicalSessionId,
+    homeDir: null,
+    lastMessagePreview: null,
+    lastMessageAt: null,
+    lastMessageRole: null,
+    createdAt: 0,
+  };
+}
+
 function member(m, self) {
   return {
     botId: m.id,
@@ -18,40 +152,130 @@ function member(m, self) {
     actorKind: m.kind,
     ownerActorId: m.ownerActorId,
     ownerName: m.ownerName,
+    homeDeviceId: m.homeDeviceId ?? null,
+    groupAvatar: m.groupAvatar ?? null,
+    guestAccess: m.guestAccess,
+    accessRevision: m.accessRevision,
+    ...(m.assistant ? { assistant: true } : {}),
     isSelf: m.id === self,
     isOwned: m.ownerActorId === self,
   };
 }
-function message(m, self) {
+
+/** Text the reader sees: text blocks only; cards render through their own fields. */
+function messageText(blocks) {
+  return (Array.isArray(blocks) ? blocks : [])
+    .filter((block) => isObject(block) && block.type === 'text' && typeof block.text === 'string')
+    .map((block) => block.text)
+    .join('\n');
+}
+
+function message(m, self, members) {
+  const blocks = Array.isArray(m.content) ? m.content : [];
+  const planCard = cardWithNamespace(blocks, 'cindy.plan');
+  const planData = cardData(planCard);
+  const task = blocks.map(readTaskCard).find(Boolean) ?? null;
+  const liveTask = blocks.map(readLiveTaskCard).find(Boolean) ?? null;
+  const quote = readQuoteCard(cardWithNamespace(blocks, 'cindy.quote', 1));
+  const process = readProcessCard(cardWithNamespace(blocks, 'cindy.work-record', 1));
+  const author = members.find((row) => row.id === m.authorId);
+  const liveMember = members.find((row) => row.id === m.authorId);
+  const mentionsAll = m.mentionsAll === true || m.mentionAudience === 'humans' || m.mentionAudience === 'everyone';
+  const allBots = m.mentionAudience === 'bots' || m.mentionAudience === 'everyone';
   return {
     id: m.id,
     sequence: Number(m.seq),
     serverSequence: String(m.seq),
     kind: 'message',
-    authorKind: m.author?.kind === 'bot' ? 'bot' : 'user',
-    authorName: m.author?.name || '',
+    authorKind: m.author?.kind === 'bot' ? 'bot' : (m.author?.kind === 'system' ? 'system' : 'user'),
+    authorName: m.author?.name || (author ? author.displayName || author.name : ''),
     authorBotId: m.authorId,
     isSelf: m.authorId === self,
-    content: (m.content || [])
-      .filter((b) => b.type === 'text')
-      .map((b) => b.text)
-      .join('\n'),
-    mentions: { all: false, botIds: m.mentions || [] },
+    content: messageText(blocks),
+    mentions: { all: mentionsAll, ...(allBots ? { allBots: true } : {}), botIds: Array.isArray(m.mentions) ? m.mentions : [] },
     noticeCode: null,
-    planId: null,
+    planId: typeof planData?.planId === 'string' ? planData.planId : null,
     files: [],
     attachments: [],
+    ...(quote ? { quote } : {}),
+    ...(task ? { task } : {}),
+    ...(process ? { process } : {}),
+    ...(liveTask ? {
+      liveTask: {
+        ...liveTask,
+        ...(liveMember?.ownerActorId === self ? { openable: true } : {}),
+        ...(liveTask.deviceId === null ? { here: true } : {}),
+      },
+    } : {}),
+    reactions: Array.isArray(m.reactions) ? m.reactions : [],
     createdAt: Date.parse(m.createdAt),
-    threadRootId: m.threadRootId,
+    threadRootId: m.threadRootId ?? null,
     replyCount: m.replyCount || 0,
+    ...(m.deleted ? { deleted: true } : {}),
+    ...(m.actingFor ? { actingFor: m.actingFor } : {}),
   };
 }
-function project(snapshot, latest, self, limit) {
+
+function planStep(step, members) {
+  return {
+    position: step.position,
+    botId: step.botId,
+    botName: step.botName || memberName(members, step.botId),
+    task: step.task,
+    status: step.status,
+    resultMessageId: step.resultMessageId ?? null,
+    ...(step.activeExecution ? { executionId: step.activeExecution.id, executionStatus: step.activeExecution.status } : {}),
+  };
+}
+
+function planView(plan, self, members, roomRole) {
+  const canManage = plan.creator_id === self || roomRole === 'owner' || roomRole === 'admin';
+  return {
+    id: plan.id,
+    revision: plan.revision,
+    status: plan.status,
+    organizerBotId: plan.organizer_id,
+    organizerName: memberName(members, plan.organizer_id),
+    steps: (plan.steps || []).map((step) => planStep(step, members)),
+    currentStep: plan.current_step ?? null,
+    workDir: null,
+    branch: null,
+    kind: plan.kind,
+    canManage,
+    canStop: plan.creator_id === self,
+    canAdd: canManage,
+    ...(plan.supportsPendingSkip ? { supportsPendingSkip: true } : {}),
+    createdAt: Date.parse(plan.created_at),
+    updatedAt: Date.parse(plan.updated_at),
+  };
+}
+
+function openPlanView(plan) {
+  if (!['proposed', 'running', 'waiting'].includes(plan.status)) return null;
+  const steps = plan.steps || [];
+  const current = plan.current_step;
+  const step = current === null || current === undefined ? null : steps[current];
+  return {
+    id: plan.id,
+    status: plan.status,
+    currentStep: current ?? null,
+    stepCount: steps.length,
+    currentBotName: step?.botName ?? null,
+    currentStepStatus: step?.status ?? null,
+    kind: plan.kind,
+  };
+}
+
+function project(snapshot, latest, self, limit, plans = []) {
   const room = snapshot.room;
+  const members = snapshot.members || [];
   const rows = latest
-    .map((m) => message(m, self))
+    .map((m) => message(m, self, members))
     .sort((a, b) => a.sequence - b.sequence);
   const last = rows.at(-1);
+  const mainRead = (snapshot.reads || []).find((r) => r.thread_key === 'main');
+  const projectedPlans = (plans || []).map((plan) => planView(plan, self, members, room.role));
+  const openPlan = (plans || []).map(openPlanView).find(Boolean) ?? null;
   return {
     selfhostCursor: snapshot.cursor,
     id: room.id,
@@ -67,16 +291,24 @@ function project(snapshot, latest, self, limit) {
     revision: room.revision,
     organizerBotId: null,
     projectDir: null,
-    members: snapshot.members.map((m) => member(m, self)),
+    supportsGroupProject: false,
+    supportsGroupAssistant: true,
+    assistantEnabled: room.assistant === true,
+    supportsNotificationSettings: true,
+    ...(mainRead?.notification_scope
+      ? { notificationMode: mainRead.muted ? 'none' : mainRead.notification_scope, notificationModeInherited: false }
+      : {}),
+    ...(room.allow_member_invites === undefined ? {} : { allowMemberInvites: room.allow_member_invites }),
+    members: members.map((m) => member(m, self)),
     speakingBotIds: [],
     planningBotId: null,
-    openPlan: null,
+    openPlan,
     lastMessage: last
       ? {
           messageId: last.id,
           authorKind: last.authorKind,
           authorName: last.authorName,
-          preview: last.content,
+          preview: last.content || last.task?.title || last.liveTask?.title || '',
           isSelf: last.isSelf,
           createdAt: last.createdAt,
           threadRootId: last.threadRootId,
@@ -88,81 +320,396 @@ function project(snapshot, latest, self, limit) {
     hasMoreBefore: rows.length === limit && rows[0]?.sequence > 1,
     pageOldestSequence: rows[0]?.sequence,
     pageNewestSequence: rows.at(-1)?.sequence,
-    readSequence:
-      snapshot.reads?.find((r) => r.thread_key === 'main')?.read_seq || '0',
+    readSequence: mainRead?.read_seq || '0',
     round: { status: 'idle', speakers: [], canStop: false, canContinue: false },
-    plans: [],
+    plans: projectedPlans,
   };
 }
+
+/** Server errors answer `{error:{code}}`; the Desktop client reads a stable code. */
+function failure(error) {
+  const code = typeof error?.code === 'string' ? error.code : 'INTERNAL';
+  return { ok: false, errorCode: code, message: error instanceof Error ? error.message : 'Chat action failed' };
+}
+
+async function plansFor(request, room) {
+  try {
+    return await request(roomPath(room) + '/plans');
+  } catch {
+    // A server without the plans route keeps the group readable; the task list stays empty.
+    return [];
+  }
+}
+
 export async function groupAction(action, args, account, request) {
   const limit = 100;
-  if (action === 'groups') {
-    const all = [];
-    let after = '';
-    do {
-      const page = await request(
-        '/v1/conversations?limit=100&after=' + encodeURIComponent(after),
-      );
-      for (const room of page) {
-        const snap = await request(roomPath(room.id) + '/snapshot');
-        all.push(project(snap, snap.messages, account.id, limit));
-      }
-      const next = page.at(-1)?.id;
-      if (page.length < 100) break;
-      if (!next || next === after) throw new Error('INVALID_CURSOR');
-      after = next;
-    } while (true);
-    return { ok: true, groups: all };
-  }
-  if (action === 'group') {
-    const [id, options] = args;
-    const path = roomPath(id),
-      snap = await request(path + '/snapshot');
-    const before = options?.beforeSequence;
-    if (before !== undefined && (!Number.isSafeInteger(before) || before < 1))
-      throw new Error('INVALID_CURSOR');
-    const rows =
-      before === undefined
-        ? snap.messages
-        : await request(
-            path + '/messages?before=' + before + '&limit=' + limit,
-          );
-    return { ok: true, group: project(snap, rows, account.id, limit) };
-  }
-  if (action === 'send') {
-    const [input] = args;
-    if (
-      !input ||
-      typeof input.text !== 'string' ||
-      !input.text.trim() ||
-      !input.clientId ||
-      !Array.isArray(input.mentions?.botIds) ||
-      input.mentions.all ||
-      input.mentions.allBots ||
-      input.attachments?.length ||
-      input.division ||
-      input.quote
-    )
-      return { ok: false, errorCode: 'UNSUPPORTED_CAPABILITY' };
-    const posted = await request(
-      roomPath(input.groupId) + '/messages',
-      'POST',
-      {
+  const self = account.id;
+  try {
+    if (action === 'groups') {
+      const all = [];
+      let after = '';
+      do {
+        const page = await request(
+          '/v1/conversations?limit=100&after=' + encodeURIComponent(after),
+        );
+        for (const room of page) {
+          const snap = await request(roomPath(room.id) + '/snapshot');
+          const plans = await plansFor(request, room.id);
+          all.push(project(snap, snap.messages, self, limit, plans));
+        }
+        const next = page.at(-1)?.id;
+        if (page.length < 100) break;
+        if (!next || next === after) throw new Error('INVALID_CURSOR');
+        after = next;
+      } while (true);
+      return { ok: true, groups: all };
+    }
+    if (action === 'group') {
+      const [id, options] = args;
+      const path = roomPath(id),
+        snap = await request(path + '/snapshot');
+      const before = options?.beforeSequence;
+      if (before !== undefined && (!Number.isSafeInteger(before) || before < 1))
+        throw new Error('INVALID_CURSOR');
+      const rows =
+        before === undefined
+          ? snap.messages
+          : await request(
+              path + '/messages?before=' + before + '&limit=' + limit,
+            );
+      const plans = await plansFor(request, id);
+      return { ok: true, group: project(snap, rows, self, limit, plans) };
+    }
+    if (action === 'send') {
+      const [input] = args;
+      if (
+        !input ||
+        typeof input.text !== 'string' ||
+        !input.clientId ||
+        !Array.isArray(input.mentions?.botIds) ||
+        input.attachments?.length ||
+        input.quote
+      )
+        return { ok: false, errorCode: 'UNSUPPORTED_CAPABILITY' };
+      const mentions = input.mentions.botIds;
+      const all = input.mentions.all === true;
+      const allBots = input.mentions.allBots === true;
+      const body = {
         operationId: input.clientId,
         content: [{ type: 'text', text: input.text }],
-        mentions: input.mentions.botIds,
-      },
-    );
-    return { ok: true, messageId: posted.id };
+        mentions,
+        ...(all || allBots
+          ? { mentionsAll: true, mentionAudience: all && allBots ? 'everyone' : allBots ? 'bots' : 'humans' }
+          : {}),
+      };
+      // 「+」→ 安排分工 asks for an arrangement; the self-hosted server records the hold and
+      // answers it through plans, exactly as the pinned client expects.
+      if (input.division) body.deferExecution = true;
+      const posted = await request(roomPath(input.groupId) + '/messages', 'POST', body);
+      return { ok: true, messageId: posted.id };
+    }
+    if (action === 'reply') {
+      const [input] = args;
+      const posted = await request(roomPath(input.groupId) + '/messages', 'POST', {
+        operationId: input.clientId,
+        content: [{ type: 'text', text: input.text }],
+        mentions: input.mentions?.botIds ?? [],
+        threadRootId: input.rootId,
+      });
+      return { ok: true, messageId: posted.id };
+    }
+    if (action === 'read') {
+      const [input] = args;
+      const posted = await request(roomPath(input.groupId) + '/read', 'POST', {
+        operationId: crypto.randomUUID(),
+        readSeq: input.readSeq,
+        threadRootId: input.threadRootId || null,
+      });
+      return { ok: true, ...posted };
+    }
+    if (action === 'createGroup') {
+      const [input] = args;
+      const posted = await request('/v1/conversations', 'POST', {
+        kind: 'group',
+        operationId: input.operationId || crypto.randomUUID(),
+        name: input.name,
+        participants: input.botIds,
+      });
+      return { ok: true, groupId: posted.id };
+    }
+    if (action === 'updateGroup') {
+      const [input] = args;
+      const patch = { operationId: input.operationId || crypto.randomUUID() };
+      for (const [from, to] of [
+        ['name', 'name'], ['topic', 'topic'], ['description', 'description'],
+        ['replyMode', 'responseMode'], ['speakingMode', 'speakingMode'],
+        ['allowMemberInvites', 'allowMemberInvites'], ['archived', 'archived'],
+        ['expectedRevision', 'expectedRevision'],
+      ]) {
+        if (input[from] !== undefined) patch[to] = input[from];
+      }
+      return { ok: true, ...(await request(roomPath(input.groupId), 'PATCH', patch)) };
+    }
+    if (action === 'ownedBots') {
+      const actors = await request('/v1/actors');
+      return {
+        ok: true,
+        bots: (Array.isArray(actors) ? actors : [])
+          .filter((actor) => actor.kind === 'bot')
+          .map((actor) => ({
+            actorId: actor.id,
+            botId: actor.externalId || actor.id,
+            name: actor.name,
+            avatar: actor.avatar ?? null,
+            homeDeviceId: actor.homeDeviceId ?? null,
+          })),
+      };
+    }
+    // Partner management (B01): the renderer reads the same profile rows the Desktop's local
+    // database projects. The Chat Server's actors are the partners; profile name/avatar live
+    // in actor_profiles and the home computer in actors.home_device.
+    if (action === 'createPartner') {
+      const [input] = args;
+      const actor = await request('/v1/actors', 'POST', {
+        kind: 'bot',
+        externalId: String(input.id),
+        name: input.name,
+        operationId: 'create-partner:' + input.id,
+      });
+      if (typeof input.description === 'string' && input.description) {
+        // Description has no server field yet; it stays a client-side profile value.
+      }
+      return { ok: true, partner: partnerRow(actor) };
+    }
+    if (action === 'getPartner') {
+      const [botId] = args;
+      const actors = await request('/v1/actors');
+      const actor = (Array.isArray(actors) ? actors : []).find((row) => row.kind === 'bot' && row.id === botId);
+      if (!actor) return { ok: false, errorCode: 'NOT_FOUND' };
+      return { ok: true, partner: partnerRow(actor) };
+    }
+    if (action === 'updatePartner') {
+      const [input] = args;
+      const actors = await request('/v1/actors');
+      const actor = (Array.isArray(actors) ? actors : []).find((row) => row.kind === 'bot' && row.id === input.id);
+      if (!actor) return { ok: false, errorCode: 'NOT_FOUND' };
+      let updated = actor;
+      if (typeof input.name === 'string') {
+        updated = await request('/v1/actors/' + input.id + '/profile', 'POST', {
+          name: input.name, avatar: actor.avatar ?? null, avatarSource: null,
+        });
+      }
+      if (input.enabled !== undefined) {
+        await request('/v1/actors/' + input.id, 'PATCH', {
+          homeDeviceId: actor.homeDeviceId ?? null,
+          expectedHomeDeviceId: actor.homeDeviceId ?? null,
+          disabled: input.enabled === false,
+        });
+        const actorsAfter = await request('/v1/actors');
+        updated = (Array.isArray(actorsAfter) ? actorsAfter : []).find((row) => row.id === input.id) ?? updated;
+      }
+      return { ok: true, partner: partnerRow(updated) };
+    }
+    if (action === 'status') {
+      // A paired browser reaches this only after the Host verified the account against the
+      // server; the group routes themselves answer the connected check.
+      return { enabled: true, connected: true, personalMask: true };
+    }
+    if (action === 'manage') {
+      const [input] = args;
+      const groupId = input?.groupId;
+      const operationId = input?.operationId || crypto.randomUUID();
+      const type = input?.action?.type;
+      if (!idPattern.test(String(groupId ?? '')) || typeof type !== 'string') {
+        return { ok: false, errorCode: 'INVALID_PARAMS' };
+      }
+      if (type === 'read') {
+        // The renderer names a message; the read cursor is a sequence.
+        const target = await request(roomPath(groupId) + '/messages/' + input.action.messageId);
+        const posted = await request(roomPath(groupId) + '/read', 'POST', {
+          operationId, readSeq: Number(target.seq), threadRootId: null,
+        });
+        return { ok: true, ...posted };
+      }
+      if (type === 'notifications') {
+        return {
+          ok: true,
+          ...(await request(roomPath(groupId) + '/read', 'POST', {
+            operationId, readSeq: 0, notificationMode: input.action.mode,
+          })),
+        };
+      }
+      if (type === 'update') {
+        const patch = { operationId };
+        for (const key of [
+          'name', 'topic', 'description', 'expectedRevision', 'responseMode',
+          'speakingMode', 'allowMemberInvites', 'assistant',
+        ]) {
+          if (input.action[key] !== undefined) patch[key] = input.action[key];
+        }
+        return { ok: true, ...(await request(roomPath(groupId), 'PATCH', patch)) };
+      }
+      if (type === 'nickname') {
+        await request(roomPath(groupId) + '/nickname', 'POST', {
+          operationId, actorId: input.action.actorId, nickname: input.action.nickname,
+        });
+        return { ok: true };
+      }
+      if (type === 'member') {
+        const body = { operationId, actorId: input.action.actorId, action: input.action.action };
+        if (input.action.role !== undefined) body.role = input.action.role;
+        await request(roomPath(groupId) + '/members', 'POST', body);
+        return { ok: true };
+      }
+      if (type === 'transfer') {
+        await request(roomPath(groupId) + '/transfer', 'POST', {
+          operationId, actorId: input.action.actorId,
+        });
+        return { ok: true };
+      }
+      if (type === 'botAccess') {
+        await request(roomPath(groupId) + '/bot-access', 'POST', {
+          operationId,
+          actorId: input.action.actorId,
+          access: input.action.access,
+          expectedRevision: input.action.expectedRevision,
+        });
+        return { ok: true };
+      }
+      if (type === 'dissolve') {
+        return {
+          ok: true,
+          ...(await request(roomPath(groupId) + '/dissolve', 'POST', {
+            operationId, expectedRevision: input.action.expectedRevision,
+          })),
+        };
+      }
+      if (type === 'archive') {
+        return {
+          ok: true,
+          ...(await request(roomPath(groupId), 'PATCH', {
+            operationId, expectedRevision: input.action.expectedRevision, archived: input.action.archived,
+          })),
+        };
+      }
+      if (type === 'assistantDevice') {
+        return {
+          ok: true,
+          ...(await request(roomPath(groupId) + '/assistant-device', 'POST', {
+            operationId, deviceId: input.action.deviceId,
+          })),
+        };
+      }
+      // avatar / hide / retryAttachment / cancelAssistantDeviceWait are not served by this
+      // server version; refuse with a stable code instead of pretending the write happened.
+      return { ok: false, errorCode: 'UNSUPPORTED_CAPABILITY' };
+    }
+    if (action === 'planAction') {
+      const [input] = args;
+      // The Desktop renderer's plan input carries no revision; the server requires the
+      // revision the caller saw, so read the plan first (one round trip, same transaction).
+      let revision = input.expectedRevision;
+      if (!Number.isInteger(revision)) {
+        const rows = await request(roomPath(input.groupId) + '/plans?ids=' + encodeURIComponent(input.planId));
+        revision = Array.isArray(rows) ? rows[0]?.revision : undefined;
+      }
+      const body = {
+        operationId: input.operationId || crypto.randomUUID(),
+        action: input.action,
+        expectedRevision: revision,
+      };
+      if (input.position !== undefined) body.position = input.position;
+      if (input.botId !== undefined) body.botId = input.botId;
+      if (input.executionId !== undefined) body.executionId = input.executionId;
+      return { ok: true, plan: await request(roomPath(input.groupId) + '/plans/' + input.planId, 'POST', body) };
+    }
+    if (action === 'planComment') {
+      const [input] = args;
+      const posted = await request(roomPath(input.groupId) + '/plans/' + input.planId + '/messages', 'POST', {
+        operationId: input.operationId || crypto.randomUUID(),
+        content: [{ type: 'text', text: input.text }],
+      });
+      return { ok: true, messageId: posted.id };
+    }
+    if (action === 'executionControl') {
+      const [input] = args;
+      const posted = await request(
+        roomPath(input.groupId) + '/executions/' + input.executionId + '/control'
+          + (input.runEpoch === undefined ? '' : '?runEpoch=' + encodeURIComponent(input.runEpoch)),
+        'POST',
+        { operationId: input.operationId || crypto.randomUUID(), action: input.action },
+      );
+      return { ok: true, ...posted };
+    }
+    if (action === 'mask') {
+      const [input] = args;
+      if (input?.action) {
+        return {
+          ok: true,
+          state: await request(roomPath(input.groupId) + '/mask', 'POST', {
+            ...input.action,
+            operationId: input.operationId || crypto.randomUUID(),
+          }),
+        };
+      }
+      return { ok: true, state: await request(roomPath(input.groupId) + '/mask') };
+    }
+    if (action === 'mentions') {
+      const [input] = args;
+      if (input?.history) {
+        const query = new URLSearchParams({ limit: '50' });
+        if (input.before) query.set('before', input.before);
+        const page = await request(roomPath(input.groupId) + '/mentions?' + query);
+        return { ok: true, mentions: page.mentions || [], hasMore: page.hasMore === true, ...(page.original ? { original: page.original } : {}) };
+      }
+      const posted = await request(roomPath(input.groupId) + '/mentions/read', 'POST', {
+        operationId: input.operationId || crypto.randomUUID(),
+        readIds: input.readIds || [],
+      });
+      return { ok: true, ...posted };
+    }
+    if (action === 'reactors') {
+      const [input] = args;
+      const rows = await request(
+        roomPath(input.groupId) + '/messages/' + input.messageId + '/reactions?emoji=' + encodeURIComponent(input.emoji),
+      );
+      return { ok: true, reactors: Array.isArray(rows) ? rows : [] };
+    }
+    if (action === 'react') {
+      const [input] = args;
+      await request(roomPath(input.groupId) + '/messages/' + input.messageId + '/reactions', 'POST', {
+        operationId: input.operationId || crypto.randomUUID(),
+        emoji: input.emoji,
+        present: input.present,
+      });
+      return { ok: true };
+    }
+    if (action === 'thread') {
+      const [input] = args;
+      const query = new URLSearchParams({ limit: String(input.limit ?? 50), threadRootId: input.rootId });
+      if (input.before !== undefined) query.set('before', String(input.before));
+      const snap = await request(roomPath(input.groupId) + '/snapshot');
+      const replies = await request(roomPath(input.groupId) + '/messages?' + query);
+      const projected = replies.map((m) => message(m, self, snap.members || []));
+      const root = (snap.messages || []).map((m) => message(m, self, snap.members || [])).find((m) => m.id === input.rootId);
+      return { ok: true, root, replies: projected, hasMore: replies.length >= (input.limit ?? 50) };
+    }
+    if (action === 'followThread') {
+      const [input] = args;
+      const posted = await request(roomPath(input.groupId) + '/read', 'POST', {
+        operationId: input.operationId || crypto.randomUUID(),
+        readSeq: 0,
+        threadRootId: input.rootId,
+        following: input.following,
+      });
+      return { ok: true, following: posted.following === true };
+    }
+    if (action === 'refreshProfile') {
+      await request('/v1/profile/refresh', 'POST', {});
+      return { ok: true };
+    }
+    throw Object.assign(new Error('UNSUPPORTED_ACTION'), { code: 'UNSUPPORTED_CAPABILITY' });
+  } catch (error) {
+    return failure(error);
   }
-  if (action === 'read') {
-    const [input] = args;
-    const posted = await request(roomPath(input.groupId) + '/read', 'POST', {
-      operationId: crypto.randomUUID(),
-      readSeq: input.readSeq,
-      threadRootId: input.threadRootId || null,
-    });
-    return { ok: true, ...posted };
-  }
-  throw new Error('UNSUPPORTED_ACTION');
 }

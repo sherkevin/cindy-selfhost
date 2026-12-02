@@ -117,7 +117,8 @@
 - `receiptId` 是幂等键。同一 ID + 同一执行事实再次导入返回 `duplicates: 1`，
   不改账本；同一 ID 内容不同返回 `RECEIPT_CONFLICT`，整个导入回滚。
 - 有 `roundId` 时，`(account, project, task, round, engine, provider, model)` 也是
-  逻辑唯一键；同一轮换一个回执 ID 重放会被拒绝，避免重复记账。两个用户、两个
+  逻辑唯一键；同一轮换一个回执 ID 且事实相同会作为重复回执忽略，事实不同则返回
+  `RECEIPT_CONFLICT`，避免重复记账。两个用户、两个
   引擎、两个任务/轮次可以并存。
 - 同一进程外并发导入由 SQLite 事务和唯一键串行化；重复回调只落一条。
 - 新进程打开同一文件即可 `list/show/summary`；回执明细逐条保存（账号、伙伴、

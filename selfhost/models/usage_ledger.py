@@ -1193,7 +1193,10 @@ def import_receipts(
                     "SELECT content_hash FROM receipts WHERE logical_key=?", (receipt["logicalKey"],)
                 ).fetchone()
                 if logical is not None:
-                    raise LedgerError("RECEIPT_CONFLICT", "a receipt for this task round already exists", category="config_invalid")
+                    if logical["content_hash"] == receipt["contentHash"]:
+                        result["duplicates"] += 1
+                        continue
+                    raise LedgerError("RECEIPT_CONFLICT", "a different receipt for this task round already exists", category="config_invalid")
             _insert_receipt(connection, receipt)
             result["imported"] += 1
         connection.execute("COMMIT")

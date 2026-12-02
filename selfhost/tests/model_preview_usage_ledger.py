@@ -277,12 +277,21 @@ class DuplicateAndConflictTests(LedgerBase):
         self.assertEqual(self.ledger.read_bytes(), before)
         self.assertEqual(self.list()["count"], 1)
 
-    def test_same_round_different_receipt_is_rejected_to_avoid_double_charge(self) -> None:
+    def test_same_round_different_receipt_is_deduplicated_or_rejected(self) -> None:
         self.import_file([self.receipt("round-a")])
         before = self.ledger.read_bytes()
-        other = self.receipt("round-a-replay", round_id="round-1")
+        same = self.receipt("round-a-replay", round_id="round-1")
+        replay = self._ok(self._cli(
+            "import", "--ledger", str(self.ledger), "--receipt", str(self.write_receipts([same])),
+            "--price", str(self.price),
+        ))
+        self.assertEqual(replay["duplicates"], 1)
+        self.assertEqual(self.ledger.read_bytes(), before)
+        changed = self.receipt("round-a-replay", round_id="round-1", usage={
+            "inputTokens": 999, "outputTokens": 1, "cacheReadTokens": 0, "cacheCreateTokens": 0,
+        })
         result = self._cli(
-            "import", "--ledger", str(self.ledger), "--receipt", str(self.write_receipts([other])),
+            "import", "--ledger", str(self.ledger), "--receipt", str(self.write_receipts([changed])),
             "--price", str(self.price),
         )
         self.assertEqual(self._error(result)["code"], "RECEIPT_CONFLICT")

@@ -37,6 +37,7 @@ try:  # package import and direct script import
         classify_failure,
         model_identity,
         redact,
+        secret_variants,
         summarize_failure,
     )
 except ImportError:  # pragma: no cover - direct script execution
@@ -46,6 +47,7 @@ except ImportError:  # pragma: no cover - direct script execution
         classify_failure,
         model_identity,
         redact,
+        secret_variants,
         summarize_failure,
     )
 
@@ -117,6 +119,8 @@ class TurnResult:
     tool_calls: tuple[dict[str, str], ...]
     transcript_found: bool
     transcript_sha256: str | None
+    artifacts_scanned: int = 0
+    credential_occurrences: int = 0
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -130,6 +134,10 @@ class TurnResult:
             "toolCalls": list(self.tool_calls),
             "transcriptFound": self.transcript_found,
             "transcriptSha256": self.transcript_sha256,
+            "artifacts": {
+                "filesScanned": self.artifacts_scanned,
+                "credentialOccurrences": self.credential_occurrences,
+            },
             "interfaceVersion": INTERFACE_VERSION,
         }
 
@@ -257,9 +265,11 @@ def _validate_state_dir(state_dir: str | os.PathLike[str], *, create: bool) -> P
 
 def _route_payload(config: ProviderConfig) -> dict[str, Any]:
     return {
-        "schemaVersion": 1,
+        "schemaVersion": 2,
+        "profileId": config.profile_id,
         "providerId": config.provider_id,
         "model": config.model,
+        "modelMatch": config.model_match,
         "baseUrlSha256": hashlib.sha256(config.base_url.encode("utf-8")).hexdigest(),
     }
 
@@ -272,7 +282,7 @@ def _read_route(path: Path) -> dict[str, Any] | None:
         document = json.loads(route_file.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError):
         raise EngineError("STATE_ROUTE_INVALID", "state route metadata is unreadable") from None
-    if not isinstance(document, dict) or document.get("schemaVersion") != 1:
+    if not isinstance(document, dict) or document.get("schemaVersion") != 2:
         raise EngineError("STATE_ROUTE_INVALID", "state route metadata has an unexpected shape")
     return document
 
@@ -296,11 +306,12 @@ def pin_route(config: ProviderConfig, state_dir: str | os.PathLike[str], *, crea
             os.close(descriptor)
         os.chmod(route_file, 0o600)
         return path
-    for key in ("providerId", "model", "baseUrlSha256"):
+    for key in ("profileId", "providerId", "model", "modelMatch", "baseUrlSha256"):
         if existing.get(key) != current[key]:
             raise EngineError(
                 "STATE_ROUTE_MISMATCH",
-                "state directory is pinned to a different provider/model; use a fresh state directory",
+                "state directory is pinned to a different profile/provider/model; "
+                "use a fresh state directory",
             )
     return path
 
@@ -427,6 +438,61 @@ def _model_keys(result: Mapping[str, Any] | None) -> list[str]:
 def _find_transcript(config_dir: str, session_id: str) -> Path | None:
     matches = sorted(Path(config_dir).rglob(f"{session_id}.jsonl"))
     return matches[0] if matches else None
+
+
+ARTIFACT_SCAN_MAX_FILES = 300
+ARTIFACT_SCAN_MAX_TOTAL_BYTES = 8 * 1024 * 1024
+ARTIFACT_SCAN_MAX_FILE_BYTES = 2 * 1024 * 1024
+
+
+def scan_state_artifacts(
+    state_dir: str | os.PathLike[str],
+    config: ProviderConfig,
+    *,
+    session_id: str,
+) -> tuple[int, int, list[str]]:
+    """Check generated state files for the configured credential.
+
+    Returns ``(files_scanned, occurrences, relative_hit_files)``.  Only regular
+    files under the private state tree are read, with per-file and total byte
+    limits; user workspaces outside the state tree are not scanned.  Contents
+    are never returned or logged.
+    """
+    root = Path(state_dir)
+    variants = [variant.encode("utf-8") for variant in secret_variants([config.credential])]
+    files_scanned = 0
+    total_bytes = 0
+    occurrences = 0
+    hit_files: list[str] = []
+    try:
+        candidates = root.rglob("*")
+        for path in candidates:
+            if files_scanned >= ARTIFACT_SCAN_MAX_FILES or total_bytes >= ARTIFACT_SCAN_MAX_TOTAL_BYTES:
+                break
+            if path.is_symlink() or not path.is_file():
+                continue
+            try:
+                size = path.stat().st_size
+            except OSError:
+                continue
+            if size <= 0 or size > ARTIFACT_SCAN_MAX_FILE_BYTES:
+                continue
+            try:
+                data = path.read_bytes()
+            except OSError:
+                continue
+            files_scanned += 1
+            total_bytes += len(data)
+            count = sum(data.count(variant) for variant in variants)
+            if count:
+                occurrences += count
+                try:
+                    hit_files.append(str(path.relative_to(root)))
+                except ValueError:
+                    hit_files.append(path.name)
+    except OSError:
+        pass
+    return files_scanned, occurrences, hit_files
 
 
 def _failure_code(category: str) -> str:
@@ -628,10 +694,11 @@ class NativeClaudeEngine:
                 "native CLI did not report a model identity for this turn",
                 session_id=session_id,
             )
-        if identity["match"] == "mismatch":
+        allowed_matches = {"exact"} if config.model_match == "exact" else {"exact", "base"}
+        if identity["match"] not in allowed_matches:
             raise EngineError(
                 "MODEL_MISMATCH",
-                "native CLI reported a different model than the configured route",
+                "native CLI reported a different model than the exact pinned route",
                 detail=summarize_failure(
                     json.dumps(identity, ensure_ascii=False),
                     [config.credential],
@@ -678,6 +745,20 @@ class NativeClaudeEngine:
             except OSError:
                 transcript_sha = None
 
+        artifacts_scanned, occurrences, hit_files = scan_state_artifacts(
+            pinned_state, config, session_id=session_id
+        )
+        if occurrences:
+            raise EngineError(
+                "CREDENTIAL_IN_ARTIFACT",
+                "the configured credential was found in generated state artifacts",
+                detail=(
+                    f"{occurrences} occurrence(s) in {len(hit_files)} file(s); "
+                    "contents were not logged"
+                ),
+                session_id=session_id,
+            )
+
         text = redact(
             str(result.get("result") or ""),
             [config.credential],
@@ -695,6 +776,8 @@ class NativeClaudeEngine:
             tool_calls=tuple(tool_calls),
             transcript_found=transcript is not None,
             transcript_sha256=transcript_sha,
+            artifacts_scanned=artifacts_scanned,
+            credential_occurrences=occurrences,
         )
 
     def _error_from_text(

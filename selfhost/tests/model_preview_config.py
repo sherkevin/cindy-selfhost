@@ -383,7 +383,8 @@ class ExampleConfigTests(unittest.TestCase):
         document = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(document["schemaVersion"], 1)
         self.assertEqual(document["engine"], "claude-code")
-        self.assertIn(document["model"], document["allowedModels"])
+        self.assertEqual(document["modelMatch"], "exact")
+        self.assertEqual(document["allowedModels"], [document["model"]])
         self.assertEqual(
             document["env"]["ANTHROPIC_AUTH_TOKEN"], "${ANTHROPIC_AUTH_TOKEN}"
         )

@@ -8,6 +8,8 @@ Commands (all output one JSON object; errors go to stderr with a non-zero exit):
     model_cli.py resolve --profile deepseek-preview [--model MODEL]
     model_cli.py start --profile ID --state-dir DIR --prompt-file FILE [options]
     model_cli.py resume --profile ID --session-id UUID --state-dir DIR --prompt-file FILE
+    model_cli.py launch --profile ID --state-dir DIR --prompt-file FILE [options]
+    model_cli.py restart --profile ID --state-dir DIR [--prompt-file FILE|-] [options]
 
 The prompt is read from a file or stdin (``--prompt-file -``), never from argv.
 Credentials are resolved server-side from the private profile/config directory;
@@ -54,6 +56,12 @@ else:  # package import
         config_error_payload,
         engine_error_payload,
     )
+
+
+CONTINUE_PROMPT = (
+    "Continue the previous task from where it stopped. "
+    "Reply with DONE if there is nothing left to do."
+)
 
 
 def _read_prompt(path: str) -> str:
@@ -125,10 +133,15 @@ def _add_common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--max-budget-usd", type=float, default=None)
 
 
-def _add_launch(parser: argparse.ArgumentParser) -> None:
+def _add_launch(parser: argparse.ArgumentParser, *, prompt_required: bool = True) -> None:
     parser.add_argument("--profile", required=True)
     parser.add_argument("--state-dir", type=Path, required=True)
-    parser.add_argument("--prompt-file", required=True, help="UTF-8 prompt file or - for stdin")
+    parser.add_argument(
+        "--prompt-file",
+        required=prompt_required,
+        default=None,
+        help="UTF-8 prompt file or - for stdin",
+    )
     parser.add_argument("--workspace", type=Path, default=None)
     parser.add_argument("--model", default=None, help="must be allowed by the profile")
     parser.add_argument(
@@ -167,6 +180,17 @@ def _parser() -> argparse.ArgumentParser:
         "resume", parents=[launch], help="resume a native Claude Code session"
     )
     resume.add_argument("--session-id", required=True)
+    subparsers.add_parser(
+        "launch", parents=[launch], help="start an operator session and persist a restart record"
+    )
+    restart_launch = argparse.ArgumentParser(add_help=False)
+    _add_common(restart_launch)
+    _add_launch(restart_launch, prompt_required=False)
+    subparsers.add_parser(
+        "restart",
+        parents=[restart_launch],
+        help="resume the recorded operator session after a restart",
+    )
     return parser
 
 
@@ -183,7 +207,38 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "resolve":
             _emit(service.resolve(args.profile, args.model))
             return 0
-        prompt = _read_prompt(args.prompt_file)
+        prompt_file = getattr(args, "prompt_file", None)
+        prompt = _read_prompt(prompt_file) if prompt_file else CONTINUE_PROMPT
+        if args.command == "launch":
+            _emit(
+                service.launch(
+                    args.profile,
+                    prompt,
+                    state_dir=args.state_dir,
+                    workspace=args.workspace,
+                    tools=args.tools,
+                    model=args.model,
+                    timeout=args.timeout,
+                    budget=args.max_budget_usd,
+                    max_retries=args.max_retries,
+                )
+            )
+            return 0
+        if args.command == "restart":
+            _emit(
+                service.restart(
+                    args.profile,
+                    prompt,
+                    state_dir=args.state_dir,
+                    workspace=args.workspace,
+                    tools=args.tools,
+                    model=args.model,
+                    timeout=args.timeout,
+                    budget=args.max_budget_usd,
+                    max_retries=args.max_retries,
+                )
+            )
+            return 0
         if args.command == "start":
             _emit(
                 service.start(

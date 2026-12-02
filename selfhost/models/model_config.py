@@ -108,6 +108,8 @@ class ProviderConfig:
     context_window: int | None = None
     extra_env: Mapping[str, str] = dataclasses.field(default_factory=dict)
     allowed_models: tuple[str, ...] = ()
+    profile_id: str | None = None
+    model_match: str = "base"
 
     def describe(self) -> dict[str, Any]:
         """Return a JSON-safe, credential-free description for reports."""
@@ -134,6 +136,8 @@ class ProviderConfig:
             },
             "contextWindow": self.context_window,
             "allowedModels": list(self.allowed_models) or [self.model],
+            "profileId": self.profile_id,
+            "modelMatch": self.model_match,
             "forcedModelEnvKeys": [
                 "ANTHROPIC_MODEL",
                 "ANTHROPIC_SMALL_FAST_MODEL",
@@ -563,6 +567,7 @@ class ProfileMetadata:
     credential_kind: str
     credential_source: str
     source_file: str
+    model_match: str = "exact"
 
     def describe(self) -> dict[str, Any]:
         parsed = urllib.parse.urlsplit(self.base_url)
@@ -574,6 +579,7 @@ class ProfileMetadata:
             "providerName": self.provider_name,
             "model": self.model,
             "allowedModels": list(self.allowed_models),
+            "modelMatch": self.model_match,
             "endpoint": {
                 "kind": endpoint_kind(self.base_url),
                 "scheme": parsed.scheme,
@@ -666,6 +672,9 @@ def _read_profile_document(
         raise ConfigError(f"profile id {declared_id!r} does not match file name {profile_id!r}")
 
     model = validate_model(document.get("model"))
+    model_match = document.get("modelMatch", "exact")
+    if model_match not in {"exact", "base"}:
+        raise ConfigError("modelMatch must be 'exact' or 'base'")
     raw_allowed = document.get("allowedModels")
     if raw_allowed is None:
         allowed_models = (model,)
@@ -680,6 +689,12 @@ def _read_profile_document(
         if model not in normalized:
             raise ConfigError("allowedModels must include the default model")
         allowed_models = normalized
+    if model_match == "exact" and allowed_models != (model,):
+        raise ConfigError(
+            "exact model profiles must pin exactly one model: "
+            "allowedModels must equal [model]",
+            code="PROFILE_MODEL_PIN_INVALID",
+        )
 
     env = document.get("env")
     if not isinstance(env, dict):
@@ -695,11 +710,14 @@ def _read_profile_document(
     if not isinstance(raw_credential, str) or not raw_credential.strip():
         raise ConfigError("profile credential value is empty")
     reference = _ENV_REF.match(raw_credential.strip())
-    if reference:
-        credential_source = f"env:{reference.group(1)}"
-    else:
-        _validate_credential(raw_credential, source="profile-file")
-        credential_source = "settings-file"
+    if not reference:
+        raise ConfigError(
+            "profile credentials must be environment references like ${ENV_NAME}; "
+            "literal credentials are not accepted in profile files (use verify_model.py "
+            "--settings for a private legacy settings file)",
+            code="PROFILE_INSECURE",
+        )
+    credential_source = f"env:{reference.group(1)}"
 
     name = document.get("name", profile_id)
     provider_id = document.get("providerId", profile_id)
@@ -720,6 +738,7 @@ def _read_profile_document(
         credential_kind="auth_token" if credential_key == "ANTHROPIC_AUTH_TOKEN" else "api_key",
         credential_source=credential_source,
         source_file=path.name,
+        model_match=model_match,
     )
     return document, path, metadata
 
@@ -796,6 +815,8 @@ def load_profile(
         provider_name=metadata.provider_name,
         source=f"profile:{profile_id}",
         allowed_models=metadata.allowed_models,
+        profile_id=metadata.id,
+        model_match=metadata.model_match,
     )
 
 

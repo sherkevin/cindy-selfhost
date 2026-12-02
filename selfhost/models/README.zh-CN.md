@@ -12,7 +12,8 @@
 | --- | --- |
 | `model_config.py` | 配置/私有 profile 读取、隔离环境、模型身份比对、错误分类、凭证脱敏。 |
 | `native_claude.py` | 可复用的原生 Claude Code 启动器：`start` / `resume`、显式错误、路由钉住、stdin prompt。 |
-| `service.py` | 面向预览 Agent/任务界面的稳定 `ModelService` API（`list/show/resolve/start/resume`）。 |
+| `service.py` | 面向预览 Agent/任务界面的稳定 `ModelService` API（`list/show/resolve/start/resume/launch/restart`）。 |
+| `launch_state.py` | 操作员 `launch.json` 记录：profile/精确模型/session id，`0600`、无凭证/端点。 |
 | `model_cli.py` | 同一接口的稳定 JSON CLI；不接收命令行密钥或 prompt 明文。 |
 | `verify_model.py` | 操作员可直接运行的深度验证工具。默认做健康检查、真实工具动作、同会话续聊、本地错误路径和引擎检查。 |
 | `config.example.json` | 原生 Claude Code settings 模板；凭证只写 `${DEEPSEEK_API_KEY}` 引用，不含任何真实密钥。 |
@@ -20,10 +21,13 @@
 | `INTERFACE.zh-CN.md` | 稳定私有接口契约：配置、CLI、Python API、错误码、会话/状态和安全边界。 |
 | `../tests/model_preview_config.py` | 无网络的聚焦单元测试（34 项）。 |
 | `../tests/model_preview_engine.py` | 无网络的 profile/引擎/服务/CLI 测试（23 项）。 |
+| `../tests/model_preview_operator.py` | 无网络的 operator launch/restart、严格 pin、隔离和 artifact 测试（18 项）。 |
 | `../tests/model_preview_live.py` | `verify_model.py` 的一次完整真实模型集成测试；无配置时自动跳过。 |
-| `../tests/model_preview_interface.py` | 新接口的一次真实 start/resume、配置拒绝和脱敏集成测试。 |
+| `../tests/model_preview_interface.py` | start/resume、配置拒绝和脱敏的真实集成测试。 |
+| `../tests/model_preview_operator_live.py` | launch + 新进程 restart、缺失环境、隔离和脱敏的真实集成测试。 |
 | `../tests/model_preview_live_20261202.json` | `verify_model.py` 本次 Linux 实跑的脱敏回执。 |
 | `../tests/model_preview_interface_20261202.json` | 接口 v1 本次 Linux 实跑的脱敏回执。 |
+| `../tests/model_preview_operator_20261202.json` | operator launch/restart 本次 Linux 实跑的脱敏回执。 |
 
 ## 快速开始
 
@@ -87,9 +91,17 @@ python selfhost/models/model_cli.py start --profile deepseek-preview \
 python selfhost/models/model_cli.py resume --profile deepseek-preview \
   --session-id <uuid> --state-dir /data3/.../tasks/1/model --prompt-file - \
   --config-dir "$CINDY_MODEL_CONFIG_DIR"
+
+# 操作员启动/进程重启：不需要记住 sessionId
+python selfhost/models/model_cli.py launch --profile deepseek-preview \
+  --state-dir /data3/.../tasks/2/model --prompt-file /data3/.../task.prompt \
+  --tools Write --config-dir "$CINDY_MODEL_CONFIG_DIR"
+python selfhost/models/model_cli.py restart --profile deepseek-preview \
+  --state-dir /data3/.../tasks/2/model --prompt-file /data3/.../resume.prompt \
+  --config-dir "$CINDY_MODEL_CONFIG_DIR"
 ```
 
-进程内可以直接用 `ModelService`，返回结构、错误码和退出码与 CLI 相同。
+profile 只接受 `${ENV_NAME}` 凭证引用，`modelMatch: "exact"` 时 `allowedModels` 只能包含那一个精确模型。`launch` 把 profile/模型/session 写入 `launch.json`（`0600`，无凭证/端点）；`restart` 校验 profile、模型、路由后原会话续聊。进程内可以直接用 `ModelService`，返回结构、错误码和退出码与 CLI 相同。
 
 ## 默认验证内容
 
@@ -127,6 +139,7 @@ python selfhost/models/model_cli.py resume --profile deepseek-preview \
 - 原生会话 JSONL：`fca40dc4697e36e5502ac6841514156396fbc3135fade0ead336fe865dc55eb6`（单次运行；证据文件里另有一次运行的值）。
 - 四个本地错误路径均得到预期分类；凭证泄漏扫描 0 次。详见 `../tests/model_preview_live_20261202.json`。
 - **接口 v1**：`model_cli.py list/show/resolve`、真实 `Write` 工具动作、同一 `stateDir`/会话编号 `--resume` 均通过；`MODEL_NOT_ALLOWED`、`PROFILE_INSECURE`、`CREDENTIAL_MISSING` 三个配置拒绝路径和本地 401 的 `AUTH_REJECTED` 脱敏路径全部通过。回执不含凭证或端点主机。详见 `../tests/model_preview_interface_20261202.json`。
+- **操作员 launch/restart**：环境引用-only profile、严格精确模型、`launch.json`（`0600`）、一次真实 `Write`、独立新进程 `restart` 同会话复述随机串、缺失环境时不生成任何状态、另一 profile 复用状态被 `LAUNCH_PROFILE_MISMATCH` 拒绝、字面凭证 profile 被 `PROFILE_INSECURE` 拒绝。状态目录/transcript 扫描未出现凭证或端点。详见 `../tests/model_preview_operator_20261202.json`。
 - 原生 Codex `codex-cli 0.171.0` 用仓库原有 `../tests/harness/codex_loopback.py` 和本地确定性 Responses 模拟模型跑通两组会话的创建与续聊（4 次请求、无工具调用、无付费模型）。PATH 上的 `codex` 是共享账号包装器，不是原生 ELF；本次显式使用 `codex-cockpit` 的原生 ELF 并隔离 `CODEX_HOME`。
 - Pi：本机没有 `pi` 可执行文件，也没有已配置的 Pi 模型；按"不下载大型依赖栈"的要求只做适配器静态检查，未运行模型。
 
@@ -146,4 +159,5 @@ python selfhost/models/model_cli.py resume --profile deepseek-preview \
 - M02：支持按模型编号切换和上游预设选型；**没有**实现多来源路由、余额耗尽切换、思考强度联动和计费核对。
 - M03：支持 BYOK/API Key 的隔离配置与验证；**没有**实现订阅账号池、登录验证、单独禁用和配额读取。
 - M04：健康检查与"模型不可用"的原生错误分类/重选提示已覆盖；**没有**实现本地模型发现列表或 GUI 选择器。
+- 操作员 `launch`/`restart` 已在 Linux 上用独立 CLI 进程验证；systemd/容器级守护、跨机器迁移和 Windows 未验。
 - 未验证 Windows/Android/完整安装包、真实 DeepSeek 官方端点（本机无 `DEEPSEEK_API_KEY`）以及 Codex/Pi 的真实付费/订阅模型。模型身份是 CLI 的 `modelUsage` 自报，不是供应商侧证明。

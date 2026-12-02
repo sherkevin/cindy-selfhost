@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "test": "selfhost/tests/model_preview_interface.py",
   "observedDate": "2026-12-02",
-  "baseCommit": "345d69d3c44d5352b8e566cbf6c808612a1a27ad",
+  "baseCommit": "9fc73a7dcaaa99f5b7801b26dff62dbed92ee4ca",
   "interfaceVersion": 1,
   "configSource": "ambient-env",
   "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
@@ -21,13 +21,13 @@
     },
     "start": {
       "ok": true,
-      "sessionId": "e5476dde-0c5b-4dd7-8524-8b16e9241bf4",
+      "sessionId": "489e1ad6-2c98-49bf-8dfa-5cc35414d5c0",
       "modelIdentity": "exact",
       "toolCalls": [
         "Write"
       ],
       "fileContentMatches": true,
-      "fileSha256": "44df191d5c6dca491b5308f5dbd86fd070114b51f76429bddd04ea26bb5fc4d4",
+      "fileSha256": "1086833617c5e22a4ff322651af97a9d8af4e7e6d54a6c1d513603fa4a9fe466",
       "transcriptFound": true
     },
     "resume": {
@@ -35,7 +35,7 @@
       "sameSession": true,
       "nonceRecalled": true,
       "modelIdentity": "exact",
-      "transcriptSha256": "338d9ea4343f627da029da10aa27cb3888e903a1a5a67e52b6327b6b7737e586"
+      "transcriptSha256": "dcacf15b310a0de34ea0bca4e5ddfc3a3153b5e84fc1a06f3611a1b8a9278206"
     },
     "modelNotAllowed": {
       "ok": true,

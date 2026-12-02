@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "test": "selfhost/tests/model_preview_operator_live.py",
+  "observedDate": "2026-12-02",
+  "baseCommit": "9fc73a7dcaaa99f5b7801b26dff62dbed92ee4ca",
+  "interfaceVersion": 1,
+  "configSource": "ambient-env",
+  "credentialMode": "environment-reference-only",
+  "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
+  "scope": "One authorized gateway model through the operator launch/restart CLI on Linux: real Write action, same-session restart in a fresh process, exact model pin, missing environment, profile isolation, literal-profile rejection and loopback credential redaction. The profile contains only ${ANTHROPIC_AUTH_TOKEN}; no credential or endpoint origin is written to evidence or state artifacts.",
+  "command": "CINDY_MODEL_PREVIEW_MODEL=<model> CINDY_MODEL_PREVIEW_TMP=<data3-tmp> CINDY_MODEL_PREVIEW_EVIDENCE=<evidence.json> python selfhost/tests/model_preview_operator_live.py -v",
+  "checks": {
+    "profileEnvRefOnly": {
+      "ok": true,
+      "literalCredentialPresent": false
+    },
+    "list": {
+      "ok": true,
+      "modelMatch": "exact"
+    },
+    "resolveExact": {
+      "ok": true
+    },
+    "exactPinRejectsSuffixless": {
+      "ok": true,
+      "code": "MODEL_NOT_ALLOWED"
+    },
+    "launch": {
+      "ok": true,
+      "sessionId": "fe24c994-391a-41cb-a565-63f646cec835",
+      "modelIdentity": "exact",
+      "toolCalls": [
+        "Write"
+      ],
+      "fileContentMatches": true,
+      "fileSha256": "542d17feca99e4b0ccda1d3abc871e7bd6ffcb06a7daf8a1d573c9f456234dda",
+      "artifactCredentialOccurrences": 0,
+      "recordOperationCount": 1,
+      "recordMode0600": true
+    },
+    "restart": {
+      "ok": true,
+      "sameSession": true,
+      "nonceRecalled": true,
+      "modelIdentity": "exact",
+      "recordOperationCount": 2,
+      "transcriptSha256": "8094a2b36ed6f1c8c166b9b964317cfde6e2d9bca08e13a0b18b31591b82bc72"
+    },
+    "missingEnv": {
+      "ok": true,
+      "code": "CREDENTIAL_MISSING",
+      "noStateArtifacts": true
+    },
+    "literalProfileRejected": {
+      "ok": true,
+      "code": "PROFILE_INSECURE",
+      "credentialAbsent": true
+    },
+    "profileIsolation": {
+      "ok": true,
+      "code": "LAUNCH_PROFILE_MISMATCH"
+    },
+    "authRejectedRedaction": {
+      "ok": true,
+      "code": "AUTH_REJECTED",
+      "status": 401,
+      "credentialAbsent": true,
+      "mockRequests": 1
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # 用一台自有服务器提供 HTTPS 入口
 
-本机想先直接体验已有后端时，用[预览快速启动](../docs/PREVIEW-QUICKSTART.zh-CN.md)：它只监听回环地址，使用独立的数据目录，提供 `init`、`start`、`status`、`smoke`、`stop` 和 `logs`，并默认启动一个用配对码登录、明确标注为后备的最小浏览器界面。该界面复用现有 Web 群聊适配器，不是原版 renderer；原版构建前置条件见快速启动第 7 节。
+本机想先直接体验已有后端时，用[预览快速启动](../docs/PREVIEW-QUICKSTART.zh-CN.md)：它只监听回环地址，使用独立的数据目录，提供 `init`、`start`、`status`、`smoke`、`stop` 和 `logs`。默认的测试模式启动一个用配对码登录、明确标注为后备的最小浏览器界面；`init --real` 则额外预配置真实项目/伙伴并启动现有 `preview_agent.py`，由原生 Claude Code 和已授权本地 DeepSeek 网关执行任务。两种模式都不是原版 renderer；原版构建前置条件见快速启动第 7 节。
 
 一台只有出站网络的 VIP 或 Windows 电脑可以主动从公网入口领任务，不用开放自己的入站端口。公网入口需要能够被这些电脑访问。可以用 IP 地址。证书必须包含该 IP，客户端必须信任签发者。使用域名时，证书须与域名匹配。
 

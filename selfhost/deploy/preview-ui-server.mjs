@@ -44,12 +44,30 @@ try {
     port: Number(argument('--port')),
     accountFile: argument('--account-file'),
     codeFile: argument('--code-file'),
+    realFile: argument('--real-file', false),
   };
 } catch (error) {
   fail(error.message);
 }
 if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535) fail('invalid --port');
 if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(options.base)) fail('--base must be a loopback http origin');
+
+let realState = null;
+let managerToken = null;
+if (options.realFile) {
+  try {
+    realState = JSON.parse(readFileSync(options.realFile, 'utf8'));
+    managerToken = readFileSync(realState.managerTokenFile, 'utf8').trim();
+  } catch (error) {
+    fail(`cannot read real-mode state (${error.name})`);
+  }
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (!uuid.test(String(realState.projectId ?? '')) || !uuid.test(String(realState.partnerId ?? ''))
+      || typeof realState.partnerName !== 'string' || !managerToken.startsWith('scp_')) {
+    fail('real-mode state is incomplete');
+  }
+}
+const MODE = realState ? 'real' : 'test';
 
 let account;
 let pairingCode;
@@ -168,6 +186,168 @@ function limitedText(value, length) {
   return value.trim();
 }
 
+async function supervisor(route, method = 'GET', body = undefined) {
+  const headers = { authorization: `Bearer ${managerToken}`, accept: 'application/json' };
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  const response = await fetch(
+    `${options.base}/selfhost/v1/projects/${realState.projectId}${route}`,
+    {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(15000),
+      redirect: 'error',
+    },
+  );
+  const text = await response.text();
+  let value;
+  try {
+    value = text ? JSON.parse(text) : null;
+  } catch {
+    value = null;
+  }
+  if (!response.ok) {
+    const error = new Error(`supervisor ${response.status}`);
+    error.status = response.status;
+    error.code = value?.error?.code ?? 'PROJECT_REQUEST_FAILED';
+    throw error;
+  }
+  return value;
+}
+
+async function pageAll(route) {
+  const items = [];
+  let after = '0';
+  for (let page = 0; page < 20; page++) {
+    const separator = route.includes('?') ? '&' : '?';
+    const result = await supervisor(
+      `${route}${separator}limit=100&after=${encodeURIComponent(after)}`,
+    );
+    items.push(...(result?.items ?? []));
+    if (!result?.hasMore || String(result.after) === after) break;
+    after = String(result.after);
+  }
+  return items;
+}
+
+function realMember(member) {
+  return {
+    actorId: member.id,
+    name: member.nickname || member.name,
+    displayName: member.name,
+    actorKind: member.kind,
+    role: member.role,
+    isSelf: false,
+    real: true,
+  };
+}
+
+function realMessage(message, names) {
+  const text = (message.content || [])
+    .filter((block) => block.type === 'text' && typeof block.text === 'string')
+    .map((block) => block.text)
+    .join('\n');
+  const authorName = names.get(message.authorId)
+    || (message.authorId === realState.publisherId ? 'External project dispatch' : 'Project member');
+  return {
+    id: message.id,
+    sequence: Number(message.seq),
+    content: text,
+    authorId: message.authorId,
+    authorName,
+    isSelf: false,
+    createdAt: Date.parse(message.createdAt),
+    threadRootId: message.threadRootId || null,
+    replyCount: message.replyCount || 0,
+    real: true,
+  };
+}
+
+async function realGroups() {
+  const rooms = await pageAll('/rooms');
+  const partner = {
+    actorId: realState.partnerId, name: realState.partnerName,
+    actorKind: 'bot', role: 'member', isSelf: false, real: true,
+  };
+  return rooms.map((room) => ({
+    id: room.roomId,
+    name: room.name,
+    members: [partner],
+    leaderId: room.leaderId,
+    conversationKind: 'group',
+    replyMode: 'mentioned',
+    selfActorId: null,
+    archived: false,
+    real: true,
+  }));
+}
+
+async function realGroup(id) {
+  const room = roomId(id);
+  const detail = await supervisor(`/rooms/${room}`);
+  const rows = await pageAll(`/rooms/${room}/messages`);
+  const members = (detail.members || []).map(realMember);
+  const names = new Map(members.map((member) => [member.actorId, member.name]));
+  return {
+    id: detail.room.id,
+    name: detail.room.name,
+    members,
+    leaderId: detail.leaderId,
+    messages: rows.map((message) => realMessage(message, names)),
+    selfActorId: null,
+    replyMode: 'mentioned',
+    archived: false,
+    real: true,
+  };
+}
+
+async function realTasks(id) {
+  const room = roomId(id);
+  const rows = await pageAll(`/rooms/${room}/tasks`);
+  return rows.map((task) => ({
+    id: task.taskId,
+    taskId: task.taskId,
+    bot_id: task.targetId,
+    status: task.status || task.manualState || 'unknown',
+    epoch: null,
+    source_message_id: task.sourceMessageId,
+    execution_id: task.executionId,
+    real: true,
+  }));
+}
+
+async function realCreateRoom(name, participants) {
+  const wanted = Array.isArray(participants) && participants.length
+    ? participants : [realState.partnerId];
+  if (wanted.length !== 1 || wanted[0] !== realState.partnerId) {
+    throw Object.assign(new Error('only the provisioned real partner is available'),
+                        { status: 400, code: 'REAL_PARTNER_FIXED' });
+  }
+  const result = await supervisor('/rooms', 'POST', {
+    operationId: operationId(),
+    name,
+    memberIds: [realState.partnerId],
+    leaderId: realState.partnerId,
+  });
+  return { roomId: result.roomId };
+}
+
+async function realSend(input) {
+  const room = roomId(input?.groupId);
+  const text = limitedText(input?.text, 8000);
+  const mentioned = input?.mentions?.botIds;
+  if (Array.isArray(mentioned) && mentioned.some((id) => id !== realState.partnerId)) {
+    throw Object.assign(new Error('only the provisioned real partner is available'),
+                        { status: 400, code: 'REAL_PARTNER_FIXED' });
+  }
+  const result = await supervisor(`/rooms/${room}/tasks`, 'POST', {
+    operationId: operationId(),
+    targetId: realState.partnerId,
+    text,
+  });
+  return { ok: true, messageId: result.sourceMessageId, taskId: result.taskId, real: true };
+}
+
 const server = createServer(async (request, response) => {
   try {
     if (!['127.0.0.1', 'localhost', '[::1]'].includes(new URL(`http://${request.headers.host}`).hostname)) {
@@ -180,8 +360,14 @@ const server = createServer(async (request, response) => {
         ok: true,
         service: 'cindy-preview-ui',
         fallback: true,
+        mode: MODE,
         adapter: 'apps/host/src/selfhost-web-groups.mjs',
         base: options.base,
+        ...(realState ? {
+          projectName: realState.projectName,
+          partnerName: realState.partnerName,
+          model: realState.model,
+        } : {}),
       });
       return;
     }
@@ -236,14 +422,25 @@ const server = createServer(async (request, response) => {
     }
     if (request.method === 'GET' && url.pathname === '/api/session') {
       if (!authenticated(request)) {
-        send(response, 200, { authenticated: false, fallback: true });
+        send(response, 200, { authenticated: false, fallback: true, mode: MODE });
         return;
       }
       send(response, 200, {
         authenticated: true,
         fallback: true,
+        mode: MODE,
         account: { name: account.name, actorId: account.actorId },
         adapter: 'apps/host/src/selfhost-web-groups.mjs',
+        ...(realState ? {
+          real: {
+            projectId: realState.projectId,
+            projectName: realState.projectName,
+            partnerId: realState.partnerId,
+            partnerName: realState.partnerName,
+            publisherId: realState.publisherId,
+            model: realState.model,
+          },
+        } : {}),
       });
       return;
     }
@@ -262,12 +459,30 @@ const server = createServer(async (request, response) => {
         send(response, 400, { ok: false, error: { code: 'UNSUPPORTED_ACTION' } });
         return;
       }
+      if (MODE === 'real') {
+        let result;
+        if (action === 'groups') result = { ok: true, groups: await realGroups() };
+        else if (action === 'group') result = { ok: true, group: await realGroup(args[0]) };
+        else if (action === 'send') result = await realSend(args[0]);
+        else result = { ok: true };
+        send(response, 200, result);
+        return;
+      }
       send(response, 200, await groupAction(action, args, { id: account.actorId }, apiRequest));
       return;
     }
     if (request.method === 'GET' && url.pathname === '/api/preview/partners') {
       if (!authenticated(request)) {
         send(response, 403, { ok: false, error: { code: 'PAIRED_REQUIRED' } });
+        return;
+      }
+      if (MODE === 'real') {
+        send(response, 200, {
+          partners: [{
+            id: realState.partnerId, name: realState.partnerName,
+            kind: 'bot', actorKind: 'bot', realRunner: true, real: true,
+          }],
+        });
         return;
       }
       const actors = await backend('/v1/actors');
@@ -277,6 +492,10 @@ const server = createServer(async (request, response) => {
       return;
     }
     if (request.method === 'POST' && url.pathname === '/api/preview/partners') {
+      if (MODE === 'real') {
+        send(response, 400, { ok: false, error: { code: 'REAL_PARTNER_FIXED' } });
+        return;
+      }
       const body = await jsonBody(request);
       const name = limitedText(body.name, 100);
       const actor = await backend('/v1/actors', 'POST', {
@@ -288,6 +507,11 @@ const server = createServer(async (request, response) => {
     if (request.method === 'POST' && url.pathname === '/api/preview/groups') {
       const body = await jsonBody(request);
       const name = limitedText(body.name, 40);
+      if (MODE === 'real') {
+        const created = await realCreateRoom(name, body.participants);
+        send(response, 200, { ok: true, roomId: created.roomId, real: true });
+        return;
+      }
       const participants = Array.isArray(body.participants) ? body.participants.map(actorId) : [];
       if (participants.length > 6) {
         send(response, 400, { ok: false, error: { code: 'TOO_MANY_PARTICIPANTS' } });
@@ -305,11 +529,19 @@ const server = createServer(async (request, response) => {
         return;
       }
       const room = roomId(url.searchParams.get('room'));
+      if (MODE === 'real') {
+        send(response, 200, { executions: await realTasks(room), real: true });
+        return;
+      }
       const tasks = await backend(`/v1/conversations/${room}/executions`);
       send(response, 200, { executions: Array.isArray(tasks) ? tasks : [] });
       return;
     }
     if (request.method === 'POST' && url.pathname === '/api/preview/tasks/claim') {
+      if (MODE === 'real') {
+        send(response, 403, { ok: false, error: { code: 'REAL_MODE_MANUAL_EXECUTION_DISABLED' } });
+        return;
+      }
       const body = await jsonBody(request);
       const bot = actorId(body.botId);
       const payload = { operationId: operationId(), executorId: 'preview-browser-ui' };
@@ -319,6 +551,10 @@ const server = createServer(async (request, response) => {
       return;
     }
     if (request.method === 'POST' && url.pathname === '/api/preview/tasks/complete') {
+      if (MODE === 'real') {
+        send(response, 403, { ok: false, error: { code: 'REAL_MODE_MANUAL_EXECUTION_DISABLED' } });
+        return;
+      }
       const body = await jsonBody(request);
       const room = roomId(body.roomId);
       const execution = roomId(body.executionId);

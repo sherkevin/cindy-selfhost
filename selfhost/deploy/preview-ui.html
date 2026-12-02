@@ -50,9 +50,10 @@
 <header>
   <h1>Cindy 自建预览</h1>
   <span class="badge">最小浏览器界面 · 后备</span>
+  <span class="badge" id="modeBadge">测试模式</span>
   <span class="muted" id="who"></span>
 </header>
-<div class="notice">此页面不是原版 v0.1.150 renderer。它由 <code>selfhost/deploy/preview-ui.html</code> 提供，群列表、时间线和发送复用现有 Web 群聊适配器 <code>apps/host/src/selfhost-web-groups.mjs</code>；伙伴和任务按钮只调用本机自建后端。所有请求仅到 127.0.0.1。</div>
+<div class="notice" id="modeNotice">此页面不是原版 v0.1.150 renderer。它由 <code>selfhost/deploy/preview-ui.html</code> 提供，群列表、时间线和发送复用现有 Web 群聊适配器 <code>apps/host/src/selfhost-web-groups.mjs</code>；伙伴和任务按钮只调用本机自建后端。所有请求仅到 127.0.0.1。</div>
 
 <main>
   <section id="login" class="login panel">
@@ -71,7 +72,7 @@
 
       <h3>伙伴</h3>
       <ul class="list" id="partners"></ul>
-      <div class="row"><input id="partnerName" type="text" placeholder="新伙伴名称"><button id="createPartner">添加</button></div>
+      <div class="row" id="partnerCreateRow"><input id="partnerName" type="text" placeholder="新伙伴名称"><button id="createPartner">添加</button></div>
 
       <h3>群</h3>
       <ul class="list" id="groups"></ul>
@@ -91,7 +92,7 @@
 
     <aside class="panel">
       <h3>当前群的任务</h3>
-      <div class="muted" style="margin-bottom:8px">队列来自自建后端的真实 execution 记录。领取和完成由本页按伙伴身份提交，便于验证任务链路；不会调用模型。</div>
+      <div class="muted" id="taskHint" style="margin-bottom:8px">队列来自自建后端的真实 execution 记录。领取和完成由本页按伙伴身份提交，便于验证任务链路；不会调用模型。</div>
       <div class="tasks" id="tasks"><div class="muted">选择群后显示。</div></div>
     </aside>
   </section>
@@ -100,7 +101,22 @@
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
-  const state = { session: null, partners: [], groups: [], room: null, group: null, tasks: [], poll: null };
+  const state = { session: null, partners: [], groups: [], room: null, group: null, tasks: [], poll: null, real: false, realConfig: null };
+  function applyMode() {
+    if (state.real) {
+      $('modeBadge').textContent = '真实模式 · 原生模型执行';
+      $('modeNotice').textContent = `真实模式：本项目使用本地 preview_agent，由已授权的原生 Claude Code / DeepSeek 模型（${state.realConfig?.model || ''}）执行任务。任务是任意的安全文字；真实回复会出现在时间线。本模式没有手动领取或完成按钮。所有请求仅到 127.0.0.1。`;
+      $('taskHint').textContent = '真实任务由本地 preview_agent 领取并调用原生 Claude Code / DeepSeek 执行；模型回复会自动进入群时间线。这里只显示状态，不提供手动完成。';
+      $('partnerCreateRow').classList.add('hidden');
+      $('send').textContent = '派单';
+    } else {
+      $('modeBadge').textContent = '测试模式 · 合成执行';
+      $('modeNotice').textContent = '测试模式：此页面不是原版 v0.1.150 renderer，使用现有 Web 群聊适配器和手动合成的领取/完成，不调用模型。真实模型执行请用 init --real 启动。所有请求仅到 127.0.0.1。';
+      $('taskHint').textContent = '队列来自自建后端的真实 execution 记录。领取和完成由本页按伙伴身份提交，仅用于验证任务链路；不会调用模型。';
+      $('partnerCreateRow').classList.remove('hidden');
+      $('send').textContent = '发送';
+    }
+  }
   const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   function error(message) { $('error').textContent = message || ''; }
   async function api(path, options = {}) {
@@ -125,6 +141,9 @@
     const session = await api('/api/session');
     if (!session.authenticated) { showLogin(); return; }
     state.session = session;
+    state.real = !!session.real;
+    state.realConfig = session.real || null;
+    applyMode();
     $('login').classList.add('hidden'); $('app').classList.remove('hidden');
     $('who').textContent = session.account.name + ' · ' + session.account.actorId;
     $('accountName').textContent = session.account.name;
@@ -134,8 +153,12 @@
   async function loadPartners() {
     const result = await api('/api/preview/partners');
     state.partners = result.partners || [];
-    $('partners').innerHTML = state.partners.map((p) => `<li data-id="${esc(p.id)}">${esc(p.name)}</li>`).join('') || '<li class="muted">还没有伙伴</li>';
-    $('groupPartners').innerHTML = state.partners.map((p) => `<label><input type="checkbox" data-participant="${esc(p.id)}"> ${esc(p.name)}</label>`).join('') || '<span class="muted">先添加伙伴</span>';
+    $('partners').innerHTML = state.partners.map((p) => `<li data-id="${esc(p.id)}">${esc(p.name)}${p.realRunner ? ' · 真实 runner' : ''}</li>`).join('') || '<li class="muted">还没有伙伴</li>';
+    if (state.real) {
+      $('groupPartners').innerHTML = state.partners.map((p) => `<label><input type="checkbox" data-participant="${esc(p.id)}" checked> ${esc(p.name)}（真实伙伴）</label>`).join('') || '<span class="muted">真实伙伴未配置</span>';
+    } else {
+      $('groupPartners').innerHTML = state.partners.map((p) => `<label><input type="checkbox" data-participant="${esc(p.id)}"> ${esc(p.name)}</label>`).join('') || '<span class="muted">先添加伙伴</span>';
+    }
   }
   async function loadGroups() {
     const result = await rpc('groups');
@@ -156,6 +179,9 @@
     $('tasks').innerHTML = state.tasks.length
       ? state.tasks.map((t) => {
           const name = byId.get(t.bot_id) || t.bot_id;
+          if (state.real) {
+            return `<div class="task"><b>${esc(name)}</b> <span class="muted">${esc(t.status)}${t.execution_id ? ' · execution' : ''}</span><div class="muted">来源 ${esc(t.source_message_id)}</div><div class="muted">真实 runner 自动领取；无手动完成。</div></div>`;
+          }
           const canClaim = t.status === 'queued' || t.status === 'needs_input';
           const canComplete = t.status === 'running' || t.status === 'stopping';
           return `<div class="task"><b>${esc(name)}</b> <span class="muted">${esc(t.status)} · epoch ${t.epoch}</span><div class="muted">来源 ${esc(t.source_message_id)}</div><div class="row">${canClaim ? `<button data-claim="${esc(t.bot_id)}" data-execution="${esc(t.id)}">领取</button>` : ''}${canComplete ? `<button data-complete="${esc(t.id)}" data-bot="${esc(t.bot_id)}" data-epoch="${t.epoch}">完成</button>` : ''}</div></div>`;
@@ -171,7 +197,7 @@
     state.poll = setInterval(async () => {
       if (!state.room) return;
       try { await refreshGroup(); await refreshTasks(); } catch { /* next poll retries */ }
-    }, 1800);
+    }, state.real ? 1200 : 1800);
   }
   async function refreshGroup() {
     if (!state.room) return;
@@ -211,6 +237,7 @@
     try { await selectGroup(row.dataset.group); error(''); } catch (err) { error('打开群失败：' + err.message); }
   });
   $('createPartner').addEventListener('click', async () => {
+    if (state.real) { error('真实模式的伙伴由启动器预配置，不能在这里新建。'); return; }
     const name = $('partnerName').value.trim();
     if (!name) return;
     try {
@@ -246,6 +273,7 @@
     finally { $('send').disabled = false; setTimeout(() => { $('sendState').textContent = ''; }, 1800); }
   });
   $('tasks').addEventListener('click', async (e) => {
+    if (state.real) return;
     const claim = e.target.closest('[data-claim]');
     const complete = e.target.closest('[data-complete]');
     try {

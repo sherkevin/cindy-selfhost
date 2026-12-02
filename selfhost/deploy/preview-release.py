@@ -30,6 +30,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from datetime import datetime, timezone
@@ -40,10 +41,19 @@ SERVER = ROOT / "selfhost" / "chat" / "server.py"
 UI_SERVER = ROOT / "selfhost" / "deploy" / "preview-ui-server.mjs"
 UI_PAGE = ROOT / "selfhost" / "deploy" / "preview-ui.html"
 WEB_ADAPTER = ROOT / "apps" / "host" / "src" / "selfhost-web-groups.mjs"
+PREVIEW_AGENT = ROOT / "selfhost" / "runner" / "preview_agent.py"
+PREVIEW_PROVISION = ROOT / "selfhost" / "deploy" / "preview_provision.py"
+REAL_MODEL = "tencent-cloud/deepseek-v4.1-flash-1017[1m]"
+REAL_INSTRUCTIONS = (
+    "Follow CURRENT_TASK exactly. Return exactly one JSON object with two fields: "
+    "text (the requested answer text) and mentions (an empty array). "
+    "Do not add any other field, Markdown fence, or extra text."
+)
 DEFAULT_PORT = 3018
 HOME_ENV = "CINDY_PREVIEW_HOME"
 PYTHON_ENV = "CINDY_PREVIEW_PYTHON"
 NODE_ENV = "CINDY_PREVIEW_NODE"
+CLAUDE_ENV = "CINDY_PREVIEW_CLAUDE"
 LOOPBACK = "127.0.0.1"
 SCHEMA = 1
 
@@ -96,6 +106,46 @@ def ui_log_path(home):
 
 def ui_code_path(home):
     return home / "ui-code"
+
+
+def runner_dir(home):
+    return home / "runner"
+
+
+def runner_config_path(home):
+    return runner_dir(home) / "runner.json"
+
+
+def runner_settings_path(home):
+    return runner_dir(home) / "model-settings.json"
+
+
+def runner_manager_token_path(home):
+    return runner_dir(home) / "manager.token"
+
+
+def runner_token_path(home):
+    return runner_dir(home) / "runner.token"
+
+
+def runner_state_path(home):
+    return runner_dir(home) / "state"
+
+
+def runner_provision_path(home):
+    return runner_dir(home) / "provision.json"
+
+
+def runner_ui_state_path(home):
+    return runner_dir(home) / "ui-real.json"
+
+
+def runner_log_path(home):
+    return home / "logs" / "runner.log"
+
+
+def runner_receipt_path(home):
+    return home / "logs" / "runner-receipt.jsonl"
 
 
 def read_json(path, default=None):
@@ -272,6 +322,194 @@ def node_env():
                                             "SYSTEMROOT", "COMSPEC") if key in os.environ}
     env.update(NODE_NO_WARNINGS="1")
     return env
+
+
+def claude_binary(explicit):
+    candidate = explicit or os.environ.get(CLAUDE_ENV) or shutil.which("claude")
+    if not candidate:
+        raise PreviewError(
+            "真实模式找不到原生 Claude Code；安装后用 --claude 指定，"
+            f"或设置 {CLAUDE_ENV}"
+        )
+    path = Path(candidate).expanduser()
+    if not path.is_file():
+        raise PreviewError(f"Claude Code 可执行文件不存在：{path}")
+    return str(path.resolve())
+
+
+def real_model_environment():
+    """Read the operator-approved gateway from the environment, never print it."""
+    base = os.environ.get("ANTHROPIC_BASE_URL", "").strip()
+    token = os.environ.get("ANTHROPIC_AUTH_TOKEN", "").strip()
+    key = "ANTHROPIC_AUTH_TOKEN"
+    if not token:
+        token = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+        key = "ANTHROPIC_API_KEY"
+    if not base or not token:
+        raise PreviewError(
+            "真实模式需要预配置的 ANTHROPIC_BASE_URL 和 "
+            "ANTHROPIC_AUTH_TOKEN（或 ANTHROPIC_API_KEY）；不会把这些值写入输出"
+        )
+    parsed = urllib.parse.urlsplit(base)
+    local = parsed.hostname in ("127.0.0.1", "localhost", "::1")
+    if (parsed.scheme not in ("http", "https") or not parsed.hostname
+            or parsed.username or parsed.password or parsed.query or parsed.fragment
+            or (parsed.scheme == "http" and not local)):
+        raise PreviewError("ANTHROPIC_BASE_URL 必须是 HTTPS，或回环 HTTP")
+    return {"ANTHROPIC_BASE_URL": base, key: token}
+
+
+def runner_env():
+    env = {key: os.environ[key] for key in ("PATH", "HOME", "LANG", "LC_ALL", "TZ", "TMPDIR",
+                                            "SYSTEMROOT", "COMSPEC") if key in os.environ}
+    env.update(PYTHONUNBUFFERED="1", PYTHONDONTWRITEBYTECODE="1")
+    # The native child receives the operator route from the private settings file,
+    # not from this process environment.
+    return env
+
+
+def runner_process_state(pid, home):
+    return process_state(pid, [str(PREVIEW_AGENT), "--config",
+                               str(runner_config_path(home)), "--state",
+                               str(runner_state_path(home))])
+
+
+def runner_status(record, home):
+    runner = record.get("runner") if isinstance(record, dict) else None
+    if not runner:
+        return {"enabled": False, "running": False}
+    state = runner_process_state(runner.get("pid"), home)
+    return {"enabled": True, "running": state == "verified", "state": state,
+            "pid": runner.get("pid"), "log": runner.get("log"),
+            "stateDir": runner.get("stateDir"), "model": runner.get("model"),
+            "role": runner.get("role"), "harness": runner.get("harness"),
+            "receipt": runner.get("receipt")}
+
+
+def check_runner(home, python):
+    command = [python, str(PREVIEW_AGENT),
+               "--config", str(runner_config_path(home)),
+               "--token-file", str(runner_token_path(home)),
+               "--state", str(runner_state_path(home)), "--check"]
+    result = subprocess.run(command, cwd=str(ROOT), env=runner_env(),
+                            capture_output=True, text=True, timeout=60)
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip().splitlines()
+        raise PreviewError("真实 runner 配置检查失败：" +
+                           (" / ".join(detail[-5:]) if detail else
+                            f"退出码 {result.returncode}"))
+    try:
+        return json.loads(result.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError) as error:
+        raise PreviewError("真实 runner 检查没有返回 JSON") from error
+
+
+def provision_real(home, python, owner, partner_name, project_name, claude, port):
+    ensure_private(runner_dir(home))
+    ensure_private(runner_state_path(home))
+    environment = real_model_environment()
+    # Literal operator credentials stay in one 0600 file; they never enter the
+    # runner config, the API, the browser, command lines or output.
+    write_json(runner_settings_path(home),
+               {"model": REAL_MODEL, "env": environment})
+    command = [python, str(PREVIEW_PROVISION),
+               "--db", str(database_path(home)),
+               "--owner", owner,
+               "--partner-name", partner_name,
+               "--project-name", project_name,
+               "--manager-token-file", str(runner_manager_token_path(home)),
+               "--runner-token-file", str(runner_token_path(home)),
+               "--out", str(runner_provision_path(home))]
+    result = subprocess.run(command, cwd=str(ROOT), env=admin_env(),
+                            capture_output=True, text=True, timeout=120)
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip().splitlines()
+        raise PreviewError("真实项目创建失败：" +
+                           (" / ".join(detail[-5:]) if detail else
+                            f"退出码 {result.returncode}"))
+    try:
+        provisioned = json.loads(result.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError) as error:
+        raise PreviewError("真实项目创建没有返回 JSON") from error
+    config = {
+        "base_url": f"http://{LOOPBACK}:{port}",
+        "actor_id": provisioned["partnerId"],
+        "role": partner_name,
+        "harness": "claude",
+        "binary": claude,
+        "model": REAL_MODEL,
+        "settings_file": str(runner_settings_path(home)),
+        "instructions": REAL_INSTRUCTIONS,
+        "members": {},
+        "project_files": False,
+    }
+    write_json(runner_config_path(home), config)
+    check = check_runner(home, python)
+    real = {
+        "enabled": True,
+        "projectId": provisioned["projectId"],
+        "projectName": provisioned["projectName"],
+        "publisherId": provisioned.get("publisherId"),
+        "partnerId": provisioned["partnerId"],
+        "partnerName": provisioned["partnerName"],
+        "model": REAL_MODEL,
+        "claude": claude,
+        "runnerConfig": str(runner_config_path(home)),
+        "managerTokenFile": str(runner_manager_token_path(home)),
+        "runnerTokenFile": str(runner_token_path(home)),
+        "settingsFile": str(runner_settings_path(home)),
+        "stateDir": str(runner_state_path(home)),
+        "receipt": str(runner_receipt_path(home)),
+        "check": check,
+    }
+    # The Node shell reads only this credential-free reference; the manager token
+    # stays in its own 0600 file.
+    write_json(runner_ui_state_path(home), {
+        "mode": "real",
+        "projectId": real["projectId"],
+        "projectName": real["projectName"],
+        "publisherId": real["publisherId"],
+        "partnerId": real["partnerId"],
+        "partnerName": real["partnerName"],
+        "model": real["model"],
+        "managerTokenFile": real["managerTokenFile"],
+    })
+    return real
+
+
+def start_runner(home, python, real):
+    if not real:
+        return None
+    for path in (PREVIEW_AGENT, runner_config_path(home), runner_token_path(home),
+                 runner_settings_path(home), Path(real["claude"])):
+        if not path.is_file():
+            raise PreviewError(f"真实 runner 缺少文件：{path}")
+    ensure_private(runner_state_path(home))
+    check_runner(home, python)
+    log = runner_log_path(home)
+    with log.open("a", encoding="utf-8") as stream:
+        os.chmod(log, 0o600)
+        stream.write(f"\n=== preview runner start {now()} model={REAL_MODEL} ===\n")
+        stream.flush()
+        child = subprocess.Popen(
+            [python, str(PREVIEW_AGENT),
+             "--config", str(runner_config_path(home)),
+             "--token-file", str(runner_token_path(home)),
+             "--state", str(runner_state_path(home)),
+             "--receipt", str(runner_receipt_path(home))],
+            cwd=str(ROOT), env=runner_env(), stdin=subprocess.DEVNULL,
+            stdout=stream, stderr=subprocess.STDOUT,
+            start_new_session=(os.name != "nt"), close_fds=True,
+        )
+    time.sleep(0.3)
+    if child.poll() is not None:
+        raise PreviewError("真实 runner 启动后立即退出。日志末尾：\n" +
+                           "\n".join(tail(log, 20)))
+    return {"pid": child.pid, "log": str(log), "stateDir": str(runner_state_path(home)),
+            "config": str(runner_config_path(home)), "tokenFile": str(runner_token_path(home)),
+            "receipt": str(runner_receipt_path(home)), "model": REAL_MODEL,
+            "role": real["partnerName"], "harness": "claude",
+            "startedAt": now()}
 
 
 def backend_env(config):
@@ -473,6 +711,8 @@ def start_ui(home, config, base, record, args):
     command = [node, str(UI_SERVER), "--base", base, "--port", str(ui_port),
                "--account-file", str(account_path(home)),
                "--code-file", str(ui_code_path(home))]
+    if config.get("real"):
+        command += ["--real-file", str(runner_ui_state_path(home))]
     with log.open("a", encoding="utf-8") as stream:
         os.chmod(log, 0o600)
         stream.write(f"\n=== preview ui start {now()} port={ui_port} ===\n")
@@ -560,6 +800,18 @@ def command_init(args):
     if not SERVER.is_file():
         raise PreviewError(f"找不到后端入口：{SERVER}")
 
+    if args.real:
+        if args.email:
+            raise PreviewError("真实模式需要本地 bootstrap 账号；不要同时使用 --email")
+        if args.no_ui:
+            raise PreviewError("真实模式面向浏览器预览；不要同时使用 --no-ui")
+        if not node_binary(args.node):
+            raise PreviewError("真实模式需要 Node 18+ 来启动浏览器界面；安装 Node 或用 --node 指定")
+        claude = claude_binary(args.claude)
+        real_model_environment()  # validate names/shape before creating the account
+    else:
+        claude = None
+
     python = backend_python(args.python)
     ensure_private(home)
     ensure_private(home / "data")
@@ -617,13 +869,23 @@ def command_init(args):
         if not port_free(ui_port):
             raise PreviewError(f"界面端口 {ui_port} 已被占用；用 --ui-port 换一个回环端口")
         node = node_binary(args.node)
+    real = None
+    if args.real:
+        real = provision_real(home, python, actor, args.partner_name, args.project_name,
+                              claude, port)
     config = {"schemaVersion": SCHEMA, "createdAt": now(), "port": port,
               "baseUrl": f"http://{LOOPBACK}:{port}", "region": args.region,
               "emailSignin": bool(args.email), "features": features,
               "python": python, "node": node, "uiEnabled": ui_enabled,
               "uiPort": ui_port, "accountName": args.name, "profile": str(home),
-              "database": str(db), "log": str(log_path(home))}
+              "database": str(db), "log": str(log_path(home)), "real": real}
     write_json(config_path(home), config)
+    real_payload = None
+    if real:
+        real_payload = {key: real.get(key) for key in
+                        ("enabled", "projectId", "projectName", "partnerId", "partnerName",
+                         "model", "claude", "runnerConfig", "stateDir", "receipt", "check")
+                        if real.get(key) is not None}
     payload = {"ok": True, "profile": str(home), "database": str(db),
                "baseUrl": config["baseUrl"], "port": port, "region": args.region,
                "account": {"kind": account["kind"], "actorId": actor, "name": args.name,
@@ -634,17 +896,24 @@ def command_init(args):
                       "nodeFound": bool(node), "fallback": ui_enabled,
                       "reason": ui_note or (None if not ui_enabled or node else
                       "未找到 Node 18+；start 只会启动后端，安装 Node 后可启用后备界面")},
+               "real": real_payload,
                "next": "start"}
     human = [
         f"已创建隔离预览：{home}",
         f"账号：{args.name}（{actor}）",
         "本地令牌只保存在 account.json（0600），不会打印。",
-        "下一步：start",
     ]
+    if real:
+        human += [
+            f"真实模式：项目 {real['projectName']}，伙伴 {real['partnerName']}",
+            f"模型：{REAL_MODEL}；原生 Claude Code：{real['claude']}",
+            "模型网关与令牌只写入 0600 的模型设置文件；不进入输出、浏览器或日志。",
+        ]
     if args.email:
         human.append("注意：预览不读取 SMTP 配置；邮箱账号只登记身份，不能用验证码登录或发信。")
     if ui_enabled and not node:
         human.append("注意：未找到 Node 18+；start 只启动后端。安装 Node 后可启用最小浏览器界面。")
+    human.append("下一步：start")
     emit(payload, args.json, human)
 
 
@@ -663,6 +932,19 @@ def ui_payload(ui):
             ("enabled", "running", "healthy", "url", "port", "pid",
              "fallback", "reason", "pairingCodeFile", "state", "error")
             if ui.get(key) is not None}
+
+
+def real_payload(config, record, home):
+    real = config.get("real")
+    if not real:
+        return {"enabled": False}
+    runner = runner_status(record, home)
+    return {"enabled": True, "projectId": real.get("projectId"),
+            "projectName": real.get("projectName"),
+            "partnerId": real.get("partnerId"),
+            "partnerName": real.get("partnerName"),
+            "model": real.get("model"), "mode": "real",
+            "runner": runner}
 
 
 def pairing_code(home):
@@ -691,22 +973,36 @@ def command_start(args):
             ui = start_ui(home, config, base, record, args)
             record["ui"] = ui
             write_json(run_path(home), record)
+        real = config.get("real")
+        runner = runner_status(record, home)
+        if real and not runner.get("running"):
+            if runner.get("state") == "unverified":
+                raise PreviewError("运行记录里的真实 runner 无法验证；不会停止或覆盖它。")
+            python = backend_python(args.python or config.get("python"))
+            runner = start_runner(home, python, real)
+            record["runner"] = runner
+            write_json(run_path(home), record)
         payload = {"ok": True, "alreadyRunning": True, "pid": record["pid"],
                    "port": record["port"], "baseUrl": base, "provider": provider,
                    "account": account_summary(home, config),
                    "ui": ui_payload({**ui, "url": ui.get("url") or
-                                     (ui.get("baseUrl") if ui.get("enabled") else None)})}
+                                     (ui.get("baseUrl") if ui.get("enabled") else None)}),
+                   "real": real_payload(config, record, home)}
         human = [f"预览已在运行（pid {record['pid']}）：{base}"]
         if ui.get("healthy"):
             human += [f"浏览器界面（最小后备）：{ui.get('baseUrl')}",
                       "配对码见本预览目录的 ui-code 文件；重新 start 会生成新码。"]
+        if runner.get("running"):
+            human.append(f"真实 runner 运行中（pid {runner.get('pid')}，模型 {REAL_MODEL}）。")
         emit(payload, args.json, human)
         return 0
     if state == "dead":
         ui = record.get("ui") or None
         ui_state = ui_process_state(ui.get("pid"), ui.get("port")) if ui else None
-        if ui_state in ("verified", "unverified"):
-            raise PreviewError("后端进程已结束，但界面进程记录仍存在；先运行 stop 清理，或人工核对。")
+        runner = record.get("runner") or None
+        runner_state = runner_process_state(runner.get("pid"), home) if runner else None
+        if ui_state in ("verified", "unverified") or runner_state in ("verified", "unverified"):
+            raise PreviewError("后端进程已结束，但界面或真实 runner 记录仍存在；先运行 stop 清理，或人工核对。")
         run_path(home).unlink(missing_ok=True)
 
     port = args.port or config["port"]
@@ -733,6 +1029,7 @@ def command_start(args):
     write_json(run_path(home), record)
     base = record["baseUrl"]
     ui = None
+    runner = None
     try:
         provider = health(base, limit=args.timeout)
         me = None
@@ -745,8 +1042,15 @@ def command_start(args):
             ui = start_ui(home, config, base, record, args)
             record["ui"] = ui
             write_json(run_path(home), record)
+        real = config.get("real")
+        if real:
+            runner = start_runner(home, python, real)
+            record["runner"] = runner
+            write_json(run_path(home), record)
     except BaseException:
         exit_code = child.poll()
+        if runner and runner.get("pid") and is_alive(runner["pid"]):
+            stop_process(runner["pid"], 5)
         if ui and ui.get("running") and is_alive(ui.get("pid")):
             stop_process(ui["pid"], 5)
         ui_code_path(home).unlink(missing_ok=True)
@@ -756,14 +1060,18 @@ def command_start(args):
         run_path(home).unlink(missing_ok=True)
         log_tail = tail(log, 20)
         ui_tail = tail(ui_log_path(home), 10) if ui else []
+        runner_tail = tail(runner_log_path(home), 20) if runner else []
         detail = "" if exit_code is None else f"（退出码 {exit_code}）"
         raise PreviewError("服务启动失败" + detail + "。日志末尾：\n"
-                           + "\n".join(log_tail + (["--- ui ---"] + ui_tail if ui_tail else [])))
+                           + "\n".join(log_tail
+                                       + (["--- ui ---"] + ui_tail if ui_tail else [])
+                                       + (["--- runner ---"] + runner_tail if runner_tail else [])))
     payload = {"ok": True, "alreadyRunning": False, "pid": child.pid, "port": port,
                "baseUrl": base, "provider": provider, "log": str(log),
                "authenticated": bool(me), "actorId": (me or {}).get("actor", {}).get("id"),
                "account": account_summary(home, config),
                "ui": ui_payload({**ui, "url": (ui or {}).get("baseUrl")} if ui else None),
+               "real": real_payload(config, record, home),
                "webUi": web_ui_state()}
     human = [
         f"预览已启动：{base}（pid {child.pid}）",
@@ -778,6 +1086,8 @@ def command_start(args):
         ]
     elif ui:
         human.append("浏览器界面未启动：" + str(ui.get("reason", "未知原因")))
+    if runner:
+        human.append(f"真实 runner 已启动（pid {runner['pid']}，模型 {REAL_MODEL}）。")
     human.append("下一步：status / smoke / logs / stop")
     emit(payload, args.json, human)
     return 0
@@ -829,11 +1139,23 @@ def command_stop(args):
         )
     ui = record.get("ui") or None
     ui_state = ui_process_state(ui.get("pid"), ui.get("port")) if ui else None
+    runner = record.get("runner") or None
+    runner_state = runner_process_state(runner.get("pid"), home) if runner else None
     if ui_state == "unverified":
         raise PreviewError(
             f"界面进程 {ui.get('pid')} 无法验证属于本预览；"
             "为安全起见没有停止后端或界面。确认后手动检查/删除 run.json。"
         )
+    if runner_state == "unverified":
+        raise PreviewError(
+            f"真实 runner 进程 {runner.get('pid')} 无法验证属于本预览；"
+            "为安全起见没有停止任何进程。确认后手动检查/删除 run.json。"
+        )
+    runner_stopped = False
+    if runner_state == "verified":
+        runner_stopped = stop_process(runner["pid"], args.timeout)
+        if not runner_stopped:
+            raise PreviewError(f"真实 runner 进程 {runner['pid']} 未能在 {args.timeout:g} 秒内停止")
     ui_stopped = False
     if ui_state == "verified":
         ui_stopped = stop_process(ui["pid"], args.timeout)
@@ -847,10 +1169,12 @@ def command_stop(args):
     ui_code_path(home).unlink(missing_ok=True)
     payload = {"ok": True, "stopped": state == "verified", "alreadyStopped": state != "verified",
                "pid": record.get("pid"), "port": record.get("port"),
-               "uiStopped": ui_stopped,
+               "uiStopped": ui_stopped, "runnerStopped": runner_stopped,
                "portListening": port_listening(int(record.get("port", 0)))}
     human = [f"已停止预览进程 {record.get('pid')}。" if state == "verified"
              else "预览进程已不在运行。"]
+    if runner_stopped:
+        human.append("真实 runner 已停止。")
     if ui_stopped:
         human.append("界面进程也已停止。")
     emit(payload, args.json, human)
@@ -864,7 +1188,8 @@ def command_status(args):
     account = account_summary(home, config)
     result = {"ok": False, "profile": str(home), "database": str(database_path(home)),
               "account": account, "webUi": web_ui_state(),
-              "features": config.get("features", {})}
+              "features": config.get("features", {}),
+              "real": real_payload(config, record or {}, home)}
     if record is None:
         result.update(process=False, healthy=False)
         emit(result, args.json, [f"预览未运行：{home}"])
@@ -876,12 +1201,13 @@ def command_status(args):
         emit(result, args.json, [f"预览运行记录无法验证：pid {record.get('pid')}"])
         return 3
     ui = ui_status(record)
+    runner = runner_status(record, home)
     if state == "dead":
-        result.update(process=False, healthy=False, pid=record.get("pid"), ui=ui)
-        if ui.get("state") == "unverified":
-            result["error"] = "后端已结束，但界面进程无法验证；记录保留。"
-        elif ui.get("state") == "verified":
-            result["error"] = "后端已结束，但界面进程仍在运行；请运行 stop。"
+        result.update(process=False, healthy=False, pid=record.get("pid"), ui=ui, real=real_payload(config, record, home))
+        if ui.get("state") == "unverified" or runner.get("state") == "unverified":
+            result["error"] = "后端已结束，但界面或真实 runner 进程无法验证；记录保留。"
+        elif ui.get("state") == "verified" or runner.get("state") == "verified":
+            result["error"] = "后端已结束，但界面或真实 runner 仍在运行；请运行 stop。"
         else:
             run_path(home).unlink(missing_ok=True)
             if ui.get("state") in (None, "dead"):
@@ -890,7 +1216,8 @@ def command_status(args):
         return 3
     base = record["baseUrl"]
     result.update(process=True, pid=record["pid"], port=record["port"], baseUrl=base,
-                  startedAt=record.get("startedAt"), ui=ui)
+                  startedAt=record.get("startedAt"), ui=ui,
+                  real=real_payload(config, record, home))
     try:
         provider = health(base, limit=2)
         result.update(healthy=True, provider=provider)
@@ -904,8 +1231,10 @@ def command_status(args):
             result["authenticated"] = False
     except PreviewError as error:
         result.update(healthy=False, error=str(error))
+    real_enabled = bool(config.get("real"))
     result["ok"] = bool(result.get("healthy")) and (
-        not ui.get("enabled") or ui.get("healthy") is True)
+        not ui.get("enabled") or ui.get("healthy") is True) and (
+        not real_enabled or runner.get("running") is True)
     human = [f"预览 {'健康' if result['ok'] else '异常'}：{base}",
              f"进程：pid {record['pid']}；账号：{account.get('name')}（{account.get('actorId')}）",
              f"数据库：{database_path(home)}"]
@@ -914,6 +1243,10 @@ def command_status(args):
                      + ("健康" if ui.get("healthy") else "异常") + "）")
     else:
         human.append("浏览器界面未启用：" + str(ui.get("reason") or "init/start 时关闭"))
+    if real_enabled:
+        human.append(f"真实模式：项目 {config['real'].get('projectName')}，伙伴 "
+                     f"{config['real'].get('partnerName')}，模型 {REAL_MODEL}；"
+                     f"runner {'运行中' if runner.get('running') else '未运行'}")
     if result.get("error"):
         human.append("错误：" + result["error"])
     emit(result, args.json, human)
@@ -927,10 +1260,14 @@ def command_restart(args):
     if state == "unverified":
         raise PreviewError("运行记录里的进程无法验证属于本预览；不会停止它。")
     if record:
+        runner = record.get("runner") or None
+        runner_state = runner_process_state(runner.get("pid"), home) if runner else None
         ui = record.get("ui") or None
         ui_state = ui_process_state(ui.get("pid"), ui.get("port")) if ui else None
-        if ui_state == "unverified":
-            raise PreviewError("界面进程无法验证属于本预览；不会停止任何进程。")
+        if ui_state == "unverified" or runner_state == "unverified":
+            raise PreviewError("界面或真实 runner 进程无法验证属于本预览；不会停止任何进程。")
+        if runner_state == "verified":
+            stop_process(runner["pid"], args.timeout)
         if ui_state == "verified":
             stop_process(ui["pid"], args.timeout)
         if state == "verified":
@@ -949,10 +1286,14 @@ def command_logs(args):
     lines = tail(path, args.lines)
     ui_path = Path((record.get("ui") or {}).get("log") or ui_log_path(home))
     ui_lines = tail(ui_path, args.lines)
+    runner_path = Path((record.get("runner") or {}).get("log") or runner_log_path(home))
+    runner_lines = tail(runner_path, args.lines)
     emit({"ok": True, "path": str(path), "lines": lines,
-          "uiPath": str(ui_path), "uiLines": ui_lines}, args.json,
+          "uiPath": str(ui_path), "uiLines": ui_lines,
+          "runnerPath": str(runner_path), "runnerLines": runner_lines}, args.json,
          (["== 后端日志 =="] + (lines if lines else [f"{path} 还没有内容"])
-          + ["== 界面日志 =="] + (ui_lines if ui_lines else [f"{ui_path} 还没有内容"])))
+          + ["== 界面日志 =="] + (ui_lines if ui_lines else [f"{ui_path} 还没有内容"])
+          + ["== 真实 runner 日志 =="] + (runner_lines if runner_lines else [f"{runner_path} 还没有内容"])))
 
 
 def _api(base, method, path, *, token=None, actor=None, body=None):
@@ -1085,6 +1426,11 @@ def parser():
     init.add_argument("--single-speaker", action="store_true")
     init.add_argument("--group-assistant", action="store_true")
     init.add_argument("--group-assistant-device", action="store_true")
+    init.add_argument("--real", action="store_true",
+                      help="启用真实模式：预配置项目/伙伴并运行本地原生模型 runner")
+    init.add_argument("--partner-name", default="Implementation engineer")
+    init.add_argument("--project-name", default="Preview project")
+    init.add_argument("--claude", help=f"原生 Claude Code 路径；也可用 {CLAUDE_ENV}")
     init.set_defaults(handler=command_init)
 
     start = commands.add_parser("start", parents=[common],

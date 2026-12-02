@@ -14,7 +14,7 @@ from supervisor import Supervisor
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS milestone_plans(room TEXT PRIMARY KEY REFERENCES control_rooms(room), project TEXT NOT NULL, recipe TEXT NOT NULL,
  state TEXT NOT NULL, step INTEGER NOT NULL DEFAULT 0, budget INTEGER NOT NULL, charged INTEGER NOT NULL DEFAULT 0,
- stop_at REAL, manager TEXT, resumes INTEGER NOT NULL DEFAULT 0, reason TEXT);
+ stop_at REAL, manager TEXT, resumes INTEGER NOT NULL DEFAULT 0, reason TEXT, resume_at REAL, failure TEXT);
 CREATE TABLE IF NOT EXISTS milestone_attempts(origin TEXT PRIMARY KEY REFERENCES messages(id),room TEXT NOT NULL REFERENCES milestone_plans(room),
  step INTEGER NOT NULL, started REAL NOT NULL, baseline TEXT NOT NULL, ended REAL, result TEXT, evidence TEXT);
 CREATE INDEX IF NOT EXISTS milestone_by_room ON milestone_attempts(room,step);
@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS milestone_charges(work TEXT NOT NULL, epoch INTEGER N
 CREATE TABLE IF NOT EXISTS milestone_commands(room TEXT NOT NULL, op TEXT NOT NULL, signature TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY(room,op));
 """
 KEY = re.compile(r"[a-z][a-z0-9_-]{0,39}")
+QUOTA_RETRY_SECONDS = 5
 
 
 class Milestones:
@@ -31,6 +32,11 @@ class Milestones:
         self.store, self.db = store, store.db
         self.control = Supervisor(store)
         self.db.executescript(SCHEMA)
+        columns = {row[1] for row in self.db.execute("PRAGMA table_info(milestone_plans)")}
+        if "resume_at" not in columns:
+            self.db.execute("ALTER TABLE milestone_plans ADD COLUMN resume_at REAL")
+        if "failure" not in columns:
+            self.db.execute("ALTER TABLE milestone_plans ADD COLUMN failure TEXT")
         store.work.milestones = self
 
     def configure(self, project, room, recipe):
@@ -311,6 +317,15 @@ class Milestones:
             self.stop(plan, "needs_attention", "wall-clock budget reached")
             return
         if body["action"] != "complete":
+            failure = body.get("failure")
+            if failure in ("usage_limit", "disconnected"):
+                # A recognizable quota/disconnect interruption: keep the same goal,
+                # task and worktree, and wait for an explicit resume after the reset.
+                self.db.execute(
+                    "UPDATE milestone_plans SET state='usage_limited',reason=?,failure=?,resume_at=? WHERE room=?",
+                    (failure, failure, now + QUOTA_RETRY_SECONDS, plan["room"]),
+                )
+                return
             self.stop(plan, "needs_attention", "stage task " + body["action"])
             return
         pending = self.db.execute(
@@ -375,6 +390,8 @@ class Milestones:
             "resumes": p["resumes"],
             "stopAt": p["stop_at"],
             "reason": p["reason"],
+            "resumeAt": p["resume_at"],
+            "failure": p["failure"],
             "attempts": rows,
         }
 
@@ -401,24 +418,44 @@ class Milestones:
             self.open_step(self.get(room))
         elif action == "resume":
             check(
-                p["state"] in ("paused", "needs_attention")
+                p["state"] in ("paused", "needs_attention", "usage_limited")
                 and p["resumes"] < recipe["maxResumes"]
                 and p["charged"] < p["budget"]
                 and now < p["stop_at"],
                 "STAGE_BUDGET_OR_STATE",
                 409,
             )
-            self.db.execute(
-                "UPDATE milestone_plans SET state='active',manager=?,resumes=resumes+1,reason=NULL WHERE room=?",
-                (who["id"], room),
-            )
-            self.open_step(self.get(room))
+            if p["state"] == "usage_limited":
+                check(now >= (p["resume_at"] or 0), "QUOTA_WAIT", 409)
+                attempt = self.db.execute(
+                    "SELECT * FROM milestone_attempts WHERE room=? AND result IS NULL ORDER BY rowid DESC LIMIT 1",
+                    (room,),
+                ).fetchone()
+                check(attempt, "NO_OPEN_ATTEMPT", 409)
+                work = self.db.execute(
+                    """SELECT w.id,w.bot FROM group_work w JOIN work_chain c ON c.work=w.id
+                        WHERE c.origin=? AND w.status='failed' ORDER BY w.rowid DESC LIMIT 1""",
+                    (attempt["origin"],),
+                ).fetchone()
+                check(work, "NO_FAILED_TASK", 409)
+                # Re-queue the same task identity and worktree; do not open a new dispatch.
+                self.store.work.requeue(work["id"], room, work["bot"])
+                self.db.execute(
+                    "UPDATE milestone_plans SET state='active',manager=?,resumes=resumes+1,reason=NULL,failure=NULL,resume_at=NULL WHERE room=?",
+                    (who["id"], room),
+                )
+            else:
+                self.db.execute(
+                    "UPDATE milestone_plans SET state='active',manager=?,resumes=resumes+1,reason=NULL WHERE room=?",
+                    (who["id"], room),
+                )
+                self.open_step(self.get(room))
         elif action == "pause":
-            check(p["state"] == "active", "INVALID_STAGE_STATE", 409)
+            check(p["state"] in ("active", "usage_limited"), "INVALID_STAGE_STATE", 409)
             self.stop(p, "paused", "paused by manager")
         elif action == "cancel":
             check(
-                p["state"] in ("configured", "paused", "active", "needs_attention"),
+                p["state"] in ("configured", "paused", "active", "needs_attention", "usage_limited"),
                 "INVALID_STAGE_STATE",
                 409,
             )

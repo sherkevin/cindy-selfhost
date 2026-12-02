@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from model_adapters import structured_reply
+from model_adapters import is_usage_limit_text, structured_reply
 from platform_runtime import private_dir, state_lock, verify_access
 from text_only_proxy import provider_input, provider_output, validate_stream
 
@@ -29,6 +29,13 @@ class TextBoundary(unittest.TestCase):
             validate_stream(encode({"type":"response.output_text.delta","delta":"partial"}))
         with self.assertRaises(ValueError):
             validate_stream(encode({"type":"unsupported.custom.event"}))
+
+    def test_usage_limit_text_is_recognized(self):
+        self.assertTrue(is_usage_limit_text("Rate limit exceeded"))
+        self.assertTrue(is_usage_limit_text("429 Too Many Requests"))
+        self.assertTrue(is_usage_limit_text("账号额度已用尽"))
+        self.assertFalse(is_usage_limit_text("unexpected syntax error"))
+        self.assertFalse(is_usage_limit_text(None))
 
     def test_structured_group_reply(self):
         expected = {"text":"Review ready","mentions":["Review engineer"]}

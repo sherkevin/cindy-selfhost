@@ -1,5 +1,6 @@
 """Real queue, HTTP, scoped credentials, file bytes and durable stage decisions."""
 
+import asyncio
 import os
 import unittest
 
@@ -276,3 +277,92 @@ class StageTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["state"], "needs_attention")
         self.assertEqual(len(result["attempts"]), 1)
         self.assertIsNone(result["attempts"][0]["evidence"])
+
+    async def test_usage_limit_waits_then_resumes_the_same_task(self):
+        await self.cmd("start")
+        lead = await self.claim(self.lead_token)
+        # A recognizable quota interruption through the real runner entry; no model call.
+        await self.api(
+            self.lead_token,
+            "runner/executions/" + lead["id"],
+            {
+                "executorId": "worker",
+                "epoch": lead["epoch"],
+                "operationId": uid(),
+                "action": "fail",
+                "failure": "usage_limit",
+            },
+        )
+        status = await self.api(self.reader, self.route)
+        self.assertEqual(
+            (status["state"], status["reason"], status["failure"]),
+            ("usage_limited", "usage_limit", "usage_limit"),
+        )
+        self.assertIsNotNone(status["resumeAt"])
+        # Before the synthetic reset there is no resume, and the wait is unchanged.
+        await self.cmd("resume", status=409)
+        self.assertEqual((await self.api(self.reader, self.route))["state"], "usage_limited")
+        await asyncio.sleep(6)
+        resumed = await self.cmd("resume", op="goal-resume-1")
+        self.assertEqual(resumed["state"], "active")
+        # Replaying the same operation is idempotent and resumes only once.
+        self.assertEqual(await self.cmd("resume", op="goal-resume-1"), resumed)
+        # The same task identity is claimed again on the same worktree.
+        lead2 = await self.claim(self.lead_token)
+        self.assertEqual(lead2["id"], lead["id"])
+        await self.do_recruit(self.lead_token, lead2, ["engineering", "review"])
+        eng, ej = await self.role("engineering")
+        rev, rj = await self.role("review")
+        req = await self.tool(eng, ej, "read_file", {"name": "guide.md"})
+        await self.tool(
+            eng,
+            ej,
+            "write_file",
+            {"name": "guide.md", "text": "Operator draft", "previousSha256": req["sha256"]},
+        )
+        await self.tool(rev, rj, "check_delivery", {})
+        await self.done(eng, ej, "Edited")
+        await self.done(rev, rj, "Verified", [self.leader])
+        final = await self.claim(self.lead_token)
+        await self.done(self.lead_token, final, "STAGE_ACCEPTED draft")
+        result = await self.api(self.reader, self.route)
+        self.assertEqual(result["step"], "refine")
+        self.assertEqual(result["attempts"][0]["result"], "accepted")
+        self.assertIsNone(result["attempts"][1]["result"])
+        # A new explicit resume after the active transition is refused.
+        await self.cmd("resume", status=409)
+
+    async def test_usage_limit_terminal_cancel_revoke_and_isolation(self):
+        await self.cmd("start")
+        lead = await self.claim(self.lead_token)
+        await self.api(
+            self.lead_token,
+            "runner/executions/" + lead["id"],
+            {
+                "executorId": "worker",
+                "epoch": lead["epoch"],
+                "operationId": uid(),
+                "action": "fail",
+                "failure": "disconnected",
+            },
+        )
+        status = await self.api(self.reader, self.route)
+        self.assertEqual((status["state"], status["failure"]), ("usage_limited", "disconnected"))
+        # An explicit cancel is terminal and blocks the wait.
+        cancelled = await self.cmd("cancel")
+        self.assertEqual(cancelled["state"], "cancelled")
+        await asyncio.sleep(6)
+        await self.cmd("resume", status=409)
+        # Unauthorized roles and another project cannot resume this goal.
+        await self.cmd("resume", self.reader, status=403)
+        await self.cmd("resume", self.other_manager, status=404)
+        # A revoked manager grant cannot resume.
+        with self.store.transaction(True):
+            granted, secret = self.ctl.grant(self.project, "goal manager", "manager", 1)
+        await self.cmd("resume", token=secret, status=409)
+        with self.store.transaction(True):
+            self.store.db.execute(
+                "UPDATE control_grants SET token_hash=NULL WHERE project=? AND id=?",
+                (self.project, granted["grantId"]),
+            )
+        await self.cmd("resume", token=secret, status=401)

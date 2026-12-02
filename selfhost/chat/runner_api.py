@@ -270,11 +270,14 @@ class RunnerAPI:
                 "message":self.store.message(room,row["source"],bot), "history":history}
 
     def update(self, grant, work, body):
-        check(not set(body) - {"operationId","executorId","epoch","action","content","mentions"})
+        check(not set(body) - {"operationId","executorId","epoch","action","content","mentions","failure"})
         executor = string(body.get("executorId"), 256)
         operation = string(body.get("operationId"), 200)
         epoch, action = body.get("epoch"), body.get("action")
         check(type(epoch) is int and epoch > 0 and action in ("heartbeat","complete","fail","cancel"))
+        check(body.get("failure") is None
+              or (action == "fail" and body["failure"] in ("usage_limit","disconnected","error")),
+              "INVALID_FAILURE")
         if action != "complete":
             check("content" not in body and "mentions" not in body)
         elif "content" in body or "mentions" in body:

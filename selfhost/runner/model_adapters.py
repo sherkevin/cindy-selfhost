@@ -10,6 +10,20 @@ import uuid
 from platform_runtime import check_native, local_environment, managed_process, verify_access
 
 
+USAGE_LIMIT_TEXT = re.compile(
+    r"usage limit|rate limit|quota|credit|429|额度|限额|超限", re.I
+)
+
+
+def is_usage_limit_text(text):
+    """A provider error text that means an account usage/quota interruption."""
+    return isinstance(text, str) and bool(USAGE_LIMIT_TEXT.search(text))
+
+
+class QuotaError(RuntimeError):
+    """A recognizable provider usage/quota interruption; the runner keeps the session."""
+
+
 def policy(config):
     mode = ("This task may use only the four mcp__project file tools. Read actual files and use the tools for requested changes. "
             "No shell or built-in file tools are available. " if config.get("project_files") is True
@@ -209,7 +223,12 @@ def native_turn(config, lane, current, prompt, pulse):
         raise RuntimeError("Native harness exited unsuccessfully")
     if config["harness"] == "claude":
         data = json.loads(output)
-        if (data.get("is_error") or data.get("session_id") != current
+        if data.get("is_error"):
+            error_text = str(data.get("result") or "")
+            if is_usage_limit_text(error_text):
+                raise QuotaError("usage limit")
+            raise RuntimeError("Claude session or model mismatch")
+        if (data.get("session_id") != current
                 or set(data.get("modelUsage", {})) != {config["model"]}):
             raise RuntimeError("Claude session or model mismatch")
         raw = data["result"]

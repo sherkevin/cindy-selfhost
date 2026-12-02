@@ -15,7 +15,14 @@ import traceback
 from urllib.parse import quote, urlencode, urlsplit
 import uuid
 
-from model_adapters import approved_route, custom_url, native_turn, trusted_config_file, turn_prompt
+from model_adapters import (
+    QuotaError,
+    approved_route,
+    custom_url,
+    native_turn,
+    trusted_config_file,
+    turn_prompt,
+)
 from platform_runtime import private_dir, state_lock, verify_access
 from text_only_proxy import codex_text_only
 
@@ -231,12 +238,25 @@ class Worker:
             except ApiError:
                 raise
             except Exception as error:
-                with self.db:
-                    self.db.execute("DELETE FROM sessions WHERE lane=?", (lane,))
-                update("fail")
+                # A recognizable quota or disconnect interruption keeps the native
+                # session so the same goal/task can resume on this worktree.
+                failure = ("usage_limit" if isinstance(error, QuotaError)
+                           else "disconnected" if isinstance(error, TimeoutError) else None)
+                if failure is None:
+                    with self.db:
+                        self.db.execute("DELETE FROM sessions WHERE lane=?", (lane,))
+                    update("fail")
+                else:
+                    with self.db:
+                        self.db.execute("UPDATE jobs SET status='failed' WHERE id=?", (job_id,))
+                    update("fail", failure=failure)
                 origin = traceback.extract_tb(error.__traceback__)[-1]
-                self.report(status="failed", jobId=job_id, roomId=room, errorCategory=type(error).__name__,
-                            errorAt=f"{Path(origin.filename).name}:{origin.lineno}")
+                event = {"status": "failed", "jobId": job_id, "roomId": room,
+                         "errorCategory": type(error).__name__,
+                         "errorAt": f"{Path(origin.filename).name}:{origin.lineno}"}
+                if failure:
+                    event["failure"] = failure
+                self.report(**event)
                 return True
         row = self.db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
         mentions = json.loads(row["mentions"])

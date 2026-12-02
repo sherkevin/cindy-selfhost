@@ -12,6 +12,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import unittest
@@ -25,6 +26,8 @@ from store import Store  # noqa: E402
 from supervisor import Supervisor  # noqa: E402
 PACKAGE = ROOT / "selfhost" / "deploy" / "preview_package.py"
 PYTHON = os.environ.get("CINDY_PREVIEW_PYTHON") or sys.executable
+OFFICIAL = Path("/media/data3/dengkw/projects/cindy-selfhost-work/releases/"
+                "selfhost-v0.1.0-preview.1/aindy-browser-preview-0.1.0-preview.1.tar.gz")
 
 
 def free_port():
@@ -175,6 +178,22 @@ class PreviewPackageTest(unittest.TestCase):
                          "preview-release.py").is_file())
         status = self.package("status", "--root", str(self.root))
         self.assertEqual(status["current"], "0.1.0-preview.1")
+        # Repeated install must verify actual installed bytes, not just the manifest.
+        ui = self.root / "current" / "selfhost" / "deploy" / "preview-ui.html"
+        ui_bytes = ui.read_bytes()
+        ui.unlink()
+        repaired = self.package("install", "--archive", str(first_archive),
+                                "--root", str(self.root))
+        self.assertTrue(repaired["ok"], repaired)
+        self.assertTrue(repaired["repaired"], repaired)
+        self.assertFalse(repaired["alreadyInstalled"], repaired)
+        self.assertEqual(ui.read_bytes(), ui_bytes)
+        ui.write_bytes(b"local edit must not be overwritten")
+        edited = self.package("install", "--archive", str(first_archive),
+                              "--root", str(self.root), expect=2)
+        self.assertFalse(edited["ok"])
+        self.assertEqual(ui.read_bytes(), b"local edit must not be overwritten")
+        ui.write_bytes(ui_bytes)
         smoke = self.init_profile()
         self.assertTrue(smoke["ok"], smoke)
         store = Store(self.profile / "data" / "preview.sqlite")
@@ -219,6 +238,16 @@ class PreviewPackageTest(unittest.TestCase):
                                          headers={"Authorization": "Bearer " + account_token})
         with urllib.request.urlopen(request, timeout=10) as response:
             self.assertEqual(response.status, 200)
+        # Same-version upgrade also verifies/repairs actual installed bytes.
+        same_ui = self.root / "current" / "selfhost" / "deploy" / "preview-ui.html"
+        same_ui_bytes = same_ui.read_bytes()
+        same_ui.unlink()
+        same_repaired = self.package("upgrade", "--root", str(self.root),
+                                     "--archive", str(second_version),
+                                     "--profile", str(self.profile))
+        self.assertTrue(same_repaired["repaired"], same_repaired)
+        self.assertEqual(same_ui.read_bytes(), same_ui_bytes)
+
         # A running instance is never force-upgraded.
         _, body = self.preview("start")
         self.started = True
@@ -229,6 +258,21 @@ class PreviewPackageTest(unittest.TestCase):
         self.assertIn("仍在运行", running_refused["error"])
         _, body = self.preview("stop")
         self.started = False
+
+        # Upgrade source must also have intact bytes; a missing UI entry is not
+        # silently treated as a working version.
+        current_ui = self.root / "current" / "selfhost" / "deploy" / "preview-ui.html"
+        current_ui_bytes = current_ui.read_bytes()
+        current_ui.unlink()
+        source_refused = self.package("upgrade", "--root", str(self.root),
+                                      "--archive", str(third_version),
+                                      "--profile", str(self.profile), expect=2)
+        self.assertIn("缺少必要文件", source_refused["error"])
+        unhealthy = self.package("status", "--root", str(self.root), expect=2)
+        self.assertFalse(unhealthy["ok"])
+        self.assertFalse(unhealthy["installedFilesValid"])
+        self.assertEqual(unhealthy["current"], "0.1.0-preview.2")
+        current_ui.write_bytes(current_ui_bytes)
 
         # G3: in-flight work produces a recoverable backup and never switches.
         connection = sqlite3.connect(self.profile / "data" / "preview.sqlite")
@@ -289,6 +333,18 @@ class PreviewPackageTest(unittest.TestCase):
         self.assertTrue(retried["ok"], retried)
         self.assertEqual(retried["version"], "0.1.0-preview.4")
 
+        # G3: rollback verifies the target release bytes before switching.
+        target_ui = (self.root / "releases" / "0.1.0-preview.3" / "selfhost" /
+                     "deploy" / "preview-ui.html")
+        target_ui_bytes = target_ui.read_bytes()
+        target_ui.unlink()
+        refused_target = self.package("rollback", "--root", str(self.root),
+                                      "--profile", str(self.profile),
+                                      "--to", "0.1.0-preview.3", expect=2)
+        self.assertFalse(refused_target["ok"])
+        self.assertEqual(self.package("status", "--root", str(self.root))["current"],
+                         "0.1.0-preview.4")
+        target_ui.write_bytes(target_ui_bytes)
         # G3: rollback to the previous version and read the original group/messages.
         rolled = self.package("rollback", "--root", str(self.root),
                               "--profile", str(self.profile), "--to", "0.1.0-preview.3")
@@ -369,7 +425,87 @@ class PreviewPackageTest(unittest.TestCase):
             "fallbackUiGroups": len(groups),
             "backupRestoreStarted": True,
             "originalWebBundled": False,
+            "missingUiRepaired": True,
+            "localEditRefused": True,
+            "rollbackTargetVerified": True,
+            "upgradeSourceVerified": True,
+            "sameVersionRepair": True,
         })
+
+    def test_official_preview1_archive_migration(self):
+        if not OFFICIAL.is_file():
+            self.skipTest("official preview.1 archive is unavailable")
+        official_sha = sha256(OFFICIAL)
+        self.assertEqual(
+            official_sha,
+            "16a75684bd2d87c1bae74c19b77d827a90111ce6f12523c42ae208a09dd424d6")
+        source = self.base / "official source"
+        source.mkdir()
+        with tarfile.open(OFFICIAL, "r:gz") as archive:
+            archive.extractall(source, filter="data")
+        package_source = source / "aindy-browser-preview-0.1.0-preview.1"
+        self.assertTrue((package_source / "selfhost/deploy/preview-release.py").is_file())
+        legacy, _ = self.build_from(package_source, "0.1.0-preview.1+legacy")
+        installed = self.package("install", "--archive", str(legacy),
+                                 "--root", str(self.root))
+        self.assertTrue(installed["ok"], installed)
+        smoke = self.init_profile()
+        self.assertTrue(smoke["ok"], smoke)
+        counts = self.database_counts()
+        self.assertGreaterEqual(counts["messages"], 2)
+        self.assertGreaterEqual(counts["completed"], 1)
+        self.preview("stop")
+        self.started = False
+        current, _ = self.build("0.1.0-preview.2")
+        upgraded = self.package("upgrade", "--root", str(self.root),
+                                "--archive", str(current), "--profile", str(self.profile))
+        self.assertTrue(upgraded["ok"], upgraded)
+        self.preview("start")
+        self.started = True
+        _, check = self.preview("smoke", "--check")
+        self.assertTrue(check["ok"], check)
+        self.preview("stop")
+        self.started = False
+        rolled = self.package("rollback", "--root", str(self.root),
+                              "--profile", str(self.profile),
+                              "--to", "0.1.0-preview.1+legacy")
+        self.assertTrue(rolled["ok"], rolled)
+        self.preview("start")
+        self.started = True
+        _, check = self.preview("smoke", "--check")
+        self.assertTrue(check["ok"], check)
+        self.assertTrue(check["messagesPresent"], check)
+        self.preview("stop")
+        self.started = False
+        official_profile = OFFICIAL.parent / "verify" / "profile"
+        adopted_result = None
+        if (official_profile / "config.json").is_file() and not (official_profile / "run.json").exists():
+            adopted = self.base / "adopted official profile"
+            adopted_result = self.package("adopt-profile",
+                                          "--source-profile", str(official_profile),
+                                          "--data-dir", str(adopted))
+            self.assertTrue(adopted_result["ok"], adopted_result)
+            adopted_config = json.loads((adopted / "config.json").read_text())
+            self.assertEqual(adopted_config["profile"], str(adopted.resolve()))
+            self.assertTrue((adopted / "account.json").is_file())
+            self.assertTrue((adopted / "data" / "preview.sqlite").is_file())
+        self.evidence.append({
+            "name": "official-preview1-migration",
+            "result": "PASS",
+            "officialArchiveSha256": official_sha,
+            "legacyVersion": "0.1.0-preview.1+legacy",
+            "upgradedTo": "0.1.0-preview.2",
+            "rolledBackToLegacy": True,
+            "profileOnlyAdoption": bool(adopted_result),
+            "counts": counts,
+        })
+
+    def build_from(self, source, version):
+        archive = self.base / f"aindy-browser-preview-{version}.tar.gz"
+        result = self.package("build", "--version", version, "--output", str(archive),
+                              "--source", str(source))
+        self.assertTrue(result["ok"], result)
+        return archive, result
 
     @classmethod
     def tearDownClass(cls):

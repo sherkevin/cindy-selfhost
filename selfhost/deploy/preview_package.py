@@ -18,6 +18,7 @@ Commands::
 
     build    build a deterministic package from this checkout
     verify   verify an archive without installing it
+    adopt-profile copy/retarget a legacy profile to a new private directory
     install  install/switch to a package version
     upgrade  validate, back up, switch and optionally start a newer version
     rollback switch back to the previous version
@@ -65,6 +66,14 @@ LOCK_FILE = ".package.lock"
 MANIFEST = "manifest.json"
 SUMS = "SHA256SUMS"
 MAX_ARCHIVE_BYTES = 32 * 1024 * 1024
+REQUIRED_FILES = (
+    "LICENSE", "NOTICE",
+    "selfhost/deploy/preview-release.py",
+    "selfhost/deploy/preview-ui.html",
+    "selfhost/deploy/preview-ui-server.mjs",
+    "selfhost/chat/server.py",
+    "apps/host/src/selfhost-web-groups.mjs",
+)
 
 
 class PackageError(Exception):
@@ -154,9 +163,88 @@ def package_lock(root, timeout=120.0):
             os.close(descriptor)
 
 
+def _source_bytes(source, relative):
+    """Read an allowlisted source file from disk or, for a sparse checkout, Git."""
+    path = Path(source) / relative
+    if path.is_file() and not path.is_symlink():
+        return path.read_bytes()
+    try:
+        process = subprocess.run(
+            ["git", "-C", str(source), "cat-file", "blob", f"HEAD:{relative}"],
+            capture_output=True, timeout=20)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise PackageError(f"源树缺少发布必需文件：{relative}") from error
+    if process.returncode != 0:
+        raise PackageError(f"源树和 Git 对象都缺少发布必需文件：{relative}")
+    return process.stdout
+
+
+def _source_mode(source, relative):
+    path = Path(source) / relative
+    if path.is_file() and not path.is_symlink():
+        return 0o755 if path.stat().st_mode & 0o111 else 0o644
+    return 0o644
+
+
+def _source_exists(source, relative):
+    path = Path(source) / relative
+    if path.is_file() and not path.is_symlink():
+        return True
+    try:
+        process = subprocess.run(
+            ["git", "-C", str(source), "cat-file", "-e", f"HEAD:{relative}"],
+            capture_output=True, timeout=20)
+        return process.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _allowed_source(relative):
+    relative = Path(relative)
+    parts = relative.parts
+    normalized = relative.as_posix()
+    if not parts or any(part in {".git", "__pycache__", "node_modules",
+                                  ".pytest_cache", ".mypy_cache", ".ruff_cache"}
+                        for part in parts):
+        return False
+    if relative.name in (".DS_Store",) or relative.suffix in (".pyc", ".pyo"):
+        return False
+    explicit = {
+        "LICENSE", "NOTICE", "selfhost/RELEASE-BASE.txt", "selfhost/UPSTREAM.json",
+        "selfhost/README.md", "apps/host/src/selfhost-web-groups.mjs",
+        "apps/web/shim.js",
+    }
+    if normalized in explicit or normalized in REQUIRED_FILES:
+        return True
+    if parts[:2] in (("selfhost", "chat"), ("selfhost", "runner")):
+        if relative.name.startswith("test_") and relative.suffix == ".py":
+            return False
+        return True
+    if parts[:2] == ("selfhost", "deploy"):
+        return not (relative.name.startswith(".") or relative.suffix == ".log")
+    return (parts[:2] == ("selfhost", "docs")
+            or parts[:3] == ("selfhost", "upstream", "cindy-protocol"))
+
+
+def _git_tracked(source):
+    try:
+        process = subprocess.run(
+            ["git", "-C", str(source), "ls-files", "-z"],
+            capture_output=True, timeout=30, check=True)
+        return {item.decode("utf-8", "replace")
+                for item in process.stdout.split(b"\0") if item}
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
+        return None
+
+
 def _source_files(source):
     """Return the runtime allowlist; never include profiles, caches or secrets."""
     source = Path(source).resolve()
+    tracked = _git_tracked(source)
+    if tracked is not None:
+        return sorted(path for path in tracked
+                      if _allowed_source(Path(path))
+                      and ((source / path).is_file() or path in REQUIRED_FILES))
     paths = [Path("LICENSE"), Path("NOTICE"), Path("selfhost/RELEASE-BASE.txt"),
              Path("selfhost/UPSTREAM.json"), Path("selfhost/README.md"),
              Path("apps/host/src/selfhost-web-groups.mjs"),
@@ -167,34 +255,18 @@ def _source_files(source):
         if base.is_dir():
             paths.extend(base.rglob("*"))
     result = []
-    excluded_parts = {".git", "__pycache__", "node_modules", ".pytest_cache",
-                      ".mypy_cache", ".ruff_cache"}
     for path in paths:
         if not path.is_absolute():
             path = source / path
-        if not path.is_file():
-            continue
         relative = path.relative_to(source)
-        if any(part in excluded_parts for part in relative.parts):
+        if not path.is_file():
+            if relative.as_posix() in REQUIRED_FILES and _source_exists(source, relative.as_posix()):
+                result.append(relative.as_posix())
             continue
-        if path.suffix in (".pyc", ".pyo") or path.name in (".DS_Store",):
+        if not _allowed_source(relative):
             continue
-        if path.is_symlink():
-            continue
-        if relative.parts[:2] in (("selfhost", "chat"), ("selfhost", "runner")):
-            if path.name.startswith("test_") and path.suffix == ".py":
-                continue
-        if relative.parts[:1] == ("selfhost",) and relative.parts[1:2] == ("deploy",):
-            if path.name.startswith(".") or path.name.endswith(".log"):
-                continue
         result.append(relative.as_posix())
     return sorted(set(result))
-
-
-def _mode(path):
-    return 0o755 if Path(path).stat().st_mode & 0o111 else 0o644
-
-
 def _source_commit(source):
     try:
         commit = subprocess.run(
@@ -262,8 +334,9 @@ def _manifest(source, version, files):
                 "openssl for the loopback HTTPS bridge",
             ],
         },
-        "files": [{"path": path, "size": (Path(source) / path).stat().st_size,
-                   "sha256": _sha256_file(Path(source) / path), "mode": _mode(Path(source) / path)}
+        "files": [{"path": path, "size": len(_source_bytes(source, path)),
+                   "sha256": _sha256(_source_bytes(source, path)),
+                   "mode": _source_mode(source, path)}
                   for path in files],
         "excluded": ["profiles/user data", "SQLite databases", "node_modules",
                      "virtual environments", "prebuilt original renderer",
@@ -302,10 +375,11 @@ def _build_archive(source, output, version, files, manifest, manifest_bytes, sum
                                               len(sums_bytes)),
                                     io.BytesIO(sums_bytes))
                     for relative in files:
-                        data = (Path(source) / relative).read_bytes()
+                        data = _source_bytes(source, relative)
                         archive.addfile(
-                            _tar_info(f"{package_dir}/{relative}", _mode(Path(source) / relative),
-                                      len(data)), io.BytesIO(data))
+                            _tar_info(f"{package_dir}/{relative}",
+                                      _source_mode(source, relative), len(data)),
+                            io.BytesIO(data))
         os.chmod(temporary, 0o600)
         os.replace(temporary, output)
     finally:
@@ -328,9 +402,12 @@ def build(source, output, version):
     files = _source_files(source)
     if not files:
         raise PackageError("没有找到可打包文件")
+    missing = [path for path in REQUIRED_FILES if path not in files]
+    if missing:
+        raise PackageError("源树缺少发布必需文件：" + "、".join(missing))
     manifest = _manifest(source, version, files)
     manifest_bytes = _json_bytes(manifest)
-    sums = "".join(f"{_sha256_file(source / path)}  {path}\n" for path in files)
+    sums = "".join(f"{_sha256(_source_bytes(source, path))}  {path}\n" for path in files)
     sums += f"{_sha256(manifest_bytes)}  {MANIFEST}\n"
     return _build_archive(source, output, version, files, manifest, manifest_bytes,
                           sums.encode("utf-8"))
@@ -403,6 +480,9 @@ def _read_archive(archive):
                       and name != f"{root}/{SUMS}"}
             if actual != set(expected):
                 raise PackageError("manifest 与归档成员不一致")
+            missing = [path for path in REQUIRED_FILES if path not in expected]
+            if missing:
+                raise PackageError("归档缺少发布必需文件：" + "、".join(missing))
             sums_name = f"{root}/{SUMS}"
             if names.count(sums_name) != 1:
                 raise PackageError("缺少 SHA256SUMS")
@@ -515,6 +595,108 @@ def _same_manifest(left, right):
             and left.get("files") == right.get("files"))
 
 
+def _current_version(root):
+    current = Path(root) / CURRENT
+    if not current.is_symlink():
+        return None
+    try:
+        return Path(os.readlink(current)).name
+    except OSError:
+        return None
+
+
+def _reconcile_state(root):
+    """Make state.current follow the actual current symlink after a crash."""
+    state = _state(root)
+    actual = _current_version(root)
+    if actual and state.get("current") != actual:
+        _update_state(root, actual, state.get("current"), [], "", actual)
+        state = _state(root)
+    return state
+
+
+def _repair_missing(archive, release, manifest, missing):
+    release = Path(release)
+    expected = {record["path"]: record for record in manifest["files"]}
+    root = f"{PACKAGE_NAME}-{manifest['version']}"
+    with tarfile.open(Path(archive).resolve(), mode="r:gz") as tar:
+        for relative in missing:
+            record = expected.get(relative)
+            if record is None:
+                raise PackageError(f"可信归档缺少已安装版本所需文件：{relative}")
+            member = tar.getmember(f"{root}/{relative}")
+            stream = tar.extractfile(member)
+            data = stream.read() if stream else b""
+            if len(data) != record.get("size") or _sha256(data) != record.get("sha256"):
+                raise PackageError(f"修复文件校验失败：{relative}")
+            target = (release / relative).resolve()
+            if not target.is_relative_to(release.resolve()):
+                raise PackageError(f"修复路径越界：{relative}")
+            if target.exists():
+                raise PackageError(f"修复目标已存在，不会覆盖本地文件：{relative}")
+            target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                                 int(record.get("mode", 0o644)))
+            try:
+                with os.fdopen(descriptor, "wb") as output:
+                    output.write(data)
+            finally:
+                os.chmod(target, int(record.get("mode", 0o644)))
+
+
+def _verify_release(root, version, manifest, repair_archive=None):
+    """Verify actual installed bytes and required entry files.
+
+    Missing files can be repaired from the trusted same-version archive. Modified
+    files are never overwritten: local edits are preserved and the operation is
+    refused with a recovery instruction.
+    """
+    release = _release_path(root, version)
+    if not release.is_dir():
+        raise PackageError(f"版本目录不存在：{release}")
+    expected = {record["path"]: record for record in manifest.get("files", [])}
+    missing, modified = [], []
+    for relative, record in expected.items():
+        path = release / relative
+        if path.is_symlink() or (path.exists() and not path.is_file()):
+            modified.append(relative)
+        elif not path.is_file():
+            missing.append(relative)
+        elif (path.stat().st_size != record.get("size")
+              or _sha256_file(path) != record.get("sha256")):
+            modified.append(relative)
+    for relative in REQUIRED_FILES:
+        if relative not in expected or not (release / relative).is_file():
+            missing.append(relative)
+    missing = sorted(set(missing))
+    modified = sorted(set(modified))
+    if modified:
+        raise PackageError(
+            "已安装版本文件被修改，不会静默覆盖本地编辑："
+            + "、".join(modified)
+            + "。请用可信归档安装到新版本，或明确恢复该版本。")
+    repaired = False
+    if missing:
+        if repair_archive is None:
+            raise PackageError(
+                "已安装版本缺少必要文件：" + "、".join(missing)
+                + "。请用可信同版本归档执行 install 修复，或从备份恢复。")
+        _repair_missing(repair_archive, release, manifest, missing)
+        for relative in missing:
+            record = expected.get(relative)
+            if record is None:
+                raise PackageError(f"可信归档缺少已安装版本所需文件：{relative}")
+            path = release / relative
+            if (not path.is_file() or path.stat().st_size != record.get("size")
+                    or _sha256_file(path) != record.get("sha256")):
+                raise PackageError(f"修复后校验失败：{relative}")
+        repaired = True
+    return {"ok": True, "version": version, "repaired": repaired,
+            "missing": missing, "modified": modified,
+            "requiredFilesPresent": all((release / path).is_file()
+                                        for path in REQUIRED_FILES)}
+
+
 def _state(root):
     try:
         state = _read_json(Path(root) / STATE_FILE)
@@ -542,6 +724,71 @@ def _update_state(root, current, previous, history, archive_sha, version):
     })
 
 
+def _retarget_profile_config(config, target):
+    target = Path(target)
+    config["profile"] = str(target)
+    config["database"] = str(target / "data" / "preview.sqlite")
+    config["log"] = str(target / "logs" / "server.log")
+    real = config.get("real")
+    if isinstance(real, dict):
+        real["managerTokenFile"] = str(target / "runner" / "partners" / "manager.token")
+        real["settingsFile"] = str(target / "runner" / "model-settings.json")
+        for partner in real.get("partners", []):
+            index = partner.get("index")
+            partner["runnerConfig"] = str(
+                target / "runner" / "partners" / f"partner-{index}" / "runner.json")
+            partner["tokenFile"] = str(
+                target / "runner" / "partners" / f"partner-{index}.token")
+            partner["stateDir"] = str(
+                target / "runner" / "partners" / f"partner-{index}" / "state")
+            partner["log"] = str(target / "logs" / f"runner-{index}.log")
+            partner["receipt"] = str(target / "logs" / f"runner-{index}-receipt.jsonl")
+    return config
+
+
+def adopt_profile(source_profile, data_dir):
+    """Copy a stopped profile to a new private directory and retarget paths.
+
+    This is the migration path for deployments that only have a profile (or an
+    old release with no package manifest). The source directory is never
+    modified; local account tokens and history stay in the copy.
+    """
+    source = Path(source_profile).resolve()
+    target = Path(data_dir).resolve()
+    if not (source / "config.json").is_file():
+        raise PackageError(f"源 profile 缺少 config.json：{source}")
+    if (source / "run.json").exists():
+        raise PackageError("源 profile 仍在运行；请先停止再迁移")
+    if target.exists() and any(target.iterdir()):
+        raise PackageError("迁移目标已存在且非空；请换一个空目录")
+    target.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        shutil.copytree(source, target, dirs_exist_ok=True, symlinks=True)
+        config_path = target / "config.json"
+        config = _read_json(config_path)
+        if not isinstance(config, dict):
+            raise PackageError("源 profile 的 config.json 无效")
+        _write_json(config_path, _retarget_profile_config(config, target))
+        ui_path = target / "runner" / "ui-real.json"
+        ui = _read_json(ui_path)
+        if isinstance(ui, dict):
+            real = ui.get("real")
+            if isinstance(real, dict):
+                real["managerTokenFile"] = str(
+                    target / "runner" / "partners" / "manager.token")
+                real["settingsFile"] = str(target / "runner" / "model-settings.json")
+            _write_json(ui_path, ui)
+        for path in (target, target / "data", target / "logs", target / "runner",
+                     target / "runner" / "partners"):
+            if path.is_dir():
+                os.chmod(path, 0o700)
+        return {"ok": True, "sourceProfile": str(source), "profile": str(target),
+                "database": str(target / "data" / "preview.sqlite"),
+                "accountPreserved": (target / "account.json").is_file()}
+    except BaseException:
+        raise
+
+
 def install(archive, root, version=None):
     manifest, archive_sha, _ = _read_archive(archive)
     if version is not None and version != manifest["version"]:
@@ -553,14 +800,18 @@ def install(archive, root, version=None):
 
 
 def _install_locked(archive, root, manifest, archive_sha):
-        state = _state(root)
+        state = _reconcile_state(root)
         old = state.get("current")
         release = _release_path(root, manifest["version"])
-        already = release.exists()
-        if already:
+        existed = release.exists()
+        repaired = False
+        if existed:
             installed = _installed_manifest(root, manifest["version"])
             if not _same_manifest(installed, manifest):
                 raise PackageError("目标版本目录已存在但内容不同；请换一个版本号或先清理")
+            verification = _verify_release(root, manifest["version"], manifest,
+                                            repair_archive=archive)
+            repaired = verification["repaired"]
         else:
             temporary = Path(root) / RELEASES / (".tmp-" + uuid.uuid4().hex)
             temporary.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -569,6 +820,7 @@ def _install_locked(archive, root, manifest, archive_sha):
                 os.replace(temporary, release)
             finally:
                 shutil.rmtree(temporary, ignore_errors=True)
+            verification = _verify_release(root, manifest["version"], manifest)
         if old != manifest["version"]:
             _switch_current(root, manifest["version"])
             _update_state(root, manifest["version"], old, [], archive_sha,
@@ -577,9 +829,11 @@ def _install_locked(archive, root, manifest, archive_sha):
         else:
             previous = state.get("previous")
         return {"ok": True, "root": str(root), "version": manifest["version"],
-                "previous": previous, "alreadyInstalled": already,
+                "previous": previous, "alreadyInstalled": existed and not repaired,
+                "repaired": repaired,
                 "archiveSha256": archive_sha,
                 "currentPath": str(root / CURRENT),
+                "verification": verification,
                 "manifest": manifest}
 
 
@@ -633,8 +887,18 @@ def _backup_profile(root, profile, version, target_version):
     directory = Path(root) / BACKUPS
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     output = directory / f"{version}-before-{target_version}-{time.strftime('%Y%m%d%H%M%S')}.tar.gz"
-    _run_preview(root, profile, "backup", "--output", str(output))
-    return str(output)
+    try:
+        _run_preview(root, profile, "backup", "--output", str(output))
+        return str(output)
+    except PackageError as error:
+        # preview.1 predates the backup command. Keep the same recoverable
+        # boundary by making a private raw profile copy rather than switching
+        # code without any rollback artifact.
+        if "invalid choice: 'backup'" not in str(error):
+            raise
+        copy = output.with_name(output.name + ".profile")
+        shutil.copytree(profile, copy, symlinks=True)
+        return str(copy)
 
 
 def _preflight(root, profile, manifest, allow_active=False):
@@ -665,7 +929,7 @@ def upgrade(archive, root, profile=None, allow_active=False, backup=True, start=
     manifest, archive_sha, _ = _read_archive(archive)
     root = Path(root).resolve()
     with package_lock(root):
-        state = _state(root)
+        state = _reconcile_state(root)
         current = state.get("current")
         if not current:
             raise PackageError("安装目录还没有 current 版本；先执行 install")
@@ -673,9 +937,12 @@ def upgrade(archive, root, profile=None, allow_active=False, backup=True, start=
             installed = _installed_manifest(root, current)
             if not _same_manifest(installed, manifest):
                 raise PackageError("同版本归档内容与已安装内容不同；拒绝伪同版本升级")
-            return {"ok": True, "version": current, "previous": state.get("previous"),
-                    "alreadyInstalled": True, "archiveSha256": archive_sha,
-                    "root": str(root)}
+            result = _install_locked(archive, root, manifest, archive_sha)
+            result["previous"] = state.get("previous")
+            return result
+        # The source/current version must itself be intact before we touch a
+        # pointer; otherwise rollback would have no working version to keep.
+        _verify_release(root, current, _installed_manifest(root, current))
         backup_path = None
         if profile:
             profile = Path(profile).resolve()
@@ -700,7 +967,7 @@ def upgrade(archive, root, profile=None, allow_active=False, backup=True, start=
 def rollback(root, profile=None, to=None, start=False):
     root = Path(root).resolve()
     with package_lock(root):
-        state = _state(root)
+        state = _reconcile_state(root)
         current = state.get("current")
         target = to or state.get("previous")
         if not current:
@@ -713,6 +980,7 @@ def rollback(root, profile=None, to=None, start=False):
         if not release.is_dir() or not (release / MANIFEST).is_file():
             raise PackageError(f"目标版本不完整：{target}")
         manifest = _installed_manifest(root, target)
+        _verify_release(root, target, manifest)
         if profile:
             profile = Path(profile).resolve()
             _preflight(root, profile, manifest)
@@ -732,22 +1000,31 @@ def rollback(root, profile=None, to=None, start=False):
 
 def status(root, profile=None):
     root = Path(root).resolve()
-    state = _state(root)
-    current = state.get("current")
-    if not current:
-        raise PackageError("安装目录还没有安装版本")
-    manifest = _installed_manifest(root, current)
-    result = {"ok": True, "root": str(root), "current": current,
-              "previous": state.get("previous"), "currentPath": str(root / CURRENT),
-              "versions": _installed_versions(root),
-              "sourceCommit": manifest.get("source", {}).get("commit"),
-              "profileSchemaVersion": manifest.get("profileSchemaVersion")}
-    if profile:
-        code, body = _profile_status(root, Path(profile).resolve())
-        result["profile"] = {"path": str(Path(profile).resolve()),
-                             "running": bool(code == 0 or body.get("process")),
-                             "status": body}
-    return result
+    with package_lock(root):
+        state = _reconcile_state(root)
+        current = state.get("current")
+        if not current:
+            raise PackageError("安装目录还没有安装版本")
+        manifest = _installed_manifest(root, current)
+        result = {"ok": True, "root": str(root), "current": current,
+                  "previous": state.get("previous"), "currentPath": str(root / CURRENT),
+                  "versions": _installed_versions(root),
+                  "sourceCommit": manifest.get("source", {}).get("commit"),
+                  "profileSchemaVersion": manifest.get("profileSchemaVersion")}
+        try:
+            verification = _verify_release(root, current, manifest)
+            result["installedFilesValid"] = True
+            result["repaired"] = verification["repaired"]
+        except PackageError as error:
+            result["ok"] = False
+            result["installedFilesValid"] = False
+            result["error"] = str(error)
+        if profile:
+            code, body = _profile_status(root, Path(profile).resolve())
+            result["profile"] = {"path": str(Path(profile).resolve()),
+                                 "running": bool(code == 0 or body.get("process")),
+                                 "status": body}
+        return result
 
 
 def _common_output(value, json_mode, human):
@@ -775,6 +1052,14 @@ def command_verify(args):
         f"包归档有效：{result['archive']}",
         f"版本：{result['version']}；文件：{result['files']}",
         f"SHA-256：{result['sha256']}",
+    ])
+
+
+def command_adopt_profile(args):
+    result = adopt_profile(args.source_profile, args.data_dir)
+    return _common_output(result, args.json, [
+        f"已迁移 profile：{result['profile']}",
+        "源 profile 未修改；账号令牌和历史数据保留在目标目录。",
     ])
 
 
@@ -806,12 +1091,14 @@ def command_rollback(args):
 
 def command_status(args):
     result = status(args.root, profile=args.profile)
-    return _common_output(result, args.json, [
+    code = _common_output(result, args.json, [
         f"当前版本：{result['current']}",
         f"前一版本：{result['previous'] or '无'}",
         f"安装目录：{result['root']}",
         f"已安装：{', '.join(result['versions'])}",
+        f"已安装文件完整：{'是' if result.get('installedFilesValid') else '否'}",
     ])
+    return 2 if not result.get("ok") else code
 
 
 def main(argv=None):
@@ -829,6 +1116,12 @@ def main(argv=None):
     verify_parser.add_argument("--archive", required=True)
     verify_parser.add_argument("--json", action="store_true")
     verify_parser.set_defaults(handler=command_verify)
+
+    adopt_parser = sub.add_parser("adopt-profile", help="copy/retarget a legacy profile")
+    adopt_parser.add_argument("--source-profile", required=True)
+    adopt_parser.add_argument("--data-dir", required=True)
+    adopt_parser.add_argument("--json", action="store_true")
+    adopt_parser.set_defaults(handler=command_adopt_profile)
 
     install_parser = sub.add_parser("install", help="install/switch a version")
     install_parser.add_argument("--archive", required=True)

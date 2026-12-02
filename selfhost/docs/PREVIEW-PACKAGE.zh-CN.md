@@ -125,6 +125,43 @@ python /path/on/data3/preview-pkg/current/selfhost/deploy/preview-release.py sta
 `preview-release.py restore --archive ... --data-dir <新目录>` 路径，再启动
 新目录验证；不要覆盖正在使用的 profile。
 
+### 旧 preview.1 / 只有 profile 的部署
+
+官方 `releases/selfhost-v0.1.0-preview.1` 归档的 SHA-256 是
+`16a75684bd2d87c1bae74c19b77d827a90111ce6f12523c42ae208a09dd424d6`。旧包没有
+`preview_package.py`，也没有 `preview-release.py backup` 子命令。迁移时先只读
+解包到 data3 临时目录，再从该源码构建带 `+legacy` 标记的过渡版本，最后升级到
+当前包：
+
+```sh
+mkdir -p /path/on/data3/preview-legacy
+tar -xzf /path/to/selfhost-v0.1.0-preview.1/aindy-browser-preview-0.1.0-preview.1.tar.gz   -C /path/on/data3/preview-legacy
+python selfhost/deploy/preview_package.py build   --source /path/on/data3/preview-legacy/aindy-browser-preview-0.1.0-preview.1   --version 0.1.0-preview.1+legacy   --output /path/on/data3/aindy-browser-preview-0.1.0-preview.1+legacy.tar.gz
+```
+
+升级前 `upgrade` 会尝试旧版 `preview-release.py backup`；旧版没有该命令时，
+自动改用私有 profile 原样快照，保证仍有可恢复边界，不会无备份切换代码。
+
+如果只有 profile 目录，先用普通命令把它复制到新的私有目录并重定向绝对路径：
+
+```sh
+python selfhost/deploy/preview_package.py adopt-profile   --source-profile /path/to/old/profile   --data-dir /path/on/data3/new-profile --json
+```
+
+源 profile 必须已停止；命令只读源目录，保留账号令牌、项目、群、消息和历史，
+只改写副本的 `config.json`/`runner/ui-real.json` 绝对路径。之后用当前包的
+`preview-release.py start --data-dir /path/on/data3/new-profile` 启动。
+
+### 落盘字节校验与修复
+
+`install`/`upgrade`/`rollback` 不只比较 manifest：会逐个核对已安装版本的
+文件大小和 SHA-256，并检查 `preview-ui.html`、后备 UI 服务、后端入口和
+Host 适配器等必要文件。缺失文件可用同版本可信归档修复；已被本地修改的文件
+不会被静默覆盖，命令会拒绝并保留原文件。`status` 的
+`installedFilesValid`/`error` 显示当前版本是否完整。版本指针和 state 更新
+在同一个安装锁内；若进程在指针切换后被终止，下一次 `status`/安装/回退会
+根据实际 `current` 符号链接修复 state，保留原 current 可用版本。
+
 ## 5. 许可证与来源
 
 包内 `manifest.json` 的 `components` 记录实际复用组件：
@@ -186,9 +223,11 @@ CINDY_PREVIEW_PYTHON=/media/data3/dengkw/projects/cindy-selfhost-work/verify/ven
 python selfhost/tests/preview_package_e2e.py -v
 ```
 
-结果：`Ran 1 test ... OK`。合成数据为 1 个项目、1 个群、2 条消息、1 个已完成
+结果：`Ran 2 tests ... OK`。合成数据为 1 个项目、1 个群、2 条消息、1 个已完成
 任务；升级、重复升级、回退、在途任务拒绝、不兼容格式拒绝、损坏归档拒绝、
-中途失败重试和备份恢复/启动全部通过。证据：
+中途失败重试、缺失 UI 修复、本地编辑拒绝、回退目标校验和备份恢复/启动全部
+通过；同时用只读官方 preview.1 归档完成 legacy 构建、升级、回退和 profile
+adopt 迁移。证据：
 
 - `/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/release/preview-package-e2e-20261202.log`
 - `/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/release/evidence-preview-package.json`

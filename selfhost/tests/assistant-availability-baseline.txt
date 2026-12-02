@@ -1,0 +1,10 @@
+Selected unittest failure and result lines from the pre-fix run.
+
+FAIL: test_probe_skips_jobs_bound_to_another_device (test_assistant_availability.AssistantAvailability.test_probe_skips_jobs_bound_to_another_device)
+AssertionError: True is not false
+FAIL: test_public_assistant_probe_tracks_the_authenticated_device (test_assistant_availability.AssistantAvailability.test_public_assistant_probe_tracks_the_authenticated_device)
+AssertionError: 'device-a' != 'Owner desktop'
+- device-a
++ Owner desktop
+Ran 2 tests in 19.654s
+FAILED (failures=2)

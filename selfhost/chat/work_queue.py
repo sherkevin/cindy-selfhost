@@ -704,7 +704,7 @@ class GroupWork:
                         (bot,operation,executor,target,row["id"],row["epoch"]+1))
         return {"execution": execution}
 
-    def _next_assistant_job(self, bot, target, user, device, include_direct):
+    def _next_assistant_job(self, bot, target, user, device, include_direct, *, probe=False):
         """Pick the oldest turn this member can run here, holding the ones with no computer."""
         seen = []
         while True:
@@ -715,6 +715,8 @@ class GroupWork:
             seen.append(row["id"])
             bound = self.store.assistant_device_for(row["room"], user)
             if bound is None:
+                if probe:
+                    return row
                 # No computer chosen in this group yet: keep the request and tell this member.
                 self.db.execute("UPDATE group_work SET status='needs_input',updated=? WHERE id=?",
                                 (now(), row["id"]))
@@ -726,6 +728,10 @@ class GroupWork:
                 # computer the member chose. If that computer has gone quiet, say so once
                 # instead of leaving the turn silently queued (§9 offline).
                 if row["offline_notice"] == 0 and self._device_asleep(user, bound):
+                    # Advertise a quiet device once so the desktop can claim and emit
+                    # the offline notice. A probe itself never changes execution state.
+                    if probe:
+                        return row
                     self.db.execute("UPDATE group_work SET offline_notice=1 WHERE id=?", (row["id"],))
                     self.store.assistant_notice(row["room"], bot, user, "offline")
                     self.notify(row["room"], bot, row["id"], "queued")
@@ -756,11 +762,17 @@ class GroupWork:
         if self.store.group_assistant_device and device:
             # Probing is how a desktop says it is awake; the offline wait reason reads this (§9).
             self.store.note_presence(user, device, self.clock())
+            if body.get("deviceName"):
+                self.store.note_device(user, device, string(body["deviceName"], 160))
         items = []
         for bot in ids:
             if self.store.is_assistant_actor(bot):
                 # The group's Cindy belongs to no account: its queue is this member's asks.
-                pending = self.next_job(bot, include_direct=direct, requested_by=user) is not None
+                if self.store.group_assistant_device:
+                    pending = bool(device and self._next_assistant_job(
+                        bot, None, user, device, direct, probe=True) is not None)
+                else:
+                    pending = self.next_job(bot, include_direct=direct, requested_by=user) is not None
                 items.append({"botId":bot, "pending":pending, "enabled":True})
                 continue
             self.store.owned_bot(user, bot)

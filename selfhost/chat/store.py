@@ -297,7 +297,9 @@ class Store:
         check(isinstance(device, str) and 0 < len(device) <= 256, "INVALID_PARAMS")
         name = string(name, 160) if name else ""
         self.db.execute("""INSERT INTO account_devices VALUES(?,?,?,?)
-            ON CONFLICT(actor,device) DO UPDATE SET name=excluded.name,updated=excluded.updated""",
+            ON CONFLICT(actor,device) DO UPDATE SET
+                name=CASE WHEN excluded.name='' THEN account_devices.name ELSE excluded.name END,
+                updated=excluded.updated""",
             (actor, device, name, now()))
 
     def assistant_computers(self, actor):

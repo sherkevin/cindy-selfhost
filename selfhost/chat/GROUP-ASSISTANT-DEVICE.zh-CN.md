@@ -29,3 +29,24 @@ AINDY_GROUP_ASSISTANT=1 AINDY_GROUP_ASSISTANT_DEVICE=1 python -m unittest -v tes
 ```
 
 边界：`reason: 'offline'` 已由同日「电脑离线提示」小节补齐（服务端按账号记录每台电脑最近一次探测，静默超过 90 秒即视为离线并提示一次）；等待中的 `needs_input` 仍没有超时（上游把 `unclaimed_timeout` 限定在 `queued`，文档将其列为服务端遗留）。未验证真实桌面/手机图形界面的电脑选择与卡片、真机、真实模型或人工验收；80 项矩阵维持 10 已验 / 13 局部 / 57 未验。
+
+## 桌面工作探测与离线恢复联合修正（候选，2026-12-02）
+
+桌面探测接受已认证会话的设备名，重新绑定不清空已有名字。对公共助手，探测按本人请求、群内绑定设备及在线状态判断；其他在线电脑的任务不反复触发本机领取，未绑定请求仍允许后续领取并进入等待。绑定电脑离线且尚未提示时，允许一次后续领取，由领取产生离线提示而不启动任务；已提示的离线任务不再反复触发本机领取。绑定电脑恢复探测后可以正常领取及完成。普通伙伴原权限校验不变，探测本身不领取或发卡。
+
+隔离候选以 4ca6d3c6 为基线，本次重放到 `36d4016e`（已含任务卡与设备绑定修复）并核对固定 v0.1.150 的 `apps/desktop/src/main/maker-ipc/chatServer.ts:4500-4517` 契约。原始两个专项在基线上均复现失败（19.654 秒，日志保留为 [assistant-availability-baseline.txt](../tests/assistant-availability-baseline.txt)）：另一台设备的任务被报告为 pending，以及探测没有登记设备名。修复轮第一次还暴露测试辅助 `complete()` 不接受 `user=`；固定 r2 候选改为实际领取设备的 HTTP 完成请求。
+
+重放后：`test_assistant_availability` **3/3 通过（182.503 秒）**，设备回归 **3/3 通过（116.052 秒）**，无失败、无跳过。机器可读结果见[可用性回执](../tests/assistant-availability-20261202.json)。
+
+```sh
+cd selfhost/chat
+python -m unittest -v test_assistant_availability
+python -m unittest -v \
+  test_group_assistant.GroupAssistantDevice.test_turn_waits_for_the_requester_to_name_a_computer \
+  test_group_assistant.GroupAssistantDevice.test_a_quiet_computer_is_reported_offline_once \
+  test_group_assistant.GroupAssistantDevice.test_desktop_offers_only_this_accounts_computers
+```
+
+只跑受影响的聚焦测试，未做完整回归；未验真实桌面 GUI 或模型。
+
+可用性查询只报告待办任务，不领取任务。队列仍会按现有规则结算到期的停止租约。

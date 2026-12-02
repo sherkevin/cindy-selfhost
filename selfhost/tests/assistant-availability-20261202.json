@@ -1,0 +1,69 @@
+{
+  "date": "2026-12-02",
+  "package": "group assistant desktop work availability and offline recovery",
+  "reconciledOnto": "36d4016ebfe8bef8393a1c13517ea2c4e710faf8",
+  "candidate": {
+    "tree": "verify/aindy-integration-20261201/assistant-availability-rebase-01",
+    "patch": "integration-candidate.patch",
+    "base": "4ca6d3c663756d03b5a68c4091533856950fcb85",
+    "treatment": "reviewed read-only; the fixed-r2 patch was applied to this agent worktree"
+  },
+  "upstream": {
+    "version": "v0.1.150",
+    "probe": "apps/desktop/src/main/maker-ipc/chatServer.ts:4500-4517",
+    "request": "POST /executions/availability {botIds, deviceName?}",
+    "response": "{items:[{botId,pending,enabled}]}"
+  },
+  "changes": [
+    "store.note_device keeps the existing computer name when a later probe omits deviceName (registration and preservation)",
+    "work_queue._next_assistant_job(probe=True) reports pending without changing execution state: an unbound request stays claimable; a bound device that is asleep and not yet noticed is advertised once",
+    "work_queue.availability registers the authenticated device name and filters public-assistant pending by the authenticated device and lease; ordinary companions keep the owner check"
+  ],
+  "initialFailures": [
+    "baseline test_probe_skips_jobs_bound_to_another_device: other device's work was reported pending",
+    "baseline test_public_assistant_probe_tracks_the_authenticated_device: assistantComputers[device-a].name was device-a instead of Owner desktop",
+    "fixed run 1: the fixture complete() helper did not accept user=..., so the bound-device completion was changed to a direct HTTP post in the fixed-r2 candidate"
+  ],
+  "initialFailureLog": "selfhost/tests/assistant-availability-baseline.txt",
+  "tests": {
+    "availability": {
+      "module": "test_assistant_availability",
+      "tests": 3,
+      "passed": 3,
+      "failed": 0,
+      "seconds": 182.503,
+      "names": [
+        "test_public_assistant_probe_tracks_the_authenticated_device",
+        "test_probe_skips_jobs_bound_to_another_device",
+        "test_offline_notice_can_be_triggered_by_desktop_polling_once"
+      ]
+    },
+    "deviceRegression": {
+      "module": "test_group_assistant.GroupAssistantDevice",
+      "tests": 3,
+      "passed": 3,
+      "failed": 0,
+      "seconds": 116.052,
+      "names": [
+        "test_turn_waits_for_the_requester_to_name_a_computer",
+        "test_a_quiet_computer_is_reported_offline_once",
+        "test_desktop_offers_only_this_accounts_computers"
+      ]
+    }
+  },
+  "assertions": [
+    "deviceName is registered on the authenticated device and preserved when a later probe omits it",
+    "mixed ordinary/public actor polling returns exactly the requested ids in order",
+    "another member's probe does not see this member's pending public-assistant turn",
+    "the same account's other device does not see work bound to the chosen device",
+    "an offline bound device is advertised pending once, then the claim emits exactly one offline notice",
+    "the bound device recovers: it can claim, complete, and then reports no pending turn",
+    "ordinary companion availability keeps the existing owner authorization (cross-account probe 403)"
+  ],
+  "notRun": [
+    "full backend regression",
+    "real desktop or phone GUI",
+    "real model or human acceptance"
+  ],
+  "boundary": "synthetic accounts, devices, rooms and workers only; no real credentials, no external service, no public port; the probe itself never claims, posts a card, or changes execution state; needs_input still has no timeout; only the documented availability and offline-recovery paths are covered"
+}

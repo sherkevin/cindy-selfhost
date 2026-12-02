@@ -37,7 +37,9 @@ function planPreview(plan) {
   const steps = Array.isArray(plan.steps) ? plan.steps : [];
   const current = steps.find((step) => step.position === plan.currentStep);
   const label = current?.botName || plan.organizerName || '';
-  return [plan.status, label, current?.task].filter(Boolean).join(' · ');
+  const notes = Array.isArray(plan.noteMessageIds) && plan.noteMessageIds.length
+    ? '补充 ' + plan.noteMessageIds.length : '';
+  return [plan.status, label, current?.task, notes].filter(Boolean).join(' · ');
 }
 
 export function sessionRow({ plan, room, accountId, approvedModel, state, now }) {
@@ -83,6 +85,9 @@ export function sessionRow({ plan, room, accountId, approvedModel, state, now })
     snoozedAt: meta.snoozedAt || null,
     roomId: room.id,
     planId: plan.id,
+    sourceMessageId: plan.sourceMessageId || null,
+    sourceAvailable: Boolean(plan.sourceAvailable),
+    noteCount: Array.isArray(plan.noteMessageIds) ? plan.noteMessageIds.length : 0,
     planStatus: plan.status,
     planRevision: plan.revision,
     latestPlanNote: plan.latestNoteId ?? null,
@@ -96,8 +101,19 @@ export function buildTasks({ groups, accountId, approvedModel, state, now = Date
   const allowedRooms = new Set();
   for (const room of Array.isArray(groups) ? groups : []) {
     allowedRooms.add(room.id);
-    for (const plan of Array.isArray(room.plans) ? room.plans : []) {
+    const plans = Array.isArray(room.plans) ? room.plans : [];
+    for (const plan of plans) {
       const row = sessionRow({ plan, room, accountId, approvedModel, state, now });
+      // A room with exactly one task can show its latest readable message as that
+      // task's progress. Multi-task rooms keep the plan-derived preview to avoid
+      // attributing unrelated chatter to every task.
+      if (plans.length === 1 && room.lastMessage?.preview) {
+        row.preview = [row.preview, room.lastMessage.preview].filter(Boolean).join(' · ');
+        const activity = Date.parse(room.lastMessage.createdAt);
+        if (Number.isFinite(activity) && activity > Date.parse(row.updatedAt)) {
+          row.updatedAt = new Date(activity).toISOString();
+        }
+      }
       tasks.push(row);
       seen.add(row.id);
     }
@@ -123,6 +139,8 @@ export function buildTasks({ groups, accountId, approvedModel, state, now = Date
       latestPlanNote: meta.latestPlanNote ?? null,
       planRevision: meta.planRevision,
       roomId: parsed.roomId, planId: parsed.planId, planStatus: meta.planStatus || 'done',
+      sourceMessageId: meta.sourceMessageId || null, sourceAvailable: false,
+      noteCount: meta.noteCount || 0,
     });
   }
   return tasks;
@@ -193,6 +211,9 @@ export function applyPatch({ task, meta = {}, patch, now = Date.now() }) {
   next.roomName = task?.projectName || meta.roomName || '';
   next.planStatus = task?.planStatus || meta.planStatus || '';
   next.updatedAt = new Date(now).toISOString();
+  next.sourceMessageId = meta.sourceMessageId || task?.sourceMessageId || null;
+  next.sourceAvailable = task?.sourceAvailable ?? meta.sourceAvailable ?? false;
+  next.noteCount = task?.noteCount ?? meta.noteCount ?? 0;
   if (task?.createdAt) next.createdAt = task.createdAt;
   return next;
 }

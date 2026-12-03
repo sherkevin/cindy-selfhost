@@ -216,3 +216,39 @@ test('revocation after the last link cannot return the old task id', async () =>
   assert.ok(bodies.some((body) => body.includes(mediaId)));
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('existing-plan duplicate also rechecks after its link and returns no task id', async () => {
+  const { dir, file, pack } = importFixture();
+  const createPlan = async () => {
+    const database = new DatabaseSync(file);
+    const source = database.prepare('SELECT id FROM messages ORDER BY seq LIMIT 1').get();
+    database.prepare("INSERT INTO group_plans VALUES('plan-existing','proposed','room-1',?)").run(source.id);
+    database.close();
+    return { id: 'plan-existing' };
+  };
+  const first = await runImport({
+    databasePath: file, accountId: 'owner', actorName: 'Owner', package: pack,
+    target: { room: 'room-1', botId: 'bot', name: 'Attachments' },
+    createPlan,
+    uploadAttachment: async () => mediaId,
+    linkAttachment: async (id) => { await setLinked(file, id); },
+  });
+  assert.equal(first.ok, true, JSON.stringify(first));
+  const second = await runImport({
+    databasePath: file, accountId: 'owner', actorName: 'Owner', package: pack,
+    target: { room: 'room-1', botId: 'bot', name: 'Attachments' },
+    createPlan,
+    uploadAttachment: async () => mediaId,
+    linkAttachment: async (id) => { await setLinked(file, id); },
+    afterLink: async () => {
+      const database = new DatabaseSync(file);
+      database.prepare('DELETE FROM members WHERE room=? AND actor=?').run('room-1', 'bot');
+      database.close();
+    },
+  });
+  assert.equal(second.ok, false);
+  assert.equal(second.errorCode, 'TARGET_REVOKED');
+  assert.equal(second.taskId, undefined);
+  assert.equal(linkedCount(file), 1);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

@@ -356,11 +356,14 @@ function planStep(step, members) {
 
 function planView(plan, self, members, roomRole, messages = []) {
   const canManage = plan.creator_id === self || roomRole === 'owner' || roomRole === 'admin';
+  const latestNoteId = plan.note_message_ids?.at(-1) ?? null;
+  const latestNote = latestNoteId && messages.find(m => (m.id || m.messageId) === latestNoteId);
   return {
     id: plan.id,
     revision: plan.revision,
     status: plan.status,
-    latestNoteId: plan.note_message_ids?.at(-1) ?? null,
+    latestNoteId,
+    latestNoteAt: latestNote && !latestNote.deleted ? Date.parse(latestNote.createdAt) : null,
     noteMessageIds: Array.isArray(plan.note_message_ids) ? plan.note_message_ids : [],
     latestNoteText: (() => {
       const ids = Array.isArray(plan.note_message_ids) ? plan.note_message_ids : [];

@@ -1,3 +1,11 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { groupAction } from './selfhost-web-groups.mjs';
+import { sessionRow } from './selfhost-web-inbox.mjs';
+import { readProfileSettings, writeSidebarSettings } from './profile-settings.mjs';
+import { getSessionListActivityAt } from '@cindy/maker-shared/session-activity';
+import { taskSnoozeUntil } from '@cindy/maker-shared/live-task-priority';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSelfhostWeb } from './selfhost-web.mjs';
@@ -160,4 +168,50 @@ test('logout also revokes when the short-lived access credential has expired', a
     (err) => err.status === 401,
   );
   assert.equal(network.filter((p) => p === '/api/auth/logout').length, 2);
+});
+
+test('D07 latest progress reorders tasks without treating a background update as new input', () => {
+  const room = { id: '11111111-1111-4111-8111-111111111111' };
+  const row = (id, createdAt, updatedAt) => sessionRow({ room, plan: { id, createdAt, updatedAt } });
+  const older = row('first', 1000, 5000);
+  const newer = row('second', 3000, 4000);
+  assert.ok(getSessionListActivityAt(older) > getSessionListActivityAt(newer));
+  const snoozed = { ...older, snoozedAt: new Date(2500).toISOString(), snoozedUntil: new Date(9000).toISOString() };
+  assert.equal(taskSnoozeUntil(snoozed), 9000);
+});
+
+test('D07 only a task’s own new note wakes it, not another room message', async () => {
+  const room = { id: '11111111-1111-4111-8111-111111111111' };
+  const iso = ms => new Date(ms).toISOString();
+  const messages = [{ id: 'note', seq: 1, createdAt: iso(6000) }, { id: 'other', seq: 2, createdAt: iso(8000) }];
+  const { groups } = await groupAction('groups', [], member, async url => {
+    if (url.endsWith('/snapshot')) return { room, messages };
+    if (url.endsWith('/plans')) return [{ id: 'first', created_at: iso(1000), updated_at: iso(7000), note_message_ids: ['note'] }];
+    return [room];
+  });
+  const row = sessionRow({ room, plan: groups[0].plans[0] });
+  const snoozed = { ...row, snoozedUntil: iso(9000) };
+  assert.equal(taskSnoozeUntil({ ...snoozed, snoozedAt: iso(2500) }), 0);
+  assert.equal(taskSnoozeUntil({ ...snoozed, snoozedAt: iso(6500) }), 9000);
+});
+
+test('D07 paired Host only updates the signed-in owner’s hidden lists and keeps Host pins', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'd07-sidebar-'));
+  const previous = process.env.CINDY_HOST_DATA_DIR;
+  process.env.CINDY_HOST_DATA_DIR = dir;
+  t.after(() => {
+    if (previous === undefined) delete process.env.CINDY_HOST_DATA_DIR;
+    else process.env.CINDY_HOST_DATA_DIR = previous;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const input = { dataDir: dir, ownerId: member.id };
+  const initial = { pinnedOrder: ['pin'], hiddenProjectKeys: ['project'], hiddenMainViewGhostIds: ['main'] };
+  writeSidebarSettings(input, initial);
+  const { bridge } = mockService();
+  await login(bridge);
+  const run = (action, args = []) => bridge.run('browser-a', action, args);
+  assert.deepEqual((await run('state')).sidebar, initial);
+  await assert.rejects(run('sidebarSet', [{ ownerId: 'other', hiddenProjectKeys: [] }]), /account changed/i);
+  await run('sidebarSet', [{ ownerId: member.id, hiddenProjectKeys: ['new'], pinnedOrder: [] }]);
+  assert.deepEqual(readProfileSettings(input).sidebar, { ...initial, hiddenProjectKeys: ['new'] });
 });

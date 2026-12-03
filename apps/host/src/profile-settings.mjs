@@ -187,6 +187,11 @@ export function writeLayout(input, layout) {
   return coerced.layout;
 }
 
+export function readSidebarSettings(input) {
+  const file = profileSettingPaths(input.dataDir, input.ownerId).sidebar;
+  return normalizeSidebar(file ? readJsonFile(file).value : null);
+}
+
 export function writeSidebarSettings(input, value) {
   const paths = profileSettingPaths(input.dataDir, input.ownerId);
   if (!paths.sidebar) throw new Error('sidebar settings require an active account');

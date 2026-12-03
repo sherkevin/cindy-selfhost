@@ -97,20 +97,66 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     layout: boot.layout ?? null,
     analytics: boot.analytics ?? {},
     appShortcuts: boot.appShortcuts ?? { overrides: {}, platform: 'linux' },
-    sidebar: boot.sidebar ?? { pinnedOrder: [], hiddenProjectKeys: [], hiddenMainViewGhostIds: [] },
+    sidebar: null,
     voiceInput: boot.voiceInput ?? { settings: {}, history: [] },
   };
   const ownerStamp = () => ({
     dataOwnerId: boot.auth?.ownerId ?? null,
     ownerGeneration: 1,
   });
+  const blankSidebar = () => ({ pinnedOrder: [], hiddenProjectKeys: [], hiddenMainViewGhostIds: [] });
+  const sidebarStorageKey = (ownerId = boot.auth?.ownerId ?? 'anon') =>
+    'cindy-selfhost-sidebar:' + ownerId;
+  function loadSidebarPinned(ownerId) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(sidebarStorageKey(ownerId)) || 'null');
+      return Array.isArray(saved?.pinnedOrder) ? saved.pinnedOrder.filter((id) => typeof id === 'string') : null;
+    } catch { return null; }
+  }
+  let pairedSidebar = false;
+  let hostPins = [];
+  let hostSidebarSignature = null;
+  let sidebarEpoch = 0;
+  function resetSidebarForOwner(ownerId, hostSidebar) {
+    sidebarEpoch++;
+    hostPins = hostSidebar?.pinnedOrder ?? [];
+    const localPins = boot.selfhostWeb && ownerId ? loadSidebarPinned(ownerId) : null;
+    settingsMirror.sidebar = {
+      ...blankSidebar(), ...hostSidebar,
+      ...(localPins ? { pinnedOrder: localPins } : {}),
+    };
+  }
+  resetSidebarForOwner(boot.auth?.ownerId, boot.sidebar);
   const pinnedOrder = () => Array.from(settingsMirror.sidebar.pinnedOrder ?? []);
-  function saveSidebar(next) {
-    settingsMirror.sidebar = { ...settingsMirror.sidebar, ...next };
-    return rpc('/settings/sidebar/set', { value: settingsMirror.sidebar }).then((saved) => {
-      if (saved && typeof saved === 'object') settingsMirror.sidebar = saved;
+  async function saveSidebar(next) {
+    const epoch = sidebarEpoch;
+    const onlyPinned = Object.keys(next).length === 1 && Object.hasOwn(next, 'pinnedOrder');
+    if (boot.selfhostWeb && onlyPinned) {
+      settingsMirror.sidebar = { ...settingsMirror.sidebar, ...next };
+      try {
+        localStorage.setItem(sidebarStorageKey(), JSON.stringify({ pinnedOrder: pinnedOrder() }));
+      } catch {}
       return settingsMirror.sidebar;
-    });
+    }
+    // Only send the changed hidden list to the paired Host. Browser pins never
+    // replace the owner's Host pins, even when the local order is explicitly empty.
+    const saved = pairedSidebar
+      ? await requestHost('/selfhost-web/rpc', { action: 'sidebarSet', args: [{ ownerId: boot.auth.ownerId, ...next }] })
+      : await rpc('/settings/sidebar/set', {
+        value: { ...settingsMirror.sidebar, ...next, ...(boot.selfhostWeb ? { pinnedOrder: hostPins } : {}) },
+      });
+    if (epoch !== sidebarEpoch) throw new Error('Sidebar account changed');
+    settingsMirror.sidebar = {
+      ...settingsMirror.sidebar, ...next, ...saved,
+      ...(boot.selfhostWeb ? { pinnedOrder: pinnedOrder() } : {}),
+    };
+    if (pairedSidebar) {
+      hostSidebarSignature = JSON.stringify(saved ?? null);
+      try {
+        localStorage.setItem('cindy-selfhost-sidebar-refresh:' + boot.auth.ownerId, String(Date.now()));
+      } catch {}
+    }
+    return settingsMirror.sidebar;
   }
   function requireOwner() {
     if (!ownerStamp().dataOwnerId) throw new Error('sidebar settings require an active account');
@@ -327,9 +373,21 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     return null;
   }
 
+  function subscribeEvent(channel, args) {
+    const callback = args?.[0];
+    if (typeof callback !== 'function') return () => {};
+    const set = listeners.get(channel) ?? new Set();
+    set.add(callback); listeners.set(channel, set);
+    return () => { set.delete(callback); if (!set.size) listeners.delete(channel); };
+  }
+
   // Channel table: electronAPI paths the host actually implements.
   const routes = {
     'getFilePath': (args) => attachmentPathOf(args?.[0]),
+    // The original sessionsStore subscribes to the preload's sessionsPush event
+    // namespace; expose that event surface to the browser.
+    'localDb.sessionsPush.onPatched': (args) => subscribeEvent('localDb.sessionsPush.onPatched', args),
+    'localDb.sessionsPush.onCreated': (args) => subscribeEvent('localDb.sessionsPush.onCreated', args),
     'peekFileHeader': async (args) => {
       const { filePath, bytes } = args?.[0] || {};
       const file = attachmentFile(filePath);
@@ -1105,6 +1163,8 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
   const SYNC_CHANNEL = /(Sync$|getSync$|listSync$|getDataSnapshot$)/;
   const SYNC_CHANNELS = {
     'getFilePath': true,
+    'localDb.sessionsPush.onPatched': true,
+    'localDb.sessionsPush.onCreated': true,
     'sidebarSettings.loadSnapshot': true,
     'layout.getStateSync': true,
     'appearanceSettings.getSync': true,
@@ -1307,6 +1367,11 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     for (const cb of listeners.get(channel) ?? []) {
       try { cb(...args); } catch (error) { console.error('[cindy-web] listener failed', channel, error); }
     }
+    const pushChannel = channel === 'localDb.sessions.onPatched' ? 'localDb.sessionsPush.onPatched'
+      : channel === 'localDb.sessions.onCreated' ? 'localDb.sessionsPush.onCreated' : null;
+    if (pushChannel) for (const cb of listeners.get(pushChannel) ?? []) {
+      try { cb(...args); } catch (error) { console.error('[cindy-web] listener failed', pushChannel, error); }
+    }
   }
 
   /**
@@ -1354,7 +1419,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       const sync = SYNC_CHANNEL.test(path) || SYNC_CHANNELS[path] === true
         || path === 'maker.claimLegacyModelVisibilityOwner';
       // File objects all serialize to {}; a cached path would alias every dropped file.
-      const cacheKey = sync && path !== 'getFilePath' ? `${path}\u0000${JSON.stringify(args)}` : null;
+      const cacheKey = sync && path !== 'getFilePath' && !path.includes('.on') ? `${path}\u0000${JSON.stringify(args)}` : null;
       if (cacheKey !== null && syncSnapshots.has(cacheKey)) return syncSnapshots.get(cacheKey);
       let value;
       try {
@@ -1426,7 +1491,19 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       const realm = signedInRealm(auth);
       const next = JSON.stringify([auth.dataOwnerId, auth.authenticated, auth.canEnterApp, realm, auth.ownerGeneration]);
       const oldOwner = boot.auth?.ownerId;
-      if (oldOwner && oldOwner !== auth.dataOwnerId) clearInbox(oldOwner);
+      if (oldOwner && oldOwner !== auth.dataOwnerId) {
+        clearInbox(oldOwner);
+        try { localStorage.removeItem(sidebarStorageKey(oldOwner)); } catch {}
+      }
+      const paired = Boolean(auth.dataOwnerId && auth.sidebar);
+      const sidebarSignature = JSON.stringify(auth.sidebar ?? null);
+      if (oldOwner !== auth.dataOwnerId || paired !== pairedSidebar
+          || (paired && sidebarSignature !== hostSidebarSignature)) {
+        pairedSidebar = paired;
+        hostSidebarSignature = sidebarSignature;
+        resetSidebarForOwner(auth.dataOwnerId ?? null, auth.sidebar);
+        syncSnapshots.delete('sidebarSettings.loadSnapshot\u0000[]');
+      }
       boot.auth = { ...boot.auth, user: auth.user, ownerId: auth.dataOwnerId, realm };
       if (next === identity) return;
       identity = next;
@@ -1460,6 +1537,11 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     window.addEventListener('offline',()=>{watcher?.close();clearTimeout(retryTimer);});
     refreshSelfhostRoom=()=>{connect();changed();};
     const call=(action,args=[])=>requestHost('/selfhost-web/rpc',{action,args});
+    window.addEventListener('storage', event => {
+      if (!event.key || !event.key.startsWith('cindy-selfhost-sidebar-refresh:')) return;
+      if (event.key !== 'cindy-selfhost-sidebar-refresh:' + boot.auth?.ownerId) return;
+      void call('state').then(receiveSelfhostAuth).catch(() => {});
+    });
     const pendingWebImports = new Map();
     const cacheKey = owner => 'cindy-selfhost-inbox-cache:' + owner;
     const pendingPrefix = owner => 'cindy-selfhost-inbox-pending:' + owner + ':';
@@ -1515,7 +1597,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
         const key = pendingPrefix(accountId) + String(Date.now()) + ':' + operationId;
         localStorage.setItem(key, JSON.stringify(item));
         const optimistic = { ...observed, ...clean, pendingLocalWrite: true };
-        emit('localDb.sessions.onPatched', { sessionId: taskId, patch: optimistic });
+        publishInboxTask(accountId, optimistic);
         return optimistic;
       }
     }

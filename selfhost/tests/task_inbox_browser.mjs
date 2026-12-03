@@ -134,15 +134,37 @@ try{
     else ev.snoozeMenu=await page.locator('[role=menu]').first().innerText().catch(()=>'');
   }
   await page.waitForTimeout(1200);
-  await row2.click({button:'right'}); await page.waitForTimeout(400);
+  // A snoozed row is collapsed under 稍后处理 and the pinned quick row has no
+  // snooze action; exercise pin on a separate active inbox row.
+  const pinPlan = await page.evaluate(async ({groupId, organizerId}) => {
+    const maker = window.electronAPI.maker;
+    const text = 'Inbox pin task';
+    const sent = await maker.sendBotGroupMessage({groupId, text, clientId:crypto.randomUUID(), mentions:{botIds:[]}});
+    if (!sent.ok) throw new Error('pin fixture message failed');
+    const group = (await maker.getBotGroup(groupId)).group;
+    const source = group.messages.find(m => m.content === text);
+    const made = await maker.createBotGroupPlan({groupId, sourceMessageId:source.id, organizerId,
+      request:text, steps:[{botId:organizerId,task:text}]});
+    if (!made.ok) throw new Error('pin fixture plan failed');
+    return made.plan.id;
+  }, {groupId:ROOM, organizerId:organizer});
+  const idPin = 'web-plan:' + ROOM + ':' + pinPlan;
+  ev.pinTaskId = idPin;
+  await page.reload({waitUntil:'domcontentloaded'}); await page.waitForTimeout(4500); await dismiss(page);
+  const pinRow = page.locator('[data-session-id="'+idPin+'"]').first();
+  await pinRow.click({button:'right'}); await page.waitForTimeout(400);
   const pin=page.getByRole('menuitem').filter({hasText:/^置顶$|^Pin/}).first();
   ev.pinItems=await pin.count();
   if(await pin.count()) await pin.click();
   else ev.pinMenu=await page.locator('[role=menu]').first().innerText().catch(()=>'');
   await page.waitForTimeout(1200);
   ev.afterSnoozePin=rowState(await rows(page));
-  await page.reload({waitUntil:'domcontentloaded'}); await page.waitForTimeout(4000);
+  await page.reload({waitUntil:'domcontentloaded'}); await page.waitForTimeout(4000); await dismiss(page);
   ev.sectionAfterReload=(await page.locator('body').innerText()).slice(0,1400);
+  const snoozedHeader=page.locator('[data-task-inbox-section="snoozed"] > button').first();
+  if(await snoozedHeader.count()){await snoozedHeader.click(); await page.waitForTimeout(600);}
+  ev.snoozedVisibleAfterReload=await page.locator('[data-task-inbox-section="snoozed"]')
+    .getByText('Inbox synthetic task 2',{exact:true}).count()>0;
   await page.screenshot({path:path.join(EVIDENCE,'inbox-03-actions.png'),fullPage:true});
 
   // A second window with the same server session sees the same tasks and state.
@@ -289,8 +311,10 @@ try{
     const page3=page;
     ev.secondUser=await login(page3,SECOND,false);
     ev.oldAccountKeys=await page3.evaluate(owner=>Object.keys(localStorage)
-      .filter(k=>k.startsWith('cindy-selfhost-inbox-') && k.includes(owner)),previousOwner);
+      .filter(k=>(k.startsWith('cindy-selfhost-inbox-')||k.startsWith('cindy-selfhost-sidebar:')) && k.includes(owner)),previousOwner);
+    ev.secondSidebar=(await page3.evaluate(async()=>await window.electronAPI.sidebarSettings.loadSnapshot())).pinnedOrder;
     assert.deepEqual(ev.oldAccountKeys,[]);
+    assert.ok(!ev.secondSidebar.some(id=>id.includes('web-plan:')));
     await page3.waitForTimeout(2500);
     ev.secondSessions=rowState(await rows(page3));
     const groupB=await page3.evaluate(async id=>await window.electronAPI.maker.getBotGroup(id),ROOM).catch(()=>null);
@@ -299,8 +323,9 @@ try{
   }
   assert.equal(ev.toggleCount,1);
   assert.equal(ev.afterComplete.find(row=>row.id===id1)?.status,'archived');
-  assert.ok(ev.afterSnoozePin.find(row=>row.id===id2)?.pinnedAt);
+  assert.ok(ev.afterSnoozePin.find(row=>row.id===ev.pinTaskId)?.pinnedAt);
   assert.ok(ev.afterSnoozePin.find(row=>row.id===id2)?.snoozedUntil);
+  assert.equal(ev.snoozedVisibleAfterReload,true);
   assert.deepEqual(ev.secondWindow,ev.afterSnoozePin);
   assert.equal(ev.offlineQueue?.length,1);
   assert.equal(ev.queueAfterReconnect?.length,0);

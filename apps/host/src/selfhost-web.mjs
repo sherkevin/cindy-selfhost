@@ -4,6 +4,7 @@ import path from 'node:path';
 import { CindyAuthClient } from '@cindy/auth-client';
 import { mapMembershipToAuthUser } from '../../desktop/src/shared/authUser.ts';
 import fs from 'node:fs';
+import { readSidebarSettings, writeSidebarSettings } from './profile-settings.mjs';
 import { groupAction } from './selfhost-web-groups.mjs';
 import { readSelfhostBotCatalog } from './selfhost-web-catalog.mjs';
 import { computePartnerExecutions, GRANT_QUERY_SQL } from './selfhost-web-partner-status.mjs';
@@ -152,6 +153,10 @@ export function createSelfhostWeb(
       isAuthenticated: !!user,
       canEnterApp: !!user,
       dataOwnerId: user?.id ?? null,
+      // The paired account and the native desktop owner are independent.
+      ...(user && process.env.CINDY_HOST_DATA_DIR ? {
+        sidebar: s.sidebar ??= readSidebarSettings({ dataDir: process.env.CINDY_HOST_DATA_DIR, ownerId: user.id }),
+      } : {}),
       owner: user?.id ?? null,
       ownerGeneration: s.generation,
       mode: user ? 'cloud' : 'signed-out',
@@ -165,6 +170,7 @@ export function createSelfhostWeb(
   function clearAccount(s) {
     for (const close of s.watches) close();
     s.pair = null;
+    s.sidebar = null;
     s.flow = null;
     s.generation++;
   }
@@ -265,6 +271,18 @@ export function createSelfhostWeb(
     }
     if (!s.pair)
       throw Object.assign(new Error('Sign in required'), { status: 401 });
+    if (action === 'sidebarSet') {
+      const ownerId = s.pair.membership.id;
+      const input = args[0];
+      if (input?.ownerId !== ownerId) throw Object.assign(new Error('Account changed'), { status: 409 });
+      const profile = { dataDir: process.env.CINDY_HOST_DATA_DIR, ownerId };
+      const current = readSidebarSettings(profile);
+      for (const key of ['hiddenProjectKeys', 'hiddenMainViewGhostIds']) {
+        if (Array.isArray(input[key])) current[key] = input[key];
+      }
+      s.sidebar = writeSidebarSettings(profile, current);
+      return s.sidebar;
+    }
     if (action === 'modelCatalog') return readSelfhostBotCatalog();
     if (action === 'taskSearch' || action === 'taskExport' || action === 'taskImport') {
       const input = args?.[0] || {};

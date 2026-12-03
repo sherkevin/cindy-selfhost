@@ -72,7 +72,9 @@ export function sessionRow({ plan, room, accountId, approvedModel, state, now, p
     fastMode: false,
     clearedAt: null,
     pinnedAt: typeof meta.pinnedAt === 'string' ? meta.pinnedAt : null,
-    userSendAt: new Date(updatedAt).toISOString(),
+    // Progress changes list order, but only a new input wakes a snoozed task.
+    lastActivityAt: new Date(updatedAt).toISOString(),
+    userSendAt: new Date(Number.isFinite(plan.latestNoteAt) ? Math.max(createdAt, plan.latestNoteAt) : createdAt).toISOString(),
     agentKind: 'cc',
     source: 'selfhost',
     orcaRole: null,

@@ -19,13 +19,14 @@ const cleanups = [];
 afterEach(() => { for (const close of cleanups.splice(0)) close(); });
 function browser(respond = () => ({}), script = source, openEvents = (_url, { signal }) => new Promise((_resolve, reject) => {
   signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-}), boot = {}, EventSource) {
+}), boot = {}, EventSource, storage = new Map()) {
   const calls = [];
   const listeners = new Map();
   const redirects = [];
   const opened = [];
   const window = { __cindyBoot: boot, open: (...args) => opened.push(args), crypto: { randomUUID: () => 'test-id' }, addEventListener(name, listener) { listeners.set(name, listener); } };
   const context = vm.createContext({
+    localStorage: { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k) },
     window, EventSource, navigator: { onLine: true, language: 'en', platform: 'test', clipboard: { writeText() {} } },
     document: { createElement: () => ({ dataset: {} }), head: { appendChild() {} } },
     location: { href: 'http://127.0.0.1:1234/#/cc-agent/old', replace(url) { redirects.push(url); } }, console, TextDecoder, AbortController, URL, URLSearchParams, setTimeout, clearTimeout,
@@ -542,4 +543,72 @@ test('typed Host errors reach the renderer as [CODE] message; other failures as 
     const text = typeof body === 'string' ? body : JSON.stringify(body);
     await assert.rejects(b.api.localDb.sessions.list(), { code: `HTTP_${status}`, message: text });
   }
+});
+
+// D07-02: preserve the other Host lists when hiding one project or main view.
+test('D07 sidebar keeps Host pins and both hidden lists across edits', async () => {
+  const sidebar = { pinnedOrder: ['host-pin'], hiddenProjectKeys: ['a', 'b'], hiddenMainViewGhostIds: ['g'] };
+  const b = browser((url, body) => url === '/api/settings/sidebar/set' ? body.value : {}, source, undefined,
+    { auth: { ownerId: 'a' }, sidebar });
+  const api = b.api.sidebarSettings;
+  assert.deepEqual([...api.loadSnapshot().pinnedOrder], ['host-pin']);
+  await api.setProjectHidden('c', true);
+  await api.setMainViewHidden('h', true);
+  assert.deepEqual(b.calls.filter(x => x.url === '/api/settings/sidebar/set').at(-1).body.value,
+    { pinnedOrder: ['host-pin'], hiddenProjectKeys: ['a', 'b', 'c'], hiddenMainViewGhostIds: ['g', 'h'] });
+});
+
+test('D07 paired sidebar respects explicit unpin and drops cached snapshots when switching owners', async () => {
+  const storage = new Map([['cindy-selfhost-sidebar:a', '{"pinnedOrder":[]}']]);
+  let owner = 'a';
+  const sidebar = id => ({ pinnedOrder: [id], hiddenProjectKeys: [id + '-project'], hiddenMainViewGhostIds: [id + '-ghost'] });
+  let finish;
+  const b = browser((_url, body) => {
+    if (body.action === 'state') return { authenticated: true, canEnterApp: true, user: { id: owner },
+      dataOwnerId: owner, realm: 'global', sidebar: sidebar(owner) };
+    if (body.action === 'sidebarSet') return new Promise(resolve => { finish = resolve; });
+    return {};
+  }, source, undefined, { selfhostWeb: true, auth: { ownerId: 'a' }, sidebar: sidebar('a') }, undefined, storage);
+  await b.api.authInitialize();
+  const api = b.api.sidebarSettings;
+  assert.deepEqual([...api.loadSnapshot().pinnedOrder], []);
+  assert.deepEqual([...api.loadSnapshot().hiddenProjectKeys], ['a-project']);
+  const late = api.setProjectHidden('other', true);
+  owner = 'b';
+  await b.api.authInitialize();
+  assert.equal(storage.has('cindy-selfhost-sidebar:a'), false);
+  assert.deepEqual([...api.loadSnapshot().pinnedOrder], ['b']);
+  finish(sidebar('a'));
+  await assert.rejects(late, /account changed/i);
+  assert.deepEqual([...api.loadSnapshot().hiddenMainViewGhostIds], ['b-ghost']);
+});
+
+test('D07 local pins never overwrite the boot Host pin list on a hidden-view write', async () => {
+  const sidebar = { pinnedOrder: ['host'], hiddenProjectKeys: ['a'], hiddenMainViewGhostIds: [] };
+  const storage = new Map([['cindy-selfhost-sidebar:a', '{"pinnedOrder":["local"]}']]);
+  const b = browser((url, body) => {
+    if (body.action === 'state') return { authenticated: true, canEnterApp: true, dataOwnerId: 'a', realm: 'global' };
+    return url === '/api/settings/sidebar/set' ? body.value : {};
+  }, source, undefined, { selfhostWeb: true, auth: { ownerId: 'a' }, sidebar }, undefined, storage);
+  await b.api.authInitialize();
+  await b.api.sidebarSettings.setMainViewHidden('g', true);
+  const posted = b.calls.find(x => x.url === '/api/settings/sidebar/set').body.value;
+  assert.deepEqual(posted.pinnedOrder, ['host']);
+  assert.deepEqual([...b.api.sidebarSettings.loadSnapshot().pinnedOrder], ['local']);
+});
+
+test('D07 paired sidebar content change from another window refreshes the snapshot', async () => {
+  let hidden = ['from-window-A'];
+  const b = browser((_url, body) => {
+    if (body.action === 'state') return { authenticated: true, canEnterApp: true,
+      user: { id: 'a' }, dataOwnerId: 'a', realm: 'global',
+      sidebar: { pinnedOrder: ['host'], hiddenProjectKeys: hidden, hiddenMainViewGhostIds: [] } };
+    return {};
+  }, source, undefined, { selfhostWeb: true, auth: { ownerId: 'a' },
+    sidebar: { pinnedOrder: ['host'], hiddenProjectKeys: hidden, hiddenMainViewGhostIds: [] } });
+  await b.api.authInitialize();
+  assert.deepEqual([...b.api.sidebarSettings.loadSnapshot().hiddenProjectKeys], ['from-window-A']);
+  hidden = ['from-window-B'];
+  await b.api.authInitialize();
+  assert.deepEqual([...b.api.sidebarSettings.loadSnapshot().hiddenProjectKeys], ['from-window-B']);
 });

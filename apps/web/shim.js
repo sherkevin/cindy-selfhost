@@ -1329,6 +1329,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     window.addEventListener('offline',()=>{watcher?.close();clearTimeout(retryTimer);});
     refreshSelfhostRoom=()=>{connect();changed();};
     const call=(action,args=[])=>requestHost('/selfhost-web/rpc',{action,args});
+    const pendingWebImports = new Map();
     const cacheKey = owner => 'cindy-selfhost-inbox-cache:' + owner;
     const pendingPrefix = owner => 'cindy-selfhost-inbox-pending:' + owner + ':';
     const inboxOwner = () => boot.auth?.ownerId;
@@ -1496,6 +1497,75 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       receiveSelfhostAuth(info);
       return info;
     };
+    function webImportNotice(message) {
+      try {
+        const notice = document.createElement('div');
+        notice.setAttribute('data-web-import-notice', '');
+        notice.textContent = message;
+        notice.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483647;background:#1f2937;color:#fff;padding:10px 14px;border-radius:10px;font-size:13px;max-width:80vw;box-shadow:0 8px 30px rgba(0,0,0,.3)';
+        document.body.append(notice);
+        setTimeout(() => notice.remove(), 9000);
+      } catch {}
+    }
+    function importErrorMessage(code) {
+      const messages = {
+        TARGET_REQUIRED: '请选择导入目标群。',
+        TARGET_NOT_FOUND: '目标群已不存在，请重新选择。',
+        TARGET_NO_BOT: '目标群没有可用伙伴，请重新选择。',
+        TARGET_BUSY: '目标群正在运行计划，暂时不能导入；请选择其他群。',
+        TARGET_REVOKED: '目标群或伙伴权限已变化，导入未完成；已创建的计划会保留，但不会向你无权访问的群返回任务。',
+        IMPORT_FENCED: '另一个导入进程已接管；本次旧请求已停止，请刷新后重试。',
+        IMPORT_RESPONSE_LOST: '计划已创建但响应丢失；重试会复用同一任务。',
+        IMPORT_CLEANUP_FAILED: '导入失败且清理未完成；已保留恢复记录，请稍后重试。',
+        IMPORT_IN_PROGRESS: '同一内容正在导入中，请稍后刷新。',
+        IMPORT_FAILED: '导入失败；没有创建可见任务，请稍后重试。',
+        ALREADY_IMPORTED: '这条内容已导入过，将打开已有任务。',
+        UNSUPPORTED_FORMAT: 'Web 版只支持 cindy.web-task/1 JSON；二进制或加密 .cshare 请在原版桌面导入。',
+      };
+      return messages[code] || ('导入失败：' + (code || '未知错误'));
+    }
+    function chooseImportTarget(candidates) {
+      return new Promise((resolve) => {
+        // A top-layer <dialog> stays above the original share wizard's modal.
+        const overlay = document.createElement('dialog');
+        overlay.setAttribute('data-web-import-target', '');
+        overlay.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;pointer-events:auto';
+        const panel = document.createElement('div');
+        panel.style.cssText = 'background:var(--surface-panel,#fff);color:var(--text-primary,#111);border-radius:12px;padding:18px;min-width:320px;max-width:90vw;box-shadow:0 18px 50px rgba(0,0,0,.35);display:flex;flex-direction:column;gap:12px;pointer-events:auto';
+        const title = document.createElement('p');
+        title.textContent = '选择导入目标群';
+        title.style.cssText = 'margin:0;font-weight:600';
+        const hint = document.createElement('p');
+        hint.textContent = '只列出当前账号可读、已有伙伴且当前没有运行中计划的群。';
+        hint.style.cssText = 'margin:0;font-size:12px;color:var(--text-secondary,#555)';
+        const select = document.createElement('select');
+        select.setAttribute('data-web-import-target-select', '');
+        select.style.cssText = 'height:34px;border-radius:8px;border:1px solid var(--border-default,#ccc);padding:0 8px;pointer-events:auto';
+        for (const item of candidates) {
+          const option = document.createElement('option');
+          option.value = item.group.id;
+          option.textContent = item.group.name;
+          select.append(option);
+        }
+        const actions = document.createElement('div');
+        actions.style.cssText = 'display:flex;gap:8px;justify-content:flex-end';
+        const cancel = document.createElement('button');
+        cancel.type = 'button'; cancel.textContent = '取消';
+        cancel.setAttribute('data-web-import-target-cancel', ''); cancel.style.pointerEvents='auto';
+        const confirm = document.createElement('button');
+        confirm.type = 'button'; confirm.textContent = '导入到所选群';
+        confirm.setAttribute('data-web-import-target-confirm', ''); confirm.style.pointerEvents='auto';
+        const close = (value) => { try { overlay.close(); } catch {} overlay.remove(); resolve(value); };
+        cancel.onclick = () => close(null);
+        confirm.onclick = () => close(select.value || null);
+        actions.append(cancel, confirm);
+        panel.append(title, hint, select, actions);
+        overlay.append(panel);
+        document.body.append(overlay);
+        try { overlay.showModal(); } catch { overlay.setAttribute('open', ''); }
+        select.focus();
+      });
+    }
     Object.assign(routes,{
       authGetLoginState:()=>call('loginState'),
       authInitialize:state,authRefresh:state,
@@ -1552,6 +1622,104 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       'localDb.sessions.restoreIfArchived':(args)=>patchWebTask(args?.[0],
         {status:'active',archivedAt:null,snoozedUntil:null,snoozedAt:null}),
       'localDb.sessions.touchUserSend':async()=>{},
+      // History, search and the portable Web task package. The original search box,
+      // export dialog and share-import wizard drive these entries; nothing grants access.
+      'localDb.conversations.search': async (args) => {
+        const request = args?.[0] ?? {};
+        const result = await call('taskSearch', [request]);
+        if (!result?.ok) throw Object.assign(new Error(result?.errorCode || 'SEARCH_FAILED'), { code: result?.errorCode });
+        const { ok, ...response } = result;
+        return response;
+      },
+      'localDb.sessionShare.export': async (args) => {
+        const request = args?.[0] ?? {};
+        if (request.password) throw Object.assign(new Error('Encrypted export is not supported by the Web entry'),
+          { code: 'WEB_EXPORT_ENCRYPTION_UNSUPPORTED' });
+        const result = await call('taskExport', [{ taskId: request.sessionId }]);
+        if (!result?.ok) throw Object.assign(new Error(result?.errorCode || 'EXPORT_FAILED'), { code: result?.errorCode });
+        const text = JSON.stringify(result.package, null, 2) + '\n';
+        const blob = new Blob([text], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = result.filename;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+        return { status: 'done', filePath: result.filename, bytes: blob.size };
+      },
+      'localDb.sessionShare.inspect': async () => {
+        const file = await new Promise((resolve) => {
+          const input = document.createElement('input');
+          input.type = 'file';
+          input.accept = '.json,application/json';
+          input.setAttribute('data-cindy-web-import', '');
+          input.style.display = 'none';
+          document.body.appendChild(input);
+          let settled = false;
+          const finish = (value) => { if (settled) return; settled = true; input.remove(); resolve(value); };
+          input.addEventListener('change', () => finish(input.files?.[0] ?? null));
+          input.addEventListener('cancel', () => finish(null));
+          input.click();
+        });
+        if (!file) return { status: 'canceled' };
+        let value;
+        try { value = JSON.parse(await file.text()); }
+        catch { webImportNotice(importErrorMessage('UNSUPPORTED_FORMAT')); throw Object.assign(new Error('Unsupported import format'), { code: 'UNSUPPORTED_FORMAT' }); }
+        if (!value || value.schema !== 'cindy.web-task/1' || value.version !== 1) {
+          webImportNotice(importErrorMessage('UNSUPPORTED_FORMAT'));
+          throw Object.assign(new Error('Unsupported import format'), { code: 'UNSUPPORTED_FORMAT' });
+        }
+        const draftId = 'web-import-' + (crypto.randomUUID?.() ?? String(Date.now()));
+        pendingWebImports.set(draftId, value);
+        return {
+          draftId, encrypted: false,
+          preview: {
+            title: typeof value.title === 'string' ? value.title : 'Web task',
+            agentKind: 'cc', workspaceKind: 'dialogue',
+            messageCount: Array.isArray(value.messages) ? value.messages.length : 0,
+            exportedAt: value.exportedAt || new Date().toISOString(),
+            orcaWorkerCount: 0, fidelity: 'db-only', originalWorkingDir: null,
+          },
+        };
+      },
+      'localDb.sessionShare.unlock': async () => {
+        throw Object.assign(new Error('Encrypted import is not supported by the Web entry'),
+          { code: 'WEB_IMPORT_ENCRYPTION_UNSUPPORTED' });
+      },
+      'localDb.sessionShare.commit': async (args) => {
+        const request = args?.[0] ?? {};
+        const value = pendingWebImports.get(request.draftId);
+        if (!value) throw Object.assign(new Error('Import draft expired'), { code: 'SHARE_DRAFT_MISSING' });
+        const listed = await call('groups');
+        if (!listed?.ok) throw Object.assign(new Error(listed?.errorCode || 'IMPORT_TARGET_UNAVAILABLE'), { code: listed?.errorCode });
+        const candidates = (listed.groups || []).map((group) => ({
+          group,
+          bot: (group.members || []).find((member) => member.actorKind === 'bot' && member.status === 'active'),
+        })).filter((item) => item.bot
+          && !(item.group.plans || []).some((plan) => plan.status === 'running' || plan.status === 'waiting'));
+        if (candidates.length === 0) throw Object.assign(new Error('没有可导入的授权群'),
+          { code: 'NO_IMPORT_TARGET' });
+        const targetGroupId = await chooseImportTarget(candidates);
+        if (!targetGroupId) throw Object.assign(new Error('Import canceled'), { code: 'IMPORT_CANCELED' });
+        const submit = () => call('taskImport', [{ package: value, targetGroupId }]);
+        let result;
+        try { result = await submit(); }
+        catch { result = await submit().catch(() => null); }
+        if (result?.errorCode === 'IMPORT_RESPONSE_LOST') { webImportNotice(importErrorMessage('IMPORT_RESPONSE_LOST')); result = await submit(); }
+        if (!result?.ok) {
+          webImportNotice(importErrorMessage(result?.errorCode));
+          throw Object.assign(new Error(result?.errorCode || 'IMPORT_FAILED'), { code: result?.errorCode });
+        }
+        pendingWebImports.delete(request.draftId);
+        setTimeout(() => emit('maker.onBotGroupChanged', { groupId: result.roomId, change: 'message' }), 0);
+        return { sessionId: result.taskId, fidelity: 'db-only', orcaWorkers: 0, notes: [] };
+      },
+      'localDb.sessionShare.cancel': async (args) => {
+        pendingWebImports.delete(args?.[0]?.draftId);
+        return { canceled: true };
+      },
       // Partners (owned companions) and groups. The renderer's partner/group surfaces call
       // these directly; each one is a documented Chat Server route (selfhost-web-groups.mjs).
       'maker.createBotGroup':(args)=>call('createGroup',args),

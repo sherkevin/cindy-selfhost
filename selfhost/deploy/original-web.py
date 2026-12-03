@@ -643,6 +643,8 @@ def _command_start_locked(args):
                     "CINDY_SELFHOST_PROJECT_ID": str(real.get("projectId") or ""),
                     "CINDY_SELFHOST_DB": str(config.get("database") or ""),
                     "CINDY_SELFHOST_APPROVED_MODEL": str(real.get("model") or ""),
+                    **({"CINDY_HOST_IMPORT_FAIL_PLAN": "1"}
+                       if os.environ.get("CINDY_HOST_IMPORT_FAIL_PLAN") == "1" else {}),
                     "NODE_EXTRA_CA_CERTS": str(ca_pem)}
         host = spawn_detached([node, "--import", "tsx",
                                "--import", "./apps/host/src/loaders/register-raw.mjs",

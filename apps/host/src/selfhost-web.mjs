@@ -1,5 +1,5 @@
 import WebSocket from 'ws';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { CindyAuthClient } from '@cindy/auth-client';
 import { mapMembershipToAuthUser } from '../../desktop/src/shared/authUser.ts';
 import fs from 'node:fs';
@@ -7,8 +7,16 @@ import { groupAction } from './selfhost-web-groups.mjs';
 import { readSelfhostBotCatalog } from './selfhost-web-catalog.mjs';
 import { computePartnerExecutions, GRANT_QUERY_SQL } from './selfhost-web-partner-status.mjs';
 import { accountState, applyPatch, buildTasks, parseTaskId, rememberOperation, staleReplay, validatePatch } from './selfhost-web-inbox.mjs';
+import { buildExportPackage, buildSearchResponse, validateImportPackage } from './selfhost-web-history.mjs';
+import { runImport } from './selfhost-web-import.mjs';
 
 let inboxTail = Promise.resolve();
+let importTail = Promise.resolve();
+function withImportLock(run) {
+  const job = importTail.then(run, run);
+  importTail = job.catch(() => {});
+  return job;
+}
 function inboxStatePath() {
   const profile = process.env.CINDY_SELFHOST_PROFILE_DIR;
   return profile ? profile + '/original-web/inbox.json' : null;
@@ -222,6 +230,69 @@ export function createSelfhostWeb(
     if (!s.pair)
       throw Object.assign(new Error('Sign in required'), { status: 401 });
     if (action === 'modelCatalog') return readSelfhostBotCatalog();
+    if (action === 'taskSearch' || action === 'taskExport' || action === 'taskImport') {
+      const input = args?.[0] || {};
+      const accountId = s.pair.membership.id;
+      const listed = await groupAction('groups', [], s.pair.membership, request);
+      if (!listed.ok) return listed;
+      const groups = listed.groups || [];
+      const state = readInboxState();
+      const account = accountState(state, accountId);
+      const rows = buildTasks({ groups, accountId,
+                                approvedModel: process.env.CINDY_SELFHOST_APPROVED_MODEL || '',
+                                state: account });
+      if (action === 'taskSearch') {
+        const query = typeof input.query === 'string' ? input.query : '';
+        if (query.length > 500) return { ok: false, errorCode: 'INVALID_PARAMS' };
+        try {
+          return { ok: true, ...buildSearchResponse({ groups, rows, query,
+            filters: input.filters || {}, limit: input.limit, sortBy: input.sortBy }) };
+        } catch (error) {
+          return { ok: false, errorCode: 'SEARCH_FAILED' };
+        }
+      }
+      if (action === 'taskExport') {
+        const task = rows.find((row) => row.id === input.taskId);
+        const group = task ? groups.find((item) => item.id === task.roomId) : null;
+        const pack = task && group ? buildExportPackage({ task, group }) : null;
+        if (!pack) return { ok: false, errorCode: 'NOT_FOUND' };
+        return { ok: true, package: pack, filename: 'cindy-web-task-' + String(input.taskId).split(':').at(-1) + '.json' };
+      }
+      // Import delegates to the journaled core; target authorization is checked here
+      // and again by the core, including duplicate/adopt/race and post-plan paths.
+      return withImportLock(async () => {
+        const invalid = validateImportPackage(input.package);
+        if (invalid) return { ok: false, errorCode: invalid };
+        const targetGroupId = typeof input.targetGroupId === 'string' ? input.targetGroupId : '';
+        if (!targetGroupId) return { ok: false, errorCode: 'TARGET_REQUIRED' };
+        const listedNow = await groupAction('groups', [], s.pair.membership, request);
+        if (!listedNow.ok) return listedNow;
+        const target = (listedNow.groups || []).find((group) => group.id === targetGroupId);
+        if (!target) return { ok: false, errorCode: 'TARGET_NOT_FOUND' };
+        const bot = (target.members || []).find((member) => member.actorKind === 'bot'
+          && member.status === 'active');
+        if (!bot) return { ok: false, errorCode: 'TARGET_NO_BOT' };
+        if ((target.plans || []).some((plan) => plan.status === 'running' || plan.status === 'waiting'))
+          return { ok: false, errorCode: 'TARGET_BUSY' };
+        const dbFile = process.env.CINDY_SELFHOST_DB;
+        if (!dbFile) return { ok: false, errorCode: 'IMPORT_UNAVAILABLE' };
+        try {
+          return await runImport({
+            databasePath: dbFile,
+            accountId,
+            actorName: s.pair.membership.name || s.pair.membership.email || 'Web user',
+            package: input.package,
+            target: { room: target.id, botId: bot.actorId, name: target.name },
+            createPlan: (body) => request('/v1/conversations/' + encodeURIComponent(target.id) + '/plans',
+              'POST', body),
+            env: process.env,
+          });
+        } catch (error) {
+          console.error('taskImport failed', error);
+          return { ok: false, errorCode: 'IMPORT_FAILED' };
+        }
+      });
+    }
     if (action === 'taskInboxList' || action === 'taskInboxPatch') {
       const accountId = s.pair.membership.id;
       const input = args?.[0] || {};

@@ -1,0 +1,46 @@
+"""Targeted runtime-manifest and external Web assembly safety contracts."""
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+ROOT=Path(__file__).resolve().parents[2]
+def module(name):
+    spec=importlib.util.spec_from_file_location(name, ROOT/'selfhost/deploy'/f'{name}.py')
+    mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod);return mod
+pkg=module('preview_package');web=module('preview_original_web')
+
+class ConvergenceContracts(unittest.TestCase):
+    def test_new_runtime_and_old_compatibility(self):
+        old={'version':'0.1.0-preview.3','runtime':{}}
+        self.assertEqual(pkg._required_files(old),pkg.REQUIRED_FILES)
+        new={'version':'0.1.0-preview.4','runtime':{}}
+        self.assertEqual(pkg._required_files(new),pkg.CURRENT_REQUIRED_FILES)
+        self.assertEqual(pkg._required_files({'version':'0.1.0-preview.2','runtime':{'requiredFilesVersion':2}}),pkg.CURRENT_REQUIRED_FILES)
+        self.assertTrue(set(web.ADAPTER_FILES)<=set(pkg.CURRENT_REQUIRED_FILES))
+        for name in pkg.CONVERGENCE_REQUIRED_FILES:
+            self.assertTrue((ROOT/name).is_file(),name)
+            self.assertTrue(pkg._allowed_source(name),name)
+    def test_assembly_rejects_unlisted_and_changed_adapters(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp);assets=base/'assets';root=base/'root';current=root/'current';current.mkdir(parents=True)
+            (current/'manifest.json').write_text(json.dumps({'version':'0.1.0-preview.4','runtime':{'requiredFilesVersion':2}}))
+            for name in web.REQUIRED:
+                target=assets/name
+                if name.endswith('/assets'):
+                    target.mkdir(parents=True);(target/'entry.js').write_text('fixture')
+                else:
+                    target.parent.mkdir(parents=True,exist_ok=True);target.write_text('fixture '+name)
+                if name in web.ADAPTER_FILES:
+                    target2=current/name;target2.parent.mkdir(parents=True,exist_ok=True);target2.write_bytes(target.read_bytes())
+            result=web.assemble(root,assets);self.assertTrue(result['ok']);self.assertTrue(web.verify_assembly(root)['ok'])
+            manifest=root/web.MANIFEST;original=manifest.read_bytes();doc=json.loads(original);doc['files'].pop(web.ADAPTER_FILES[0]);manifest.write_text(json.dumps(doc))
+            with self.assertRaises(web.AssemblyError):web.verify_assembly(root)
+            manifest.write_bytes(original);target=assets/web.ADAPTER_FILES[0];saved=target.read_bytes();target.write_text('changed')
+            with self.assertRaises(web.AssemblyError):web.verify_assembly(root)
+            target.write_bytes(saved);self.assertTrue(web.verify_assembly(root)['ok'])
+            link=root/web.ASSEMBLY/'apps';link.unlink();link.symlink_to(base/'wrong')
+            with self.assertRaises(web.AssemblyError):web.verify_assembly(root)
+
+if __name__=='__main__':unittest.main(verbosity=2)

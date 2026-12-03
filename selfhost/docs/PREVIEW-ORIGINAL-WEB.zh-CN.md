@@ -69,7 +69,7 @@ python selfhost/deploy/preview_original_web.py stop --root ... --profile ... --j
 原版 renderer 的完整真实任务旅程需要：
 
 - 现成的 v0.1.150 renderer 构建产物和 Host 源码（本工具不重建）；
-- Node 18+、`node_modules/tsx`、`node_modules/playwright-core`（测试）；
+- Node 24+（任务导入依赖 `node:sqlite`）、`node_modules/tsx`、`node_modules/playwright-core`（测试）；
 - 已授权 `tencent-cloud/deepseek-v4.1-flash-1017[1m]` 网关环境；
 - 原生 Claude Code 和回环 SMTP（邮箱验证码登录）。
 
@@ -83,3 +83,7 @@ loopback 回环和合成账号；不做物理双机或生产发布。真实/合�
 真实 DeepSeek 回复、刷新读取；另用 preview.3 的升级/回退以及缺件/坏摘要
 拒绝验证旧版本与数据不变。未验门禁：原版 renderer 重建、完整安装包联网行为、
 物理双机和真实公网发布。
+
+## 集成版本资产一致性
+
+新运行文件清单版本（v2）同时携带所有 Host 自托管适配器。装配和启动前必须核对外置 checkout 与当前安装包中的适配器字节一致、源码提交和链接来源一致、所有指定文件摘要完整。旧装配缺少新增摘要时需要重新装配；源码或资产发生变化必须重新验证。资产变化不会阻止已运行实例的状态查询和停止。此清单核验的是列出的文件和 renderer assets，不是对整个外置依赖树的签名或可信执行证明。

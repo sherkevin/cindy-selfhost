@@ -97,6 +97,22 @@ REQUIRED_FILES = (
     "apps/host/src/selfhost-web-groups.mjs",
     "apps/host/src/selfhost-web-inbox.mjs",
 )
+# The v2 runtime contract is used by new builds. Older verified releases
+# keep their original required-file set for installation and rollback.
+CONVERGENCE_REQUIRED_FILES = (
+    "selfhost/deploy/preview_original_web.py",
+    "selfhost/models/provider_sharing.py",
+    "selfhost/models/provider_sharing_cli.py",
+    "selfhost/models/provider_sharing_runner.py",
+    "packages/model-providers/catalog/providers.json",
+    "apps/host/src/selfhost-web.mjs",
+    "apps/host/src/selfhost-web-catalog.mjs",
+    "apps/host/src/selfhost-web-partner-status.mjs",
+    "apps/host/src/selfhost-web-history.mjs",
+    "apps/host/src/selfhost-web-import.mjs",
+    "apps/web/shim.js",
+)
+CURRENT_REQUIRED_FILES = REQUIRED_FILES + CONVERGENCE_REQUIRED_FILES
 LEGACY_REQUIRED_FILES = (
     "LICENSE", "NOTICE",
     "selfhost/deploy/preview-release.py",
@@ -108,7 +124,16 @@ LEGACY_REQUIRED_FILES = (
 
 
 def _required_files(manifest):
-    return LEGACY_REQUIRED_FILES if manifest.get("legacy") else REQUIRED_FILES
+    if manifest.get("legacy"):
+        return LEGACY_REQUIRED_FILES
+    contract = (manifest.get("runtime") or {}).get("requiredFilesVersion")
+    version = str(manifest.get("version", ""))
+    preview = re.match(r"^0\.1\.0-preview\.(\d+)(?:$|[.+-])", version)
+    if contract == 2 or (preview and int(preview.group(1)) >= 4):
+        return CURRENT_REQUIRED_FILES
+    if contract not in (None, 1):
+        raise PackageError("未知的运行文件清单版本")
+    return REQUIRED_FILES
 
 
 class PackageError(Exception):
@@ -250,7 +275,7 @@ def _allowed_source(relative):
         "apps/web/shim.js",
         "apps/host/src/selfhost-web-inbox.mjs",
     }
-    if normalized in explicit or normalized in REQUIRED_FILES:
+    if normalized in explicit or normalized in CURRENT_REQUIRED_FILES:
         return True
     if parts[:2] in (("selfhost", "chat"), ("selfhost", "runner")):
         if relative.name.startswith("test_") and relative.suffix == ".py":
@@ -282,12 +307,13 @@ def _source_files(source):
     if tracked is not None:
         return sorted(path for path in tracked
                       if _allowed_source(Path(path))
-                      and ((source / path).is_file() or path in REQUIRED_FILES))
+                      and ((source / path).is_file() or path in CURRENT_REQUIRED_FILES))
     paths = [Path("LICENSE"), Path("NOTICE"), Path("selfhost/RELEASE-BASE.txt"),
              Path("selfhost/UPSTREAM.json"), Path("selfhost/README.md"),
              Path("apps/host/src/selfhost-web-groups.mjs"),
              Path("apps/host/src/selfhost-web-inbox.mjs"),
              Path("apps/web/shim.js")]
+    paths.extend(Path(path) for path in CURRENT_REQUIRED_FILES)
     for relative in ("selfhost/chat", "selfhost/runner", "selfhost/deploy",
                      "selfhost/docs", "selfhost/models", "selfhost/device",
                      "selfhost/upstream/cindy-protocol"):
@@ -300,7 +326,7 @@ def _source_files(source):
             path = source / path
         relative = path.relative_to(source)
         if not path.is_file():
-            if relative.as_posix() in REQUIRED_FILES and _source_exists(source, relative.as_posix()):
+            if relative.as_posix() in CURRENT_REQUIRED_FILES and _source_exists(source, relative.as_posix()):
                 result.append(relative.as_posix())
             continue
         if not _allowed_source(relative):
@@ -372,10 +398,11 @@ def _manifest(source, version, files, legacy=False):
             "python": "3.11+",
             "pythonPackages": "selfhost/chat/requirements.txt",
             "fallbackUi": True,
+            "requiredFilesVersion": 1 if legacy else 2,
             "originalWebBundled": False,
             "originalWebRequires": [
                 "prebuilt apps/desktop/.vite/renderer/main_window/index.html",
-                "Node 18+ and node_modules/tsx",
+                "Node 24+ for SQLite task import, and node_modules/tsx",
                 "openssl for the loopback HTTPS bridge",
             ],
             "includedRuntime": [] if legacy else [
@@ -385,6 +412,7 @@ def _manifest(source, version, files, legacy=False):
                 "selfhost/device/file-transfer.mjs",
                 "selfhost/device/file-cli.mjs",
                 "apps/host/src/selfhost-web-inbox.mjs",
+                *CONVERGENCE_REQUIRED_FILES,
             ],
             "externalNodePackages": ["ws", "@cindy/remote-file-service",
                                      "@cindy/device-link-relay", "@cindy/agent-net-relay"],
@@ -457,7 +485,7 @@ def build(source, output, version, legacy=False):
     files = _source_files(source)
     if not files:
         raise PackageError("没有找到可打包文件")
-    required = LEGACY_REQUIRED_FILES if legacy else REQUIRED_FILES
+    required = LEGACY_REQUIRED_FILES if legacy else CURRENT_REQUIRED_FILES
     missing = [path for path in required if path not in files]
     if missing:
         raise PackageError("源树缺少发布必需文件：" + "、".join(missing))

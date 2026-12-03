@@ -28,6 +28,16 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 ASSEMBLY = "original-web-repo"
 MANIFEST = "original-web-assembly.json"
+ADAPTER_FILES = (
+    "apps/host/src/selfhost-web.mjs",
+    "apps/host/src/selfhost-web-groups.mjs",
+    "apps/host/src/selfhost-web-inbox.mjs",
+    "apps/host/src/selfhost-web-catalog.mjs",
+    "apps/host/src/selfhost-web-partner-status.mjs",
+    "apps/host/src/selfhost-web-history.mjs",
+    "apps/host/src/selfhost-web-import.mjs",
+    "apps/web/shim.js",
+)
 REQUIRED = (
     "apps/desktop/.vite/renderer/main_window/index.html",
     "apps/desktop/.vite/renderer/main_window/assets",
@@ -39,7 +49,7 @@ REQUIRED = (
     "package.json",
     "LICENSE",
     "NOTICE",
-)
+) + ADAPTER_FILES
 
 
 class AssemblyError(Exception):
@@ -103,6 +113,25 @@ def _asset_report(assets):
                          "NOTICE": str(assets / "NOTICE")}}
 
 
+def _asset_links(assets):
+    return {name: assets / name for name in ("apps", "node_modules", "package.json", "LICENSE", "NOTICE")}
+
+
+def _check_adapter_versions(root, assets, package):
+    # New packages carry the exact Host adapter source set. The external build
+    # must use these same bytes rather than silently enabling an unreviewed branch.
+    if (package.get("runtime") or {}).get("requiredFilesVersion") != 2:
+        return
+    changed = []
+    for relative in ADAPTER_FILES:
+        installed = root / "current" / relative
+        external = assets / relative
+        if not installed.is_file() or not external.is_file() or _file_sha(installed) != _file_sha(external):
+            changed.append(relative)
+    if changed:
+        raise AssemblyError("装配与安装包的 Host 适配器不一致：" + "、".join(changed))
+
+
 def check_assets(assets):
     report = _asset_report(assets)
     if report["missing"]:
@@ -129,17 +158,12 @@ def assemble(root, assets, assembly=None):
     assets = Path(assets).resolve()
     report = check_assets(assets)
     package = _package_manifest(root)
+    _check_adapter_versions(root, assets, package)
     assembly = Path(assembly).resolve() if assembly else root / ASSEMBLY
     if assembly.exists() and any(assembly.iterdir()):
         raise AssemblyError(f"装配目录已存在且非空：{assembly}")
     assembly.mkdir(mode=0o700, parents=True, exist_ok=True)
-    links = {
-        "apps": assets / "apps",
-        "node_modules": assets / "node_modules",
-        "package.json": assets / "package.json",
-        "LICENSE": assets / "LICENSE",
-        "NOTICE": assets / "NOTICE",
-    }
+    links = _asset_links(assets)
     for name, target in links.items():
         os.symlink(str(target), assembly / name)
     manifest = {
@@ -171,8 +195,26 @@ def verify_assembly(root, assembly=None):
         manifest = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         raise AssemblyError(f"装配 manifest 不可读：{path}") from error
+    if not isinstance(manifest, dict) or manifest.get("formatVersion") != 1:
+        raise AssemblyError("装配 manifest 格式无效")
+    if set(manifest.get("files") or {}) != set(REQUIRED):
+        raise AssemblyError("装配 manifest 文件清单不完整，请重新装配")
+    assets_value = manifest.get("assets")
+    if not isinstance(assets_value, str) or not Path(assets_value).is_absolute():
+        raise AssemblyError("装配资产来源无效")
+    assets = Path(assets_value).resolve()
+    links = _asset_links(assets)
+    if manifest.get("links") != {name: str(target) for name, target in links.items()}:
+        raise AssemblyError("装配 manifest 链接清单无效")
+    for name, target in links.items():
+        link = assembly / name
+        if not link.is_symlink() or link.resolve() != target.resolve():
+            raise AssemblyError("装配链接不匹配：" + name)
+    if manifest.get("assetsCommit") != _git_commit(assets):
+        raise AssemblyError("装配资产源码版本已变化，请重新装配")
+    _check_adapter_versions(root, assets, _package_manifest(root))
     missing, changed = [], []
-    for relative, record in manifest.get("files", {}).items():
+    for relative, record in manifest["files"].items():
         target = assembly / relative
         if record.get("kind") == "directory":
             actual = _tree_sha(target)
@@ -246,7 +288,10 @@ def command_launcher(command):
         root = Path(args.root).resolve()
         assembly = Path(args.assembly).resolve() if args.assembly else root / ASSEMBLY
         try:
-            verify_assembly(root, assembly)
+            # Changed/missing assets must block start, never prevent an operator
+            # from inspecting or stopping an already-running owned process.
+            if command == "start":
+                verify_assembly(root, assembly)
             result = _run_launcher(root, assembly, command, args.profile,
                                    *([] if command == "stop" or command == "status"
                                      else (["--link-harness"] if args.link_harness else [])))

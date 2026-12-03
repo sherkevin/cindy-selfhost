@@ -1,0 +1,122 @@
+{
+  "date": "2026-12-03",
+  "package": "bounded continuous autonomous development acceptance with executor restart and resumable checkpoint",
+  "baseline": "344e92221cdfc9fead834478e5fc81500cf12b3e",
+  "releaseTag": "selfhost-v0.1.0-preview.4",
+  "priorEvidence": {
+    "module": "selfhost/tests/autonomous-delivery-20261203.json",
+    "preview4RecheckSeconds": 28.565,
+    "preview4RecheckLoops": 1,
+    "preview4RecheckLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/p05-preview4-check-01.log"
+  },
+  "entry": "selfhost/tests/harness/autonomous_delivery_journey.py --dir DIR --model tencent-cloud/deepseek-v4.1-flash-1017[1m] --binary /home/dengkw/.local/bin/claude --minutes 120 --tasks N",
+  "completion": {
+    "condition": "each requested round has a model marker, needs_changes and accepted independent reviews, one accepted merge and the next requirement",
+    "taskBudgetInBatch": 2,
+    "minutesBudgetInBatch": 8.0,
+    "batchRoundsCompleted": 2,
+    "resumeTaskBudget": 3,
+    "resumeRoundsCompleted": 1,
+    "totalCompleteLoops": 3
+  },
+  "batch": {
+    "dir": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/p05-t09-final-01",
+    "actualSeconds": 47.269,
+    "rounds": 2,
+    "mainCommit": "e48e58c402e9c8c35fc8f3947ffb4c5d1a2e16a7",
+    "queuedTasks": 9,
+    "modelCalls": [
+      {
+        "seconds": 6.565,
+        "session": "20e50858-8105-47c1-8b8d-3d648013f4d5",
+        "commit": "f53afbc8d64de0465d929b35e7f483173849ce14"
+      },
+      {
+        "seconds": 7.525,
+        "session": "0191c99a-fcb9-4514-8208-35c227c07b77",
+        "commit": "09e0984b1505a06bc7d61b45ae38e6fa1b3d8da3"
+      }
+    ],
+    "midTurnRestart": {
+      "killedAt": 1796259900.9543555,
+      "jobId": "6a6e382b-782d-4772-8672-d3c05a538f81",
+      "requeuedAt": 1796259901.2544906,
+      "sameTask": true
+    },
+    "roundsDetail": [
+      {
+        "task": "task-0",
+        "workId": "6a6e382b-782d-4772-8672-d3c05a538f81",
+        "commit1": "f53afbc8d64de0465d929b35e7f483173849ce14",
+        "commit2": "f3058ecc87b8d4e81e0d476a3a50e54ef8a38f89",
+        "seconds": 20.807,
+        "reviews": [
+          "needs_changes",
+          "accepted"
+        ]
+      },
+      {
+        "task": "task-1",
+        "workId": "31a20506-67c9-46b9-87dd-2c8de7b8da14",
+        "commit1": "09e0984b1505a06bc7d61b45ae38e6fa1b3d8da3",
+        "commit2": "e48e58c402e9c8c35fc8f3947ffb4c5d1a2e16a7",
+        "seconds": 19.663,
+        "reviews": [
+          "needs_changes",
+          "accepted"
+        ]
+      }
+    ]
+  },
+  "resume": {
+    "resumedFrom": 2,
+    "actualSeconds": 19.618,
+    "rounds": 1,
+    "mainCommit": "de6ca652314e20b41ec4fa41ce514cdf64dfe705",
+    "mainFiles": [
+      "brief.md",
+      "feature-2.txt",
+      "feature-3.txt",
+      "feature.txt"
+    ],
+    "model": {
+      "seconds": 4.921,
+      "session": "1d8d79cc-eaa0-42e2-baaa-70b686abd9dd",
+      "commit": "a8f65ce6bb72c2e864e5b247b62c58835a4e2211"
+    },
+    "checkpointNextTask": 3
+  },
+  "totalActualSeconds": 66.887,
+  "checks": {
+    "lateReview": "COMMIT_CHANGED",
+    "reviewerMerge": "NOT_AUTHORIZED",
+    "developerMerge": "INVALID_CREDENTIAL",
+    "escapeWrite": "INVALID_FILENAME",
+    "duplicateMergeSameReceipt": true,
+    "sameTaskRecoveredAfterExecutorKill": true,
+    "modelMarkerInEveryMergedFile": true,
+    "draftWorktreeSurvivedMerge": true,
+    "localNotesPreserved": true
+  },
+  "evidence": {
+    "batchLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/p05-t09-final-01.log",
+    "batchReceipt": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/p05-t09-final-01/receipt-batch.json",
+    "resumeLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/p05-t09-final-01-resume.log",
+    "resumeReceipt": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/p05-t09-final-01/receipt.json",
+    "checkpoint": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/p05-t09-final-01/journey-state.json"
+  },
+  "notRun": [
+    "a full two-hour continuous run; the performed batch and resume total 66.887 seconds",
+    "real user repositories or project data",
+    "physical two-host and mobile client acceptance",
+    "real provider quota exhaustion or a real reset clock"
+  ],
+  "boundary": "Synthetic Git repository, project, room and bots under data3. Each round makes one short real call on the designated tencent-cloud/deepseek-v4.1-flash-1017[1m] model through the inherited operator gateway; no paid default model, public port, real account or credential is used. The journey reuses the preview.4 queue, runner API and worktree module; no new scheduler is added. The bounded batch is not a two-hour durability proof and is not used to change the 80-item matrix.",
+  "regression": {
+    "module": "test_worktree_delivery",
+    "tests": 4,
+    "passed": 4,
+    "seconds": 91.708,
+    "evidence": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/p05-t09-worktree-regression.log"
+  }
+}

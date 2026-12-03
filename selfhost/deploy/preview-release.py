@@ -1372,6 +1372,10 @@ def start_ui(home, config, base, record, args):
     command += ["--provider-dir", str(provider_dir), "--provider-state-dir", str(provider_state),
                 "--provider-python", sys.executable,
                 "--provider-cli", str(ROOT / "selfhost" / "models" / "model_cli.py")]
+    usage_dir = runner_dir(home) / "usage"
+    ensure_private(usage_dir)
+    command += ["--usage-dir", str(usage_dir), "--usage-python", sys.executable,
+                "--usage-cli", str(ROOT / "selfhost" / "models" / "usage_ledger_cli.py")]
     if model_ui:
         command += ["--model-python", model_ui["modelPython"],
                     "--model-cli", model_ui["modelCli"],

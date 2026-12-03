@@ -122,6 +122,8 @@ MODEL_UI_REQUIRED_FILES = (
     "selfhost/deploy/model-health-page.mjs",
     "selfhost/deploy/provider-settings.html",
     "selfhost/deploy/provider-settings-page.mjs",
+    "selfhost/deploy/usage-price.html",
+    "selfhost/deploy/usage-price-page.mjs",
     "selfhost/models/auxiliary_models.py",
     "selfhost/runner/workspace_tools.py",
 )

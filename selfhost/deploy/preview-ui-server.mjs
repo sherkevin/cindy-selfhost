@@ -21,6 +21,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { MODEL_PAGE, modelCatalog, modelExecute, modelUiConfigured } from './model-health-page.mjs';
 import { PROVIDER_PAGE, providerUiConfigured, listProviders, saveProvider, activateProvider, testProvider } from './provider-settings-page.mjs';
+import { USAGE_PAGE, usageUiConfigured, usageList, usageSummary, usagePrices, importUsage } from './usage-price-page.mjs';
 let groupAction = null;
 try {
   ({ groupAction } = await import('../../apps/host/src/selfhost-web-groups.mjs'));
@@ -71,6 +72,10 @@ try {
     providerStateDir: argument('--provider-state-dir', false),
     providerPython: argument('--provider-python', false),
     providerCli: argument('--provider-cli', false),
+    usageDir: argument('--usage-dir', false),
+    usagePrices: argument('--usage-prices', false),
+    usagePython: argument('--usage-python', false),
+    usageCli: argument('--usage-cli', false),
     modelConfigDir: argument('--model-config-dir', false),
     modelProfile: argument('--model-profile', false),
     modelChain: argument('--model-chain', false),
@@ -589,6 +594,26 @@ const server = createServer(async (request, response) => {
       if (url.pathname === '/api/providers/save') { send(response, 200, saveProvider(options, body)); return; }
       if (url.pathname === '/api/providers/activate') { send(response, 200, activateProvider(options, String(body.id ?? ''))); return; }
       send(response, 200, await testProvider(options, String(body.id ?? ''), body.prompt)); return;
+    }
+    if (request.method === 'GET' && url.pathname === '/usage') {
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer',
+        'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" });
+      response.end(readFileSync(USAGE_PAGE)); return;
+    }
+    if (request.method === 'GET' && ['/api/usage/list', '/api/usage/summary', '/api/usage/prices'].includes(url.pathname)) {
+      if (!authenticated(request)) { send(response, 403, { ok: false, error: { code: 'PAIRED_REQUIRED' } }); return; }
+      if (!usageUiConfigured(options)) { send(response, 503, { ok: false, error: { code: 'USAGE_UI_UNAVAILABLE' } }); return; }
+      const query = Object.fromEntries(url.searchParams);
+      if (url.pathname === '/api/usage/list') send(response, 200, await usageList(options, query));
+      else if (url.pathname === '/api/usage/summary') send(response, 200, await usageSummary(options, query));
+      else send(response, 200, await usagePrices(options));
+      return;
+    }
+    if (request.method === 'POST' && url.pathname === '/api/usage/import') {
+      if (!authenticated(request) || !sameOrigin(request)) { send(response, 403, { ok: false, error: { code: 'PAIRED_SAME_ORIGIN_REQUIRED' } }); return; }
+      if (!usageUiConfigured(options)) { send(response, 503, { ok: false, error: { code: 'USAGE_UI_UNAVAILABLE' } }); return; }
+      const body = await jsonBody(request, 1024 * 1024); send(response, 200, await importUsage(options, body)); return;
     }
     if (request.method === 'GET' && url.pathname === '/api/health') {
       send(response, 200, {

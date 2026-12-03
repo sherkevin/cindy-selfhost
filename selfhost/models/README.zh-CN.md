@@ -50,6 +50,7 @@
 | `../tests/model_preview_metadata.py` | 无网络的 M08 优先级/身份/价格/健康/停用/CLI 测试（38 项）。 |
 | `../tests/model_preview_auxiliary.py` | M08 辅助链 schema/effort/同名规格/失败回退/最低强度/CLI 测试（10 项）。 |
 | `../tests/m01_product_e2e.mjs` | M01 原版 Web 正常产品链：Claude Code/DeepSeek 目录、真实 artifact.md 工具、runner 重启同会话续跑；截图和回执。 |
+| `../tests/usage_price_browser.mjs` | 真实 Chromium 正常 preview 入口：固定用量多实例/多引擎逐轮回执、币种汇总、价格快照、重复导入不重记。 |
 | `../tests/provider_settings_browser.mjs` | 真实 Chromium 正常 preview 入口：保存/重开自有 API、两条已批准模型切换、真实请求模型核对、失败提示和密钥不落盘。 |
 | `../tests/model_health_browser.mjs` | 真实 Chromium 经正常 `preview-release init/start` 打开原 Web `/models`，验证同名规格、价格单位/币种/来源、上下文、健康、授权、显式链失败回退、最低强度和默认无配置引导。 |
 | `../tests/model_preview_release_model_ui.py` | `runner/model-settings.json` 投影默认 `/models`、无配置引导及不落真实 token 的测试（2 项）。 |

@@ -125,6 +125,15 @@
   项目、任务、轮次、引擎、模型、币种、价格快照、警告），不依赖内存。
 - 缺失 token 在库中为 `NULL`，不是 0；汇总同时给 `tokenStatus` 计数，说明覆盖范围。
 
+## 4. 产品用量/价格面板
+
+现有 preview Web 主页面有“用量与价格”入口（`/usage`），由 `usage-price.html` 和
+`usage_ledger_cli.py` 复用同一账本。页面逐行显示 receipt/设备实例（partnerId）、
+任务/轮次、账号/引擎/模型、四类 token、成本和价格来源；汇总按 `(currency, kind)`
+分开，不跨币种合计；价格页显示快照来源。固定用量回执通过页面导入，同一
+receiptId/round 重复导入显示 duplicates，不重记；重开页面读取同一 SQLite 账本。
+设备实例用隔离的 partnerId 表示（不是物理双机），面板不宣称真实跨设备或多引擎。
+
 ## 4. CLI
 
 ```sh

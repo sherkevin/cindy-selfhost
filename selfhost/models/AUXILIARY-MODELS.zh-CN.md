@@ -34,6 +34,8 @@ python selfhost/models/model_cli.py auxiliary --execute --profile ID --state-dir
   `MODEL_UNAVAILABLE`，第二个显式 DeepSeek 候选成功（T22_AUX_OK，cost USD 0.00576，effort low）。
 - 仍未验证：Desktop 设置页提示/冷却 UI、插件专属 UI、桌面交互；这些是 UI 缺口，不是本 CLI 链的合成替代。
 
-原 Web `/models` 页（`selfhost/deploy/model-health.html`）展示模型信息、规格来源、健康、显式链和失败回退；真实 Chromium 页验收见 `selfhost/tests/model_health_browser.mjs`。
+原 Web `/models` 页（`selfhost/deploy/model-health.html`）由现有 `preview-ui-server.mjs` 提供，主页面头部有可见入口；只新增模型路由，不改 task-ui 的媒体/历史逻辑。它展示模型信息、规格来源、健康、显式链和失败回退；真实 Chromium 页验收见 `selfhost/tests/model_health_browser.mjs`。
+
+打包依赖：`preview_package.py` 的 contract 5 将 `model-health.html`、`model-health-page.mjs`、`auxiliary_models.py` 列为新运行文件；contract 4 保留旧版必需文件集合，旧归档仍可安装/回滚。`preview-ui-server.mjs` 对可选 Host 群聊适配器使用惰性导入，缺少该外部资产时模型页仍可用，群聊路由明确返回 503。
 
 测试：`selfhost/tests/model_preview_auxiliary.py`（10 项，合成目录/CLI/执行器）。

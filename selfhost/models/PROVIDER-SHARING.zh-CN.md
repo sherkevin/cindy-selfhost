@@ -161,7 +161,7 @@ python selfhost/models/provider_sharing_cli.py member-run \
 `member-run` 先调用 Chat 的 `GET /api/me` 验证 token，从服务返回的 membership 取得
 account/actor，再签发模型 principal/execution ticket 并执行 owner-local profile；
 `--member`/`--account` 不用于成员登录，调用方不能自报成员身份。Chat 服务必须显式
-loopback；token 文件必须 0600，内容不出现在输出/状态/证据。没有正常 Chat 登录时，
+loopback，且由受信操作员固定选择，拒绝 HTTP 重定向；token 文件必须 0600，内容不出现在输出/状态/证据。该本机 CLI 需操作员管理私有配置和签发材料，不是面向不受信调用者的任意 URL 登录服务。没有正常 Chat 登录时，
 `principal-login`/`member-run` 返回 `CHAT_AUTH_REJECTED`/`CHAT_UNAVAILABLE`，不会
 退回手工 `principal-issue`。
 

@@ -7,7 +7,7 @@ from the service's response; the caller never supplies the account id.  It then
 issues the short-lived provider-share principal used by the existing execution
 ticket path.
 
-Only loopback Chat URLs are accepted by this self-hosted bridge.  No token,
+Only trusted operator-selected loopback Chat URLs are accepted; redirects are refused. No token,
 membership body or private profile is copied into evidence or logs.
 """
 from __future__ import annotations
@@ -65,6 +65,11 @@ def read_chat_token(path: str | os.PathLike[str]) -> str:
     return token
 
 
+class _RejectRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def chat_me(chat_url: str, access_token: str) -> dict[str, Any]:
     """Read the authenticated Chat identity without forwarding credentials elsewhere."""
     base = _loopback_url(chat_url)
@@ -73,7 +78,7 @@ def chat_me(chat_url: str, access_token: str) -> dict[str, Any]:
         headers={"Authorization": "Bearer " + access_token, "Accept": "application/json"},
         method="GET",
     )
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _RejectRedirects())
     try:
         with opener.open(request, timeout=8) as response:
             if response.status != 200:

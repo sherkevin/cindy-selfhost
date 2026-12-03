@@ -45,6 +45,32 @@ class ChatBridgeTests(unittest.TestCase):
             selected=ps.select(self.config,self.root/'state.sqlite',share_id='share-a',model='model-a',principal_token=issued['principal'],auth_key_path=self.key)
             self.assertEqual(selected['authorization']['memberId'],ACTOR)
             self.assertEqual(selected['authorization']['role'],'member')
+    def test_redirect_is_rejected_without_contacting_target(self):
+        visited = []
+        class Target(BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def do_GET(self):
+                visited.append(True)
+                self.send_response(200); self.end_headers()
+        target = ThreadingHTTPServer(('127.0.0.1', 0), Target)
+        class Redirect(BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def do_GET(self):
+                self.send_response(302)
+                self.send_header('Location', 'http://127.0.0.1:%d/api/me' % target.server_port)
+                self.end_headers()
+        redirect = ThreadingHTTPServer(('127.0.0.1', 0), Redirect)
+        servers = (target, redirect)
+        threads = [threading.Thread(target=v.serve_forever, daemon=True) for v in servers]
+        for t in threads: t.start()
+        try:
+            with self.assertRaises(ps.ShareError) as caught:
+                psc.chat_me('http://127.0.0.1:%d' % redirect.server_port, 'synthetic-test-only')
+            self.assertEqual(caught.exception.code, 'CHAT_AUTH_REJECTED')
+            self.assertEqual(visited, [])
+        finally:
+            for v in servers: v.shutdown(); v.server_close()
+            for t in threads: t.join(timeout=2)
     def test_non_loopback_chat_url_is_rejected(self):
         with Chat() as chat:
             with self.assertRaises(ps.ShareError) as caught: psc.chat_me('http://example.com','valid-chat-token')

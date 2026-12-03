@@ -96,6 +96,34 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"cindy-provider-sharing {SHARE_INTERFACE_VERSION}")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    chat_login = sub.add_parser("principal-login", help="derive a principal from the authenticated Chat service")
+    chat_login.add_argument("--config", type=Path, required=True)
+    chat_login.add_argument("--auth-key", type=Path, required=True)
+    chat_login.add_argument("--chat-url", required=True)
+    chat_login.add_argument("--chat-token-file", type=Path, required=True)
+    chat_login.add_argument("--share", required=True)
+    chat_login.add_argument("--model", required=True)
+    chat_login.add_argument("--expires-at", default=None)
+    chat_login.add_argument("--now", default=None)
+
+    member_run = sub.add_parser("member-run", help="normal member entry: Chat login -> ticket -> owner-local run")
+    member_run.add_argument("--config", type=Path, required=True)
+    member_run.add_argument("--state", type=Path, required=True)
+    member_run.add_argument("--share", required=True)
+    member_run.add_argument("--model", required=True)
+    member_run.add_argument("--chat-url", required=True)
+    member_run.add_argument("--chat-token-file", type=Path, required=True)
+    member_run.add_argument("--auth-key", type=Path, required=True)
+    member_run.add_argument("--profile-dir", type=Path, required=True)
+    member_run.add_argument("--profile", required=True)
+    member_run.add_argument("--state-dir", type=Path, required=True)
+    member_run.add_argument("--prompt-file", type=Path, required=True)
+    member_run.add_argument("--workspace", type=Path, default=None)
+    member_run.add_argument("--receipt-id", default=None)
+    member_run.add_argument("--timeout", type=float, default=None)
+    member_run.add_argument("--max-budget-usd", type=float, default=None)
+    member_run.add_argument("--now", default=None)
+
     principal = sub.add_parser("principal-issue", help="synthetic authenticated-account principal issuer")
     principal.add_argument("--config", type=Path, required=True)
     principal.add_argument("--auth-key", type=Path, required=True)
@@ -228,6 +256,39 @@ def _raw_receipt(args: argparse.Namespace) -> tuple[dict[str, Any] | None, bool]
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
+        if args.command in {"principal-login", "member-run"}:
+            from selfhost.models.provider_sharing_chat import principal_from_chat, read_chat_token
+            from selfhost.models.provider_sharing_runner import RunnerError, run_shared_task
+            token = read_chat_token(args.chat_token_file)
+            issued = principal_from_chat(
+                args.chat_url, token, args.config, args.auth_key,
+                share_id=args.share, model=args.model, expires_at=getattr(args, "expires_at", None),
+                now=_now(args.now),
+            )
+            if args.command == "principal-login":
+                _emit(issued)
+                return 0
+            selected = select(
+                args.config, args.state, share_id=args.share, model=args.model,
+                principal_token=issued["principal"], auth_key_path=args.auth_key,
+                now=_now(args.now),
+            )
+            try:
+                result = run_shared_task(
+                    config_path=args.config, state_path=args.state, auth_key_path=args.auth_key,
+                    execution_ticket=selected["executionTicket"], profile_dir=args.profile_dir,
+                    profile_id=args.profile, state_dir=args.state_dir, prompt_file=args.prompt_file,
+                    workspace=args.workspace, receipt_id=args.receipt_id, timeout=args.timeout,
+                    max_budget_usd=args.max_budget_usd, now=_now(args.now),
+                )
+            except RunnerError as exc:
+                _emit_error({"schemaVersion": SHARE_SCHEMA_VERSION, "interfaceVersion": SHARE_INTERFACE_VERSION,
+                             "ok": False, "error": exc.as_dict()})
+                return 2
+            result["principalSource"] = "chat-authenticated"
+            result["taskId"] = selected["authorization"].get("taskId")
+            _emit(result)
+            return 0
         if args.command == "principal-issue":
             _emit(issue_principal(
                 args.config, args.auth_key, account_id=args.account, share_id=args.share,

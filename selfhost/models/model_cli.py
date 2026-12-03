@@ -38,7 +38,7 @@ from typing import Any, Sequence
 
 if __package__ in (None, ""):  # direct script execution
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-    from selfhost.models.auxiliary_models import AuxiliaryError, resolve_auxiliary_chain
+    from selfhost.models.auxiliary_models import AuxiliaryError, execute_auxiliary_chain, resolve_auxiliary_chain
     from selfhost.models.local_models import (
         LOCAL_INTERFACE_VERSION,
         LOCAL_SCHEMA_VERSION,
@@ -72,7 +72,7 @@ if __package__ in (None, ""):  # direct script execution
         engine_error_payload,
     )
 else:  # package import
-    from .auxiliary_models import AuxiliaryError, resolve_auxiliary_chain
+    from .auxiliary_models import AuxiliaryError, execute_auxiliary_chain, resolve_auxiliary_chain
     from .local_models import (
         LOCAL_INTERFACE_VERSION,
         LOCAL_SCHEMA_VERSION,
@@ -260,7 +260,8 @@ def _parser() -> argparse.ArgumentParser:
 
     auxiliary = subparsers.add_parser(
         "auxiliary",
-        help="resolve an explicit auxiliary-model fallback chain against catalog rows",
+        parents=[common],
+        help="resolve or execute an explicit auxiliary-model fallback chain",
     )
     auxiliary.add_argument("--chain", type=Path, required=True)
     auxiliary.add_argument("--requested-effort", default=None)
@@ -271,6 +272,13 @@ def _parser() -> argparse.ArgumentParser:
     auxiliary.add_argument("--disabled", type=Path, default=None)
     auxiliary.add_argument("--prices", type=Path, default=None)
     auxiliary.add_argument("--engine", default="claude-code")
+    auxiliary.add_argument("--execute", action="store_true", help="perform a real one-shot through an explicit profile")
+    auxiliary.add_argument("--profile", default=None)
+    auxiliary.add_argument("--state-dir", type=Path, default=None)
+    auxiliary.add_argument("--prompt-file", default=None)
+    auxiliary.add_argument("--workspace", type=Path, default=None)
+    auxiliary.add_argument("--tools", default="")
+    auxiliary.add_argument("--max-retries", type=int, default=None)
 
     local = subparsers.add_parser(
         "local",
@@ -367,26 +375,75 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if args.command == "auxiliary":
             try:
-                document = json.loads(args.chain.read_text(encoding="utf-8"))
-            except (OSError, UnicodeError, json.JSONDecodeError):
-                raise AuxiliaryError("AUXILIARY_CHAIN_INVALID", "auxiliary chain file is unreadable") from None
-            chain = document.get("models") if isinstance(document, dict) else document
-            if not isinstance(chain, list):
-                raise AuxiliaryError("AUXILIARY_CHAIN_INVALID", "auxiliary chain must be a model array")
-            catalog = build_selector_catalog(
-                providers_path=args.catalog,
-                provider_models_path=args.provider_models,
-                overrides=load_user_overrides(args.overrides) if args.overrides else None,
-                health=load_health(args.health) if args.health else None,
-                disabled=load_disabled(args.disabled) if args.disabled else None,
-                prices=load_prices(args.prices) if args.prices else None,
-                engine=args.engine,
-            )
-            try:
-                route = resolve_auxiliary_chain(chain, catalog["models"], requested_effort=args.requested_effort)
+                try:
+                    document = json.loads(args.chain.read_text(encoding="utf-8"))
+                except (OSError, UnicodeError, json.JSONDecodeError):
+                    raise AuxiliaryError("AUXILIARY_CHAIN_INVALID", "auxiliary chain file is unreadable") from None
+                chain = document.get("models") if isinstance(document, dict) else document
+                if not isinstance(chain, list):
+                    raise AuxiliaryError("AUXILIARY_CHAIN_INVALID", "auxiliary chain must be a model array")
+                catalog = build_selector_catalog(
+                    providers_path=args.catalog,
+                    provider_models_path=args.provider_models,
+                    overrides=load_user_overrides(args.overrides) if args.overrides else None,
+                    health=load_health(args.health) if args.health else None,
+                    disabled=load_disabled(args.disabled) if args.disabled else None,
+                    prices=load_prices(args.prices) if args.prices else None,
+                    engine=args.engine,
+                )
+                if args.execute:
+                    if not args.profile:
+                        raise ConfigError("--profile is required with --execute", code="INVALID_ARGUMENT")
+                    if args.state_dir is None:
+                        raise ConfigError("--state-dir is required with --execute", code="INVALID_ARGUMENT")
+                    prompt = _read_prompt(args.prompt_file) if args.prompt_file else None
+                    if prompt is None:
+                        raise ConfigError("--prompt-file is required with --execute", code="INVALID_ARGUMENT")
+                    service = _service(args)
+                    profile = service.show(args.profile)["profile"]
+                    attempt_counter = [0]
+
+                    def execute(route: dict[str, Any]) -> dict[str, Any]:
+                        if route.get("providerId") != profile.get("providerId"):
+                            raise AuxiliaryError(
+                                "AUXILIARY_PROVIDER_MISMATCH",
+                                "auxiliary candidate does not belong to the selected profile provider",
+                            )
+                        attempt_counter[0] += 1
+                        attempt_dir = Path(args.state_dir).expanduser() / f"attempt-{attempt_counter[0]}"
+                        return service.start(
+                            args.profile,
+                            prompt,
+                            state_dir=attempt_dir,
+                            workspace=args.workspace,
+                            tools=args.tools,
+                            model=route["model"],
+                            effort=route["effort"],
+                            timeout=args.timeout,
+                            budget=args.max_budget_usd,
+                            max_retries=args.max_retries,
+                        )
+
+                    route = execute_auxiliary_chain(
+                        chain,
+                        catalog["models"],
+                        execute,
+                        requested_effort=args.requested_effort,
+                    )
+                else:
+                    route = resolve_auxiliary_chain(
+                        chain, catalog["models"], requested_effort=args.requested_effort
+                    )
             except AuxiliaryError as exc:
-                _emit_error({"schemaVersion": SCHEMA_VERSION, "interfaceVersion": INTERFACE_VERSION, "ok": False, "error": exc.as_dict()})
-                return 2
+                _emit_error(
+                    {
+                        "schemaVersion": SCHEMA_VERSION,
+                        "interfaceVersion": INTERFACE_VERSION,
+                        "ok": False,
+                        "error": exc.as_dict(),
+                    }
+                )
+                return 3 if exc.category == "auxiliary_unavailable" and exc.code.endswith("EXECUTION_FAILED") else 2
             _emit({**route, "schemaVersion": SCHEMA_VERSION, "interfaceVersion": INTERFACE_VERSION})
             return 0
         service = _service(args)
@@ -467,6 +524,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         _emit_error(_local_error_payload(exc))
         return 2 if exc.code in _LOCAL_CONFIG_ERROR_CODES else 3
     except MetadataError as exc:
+        _emit_error(
+            {
+                "schemaVersion": SCHEMA_VERSION,
+                "interfaceVersion": INTERFACE_VERSION,
+                "ok": False,
+                "error": exc.as_dict(),
+            }
+        )
+        return 2
+    except AuxiliaryError as exc:
         _emit_error(
             {
                 "schemaVersion": SCHEMA_VERSION,

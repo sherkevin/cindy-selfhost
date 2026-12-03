@@ -363,6 +363,7 @@ def _build_args(
     budget: float,
     *,
     resume: bool,
+    effort: str | None = None,
 ) -> list[str]:
     args = [
         "-p",
@@ -396,6 +397,8 @@ def _build_args(
     args.extend(tools if tools else [""])
     if tools:
         args.extend(["--allowedTools", *tools])
+    if effort is not None:
+        args.extend(["--effort", effort])
     return args
 
 
@@ -606,6 +609,7 @@ class NativeClaudeEngine:
         timeout: float | None = None,
         budget: float | None = None,
         max_retries: int | None = None,
+        effort: str | None = None,
     ) -> TurnResult:
         sid = validate_session_id(session_id) if session_id else str(uuid.uuid4())
         return self._run_turn(
@@ -619,6 +623,7 @@ class NativeClaudeEngine:
             timeout=timeout,
             budget=budget,
             max_retries=max_retries,
+            effort=effort,
             create_state=True,
         )
 
@@ -634,6 +639,7 @@ class NativeClaudeEngine:
         timeout: float | None = None,
         budget: float | None = None,
         max_retries: int | None = None,
+        effort: str | None = None,
     ) -> TurnResult:
         return self._run_turn(
             config,
@@ -646,6 +652,7 @@ class NativeClaudeEngine:
             timeout=timeout,
             budget=budget,
             max_retries=max_retries,
+            effort=effort,
             create_state=False,
         )
 
@@ -662,9 +669,12 @@ class NativeClaudeEngine:
         timeout: float | None,
         budget: float | None,
         max_retries: int | None,
+        effort: str | None = None,
         create_state: bool,
     ) -> TurnResult:
         prompt = validate_prompt(prompt)
+        if effort is not None and effort not in {"minimal", "low", "medium", "high", "xhigh", "max", "ultra"}:
+            raise EngineError("INVALID_ARGUMENT", "effort is invalid")
         granted_tools = validate_tools(tools)
         effective_timeout = _validate_number(timeout, "timeout", default=self.timeout)
         effective_budget = _validate_number(budget, "budget", default=self.budget)
@@ -686,6 +696,7 @@ class NativeClaudeEngine:
             granted_tools,
             effective_budget,
             resume=operation == "resume",
+            effort=effort,
         )
         run = self.runner([binary, *args], env, workspace_path, effective_timeout, prompt)
         events, result = _parse_stream(run.stdout)

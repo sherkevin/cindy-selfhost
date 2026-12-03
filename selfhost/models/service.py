@@ -135,6 +135,7 @@ class ModelService:
         timeout: float | None = None,
         budget: float | None = None,
         max_retries: int | None = None,
+        effort: str | None = None,
     ) -> dict[str, Any]:
         metadata = load_profile_metadata(self.config_dir, profile_id)
         config = load_profile(self.config_dir, profile_id, model=model, environ=self.environ)
@@ -148,8 +149,9 @@ class ModelService:
             timeout=timeout,
             budget=budget,
             max_retries=max_retries,
+            effort=effort,
         )
-        return self._result(metadata, config, result, state_dir)
+        return self._result(metadata, config, result, state_dir, effort=effort)
 
     def resume(
         self,
@@ -164,6 +166,7 @@ class ModelService:
         timeout: float | None = None,
         budget: float | None = None,
         max_retries: int | None = None,
+        effort: str | None = None,
     ) -> dict[str, Any]:
         validate_session_id(session_id)
         metadata = load_profile_metadata(self.config_dir, profile_id)
@@ -178,8 +181,9 @@ class ModelService:
             timeout=timeout,
             budget=budget,
             max_retries=max_retries,
+            effort=effort,
         )
-        return self._result(metadata, config, result, state_dir)
+        return self._result(metadata, config, result, state_dir, effort=effort)
 
     def launch(
         self,
@@ -193,6 +197,7 @@ class ModelService:
         timeout: float | None = None,
         budget: float | None = None,
         max_retries: int | None = None,
+        effort: str | None = None,
     ) -> dict[str, Any]:
         """Start a new operator session and persist a restart record."""
         existing = read_launch_record(state_dir)
@@ -212,6 +217,7 @@ class ModelService:
             timeout=timeout,
             budget=budget,
             max_retries=max_retries,
+            effort=effort,
         )
         record = new_launch_record(
             profile_id=metadata.id,
@@ -221,7 +227,7 @@ class ModelService:
             operation="launch",
         )
         write_launch_record(state_dir, record)
-        return self._result(metadata, config, result, state_dir, launch=record)
+        return self._result(metadata, config, result, state_dir, launch=record, effort=effort)
 
     def restart(
         self,
@@ -235,6 +241,7 @@ class ModelService:
         timeout: float | None = None,
         budget: float | None = None,
         max_retries: int | None = None,
+        effort: str | None = None,
     ) -> dict[str, Any]:
         """Resume the recorded session after an operator/process restart."""
         record = read_launch_record(state_dir)
@@ -265,10 +272,11 @@ class ModelService:
             timeout=timeout,
             budget=budget,
             max_retries=max_retries,
+            effort=effort,
         )
         updated = updated_launch_record(record, operation="restart")
         write_launch_record(state_dir, updated)
-        return self._result(metadata, config, result, state_dir, launch=updated)
+        return self._result(metadata, config, result, state_dir, launch=updated, effort=effort)
 
     @staticmethod
     def _result(
@@ -278,6 +286,7 @@ class ModelService:
         state_dir: str | os.PathLike[str],
         *,
         launch: dict[str, Any] | None = None,
+        effort: str | None = None,
     ) -> dict[str, Any]:
         payload = {
             "schemaVersion": SCHEMA_VERSION,
@@ -286,6 +295,7 @@ class ModelService:
             "profile": metadata.describe(),
             "selection": config.describe(),
             "stateDir": str(Path(state_dir).expanduser()),
+            "effort": effort,
             "result": result.as_dict(),
             "finishedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }

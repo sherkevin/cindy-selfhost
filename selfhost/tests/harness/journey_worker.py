@@ -97,9 +97,15 @@ class Worker:
             "project_files": False,
         }
         prompt = PROMPT.format(file=task["file"], brief=task.get("brief", ""))
+        self.log(
+            event="model_started",
+            jobId=getattr(self, "job_id", None),
+            delivery=task["delivery"],
+            file=task["file"],
+        )
         started = time.monotonic()
         session, reply = native_turn(
-            config, self.state / "model-lane", None, prompt, lambda: None
+            config, self.state / ("model-" + self.executor), None, prompt, lambda: None
         )
         return reply["text"].strip() + "\n", {
             "model": self.args.model,
@@ -176,6 +182,7 @@ class Worker:
         if not claimed:
             return False
         job = claimed
+        self.job_id = job["id"]
         route = "executions/" + job["id"]
         base = {"executorId": self.executor, "epoch": job["epoch"]}
         context = http(

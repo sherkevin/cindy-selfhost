@@ -1,0 +1,33 @@
+{
+  "date": "2026-12-03",
+  "base": "344e92221cdfc9fead834478e5fc81500cf12b3e",
+  "acceptedAgent": "3e842fa06c050269af9c58e9b189d11705d1f550",
+  "independentAcceptance": {
+    "result": "PASS",
+    "candidate": "3e842fa06c050269af9c58e9b189d11705d1f550",
+    "actualSeconds": 55.95,
+    "loops": 3,
+    "realModelCalls": 3,
+    "sameTaskAfterRestart": true,
+    "checkpointResume": true,
+    "independentReviews": 6,
+    "localNotesPreserved": true,
+    "twoHoursProven": false
+  },
+  "blockedModelCounterexample": {
+    "candidate": "9cb27bdd",
+    "fixtureOnly": true,
+    "redirectFollowed": true,
+    "authorizationForwarded": true,
+    "redirectIdentityAccepted": true,
+    "errorCode": null,
+    "passed": false
+  },
+  "scope": "Convergence freeze; accept verified existing candidate, do not add new feature packages. Model counterexample uses synthetic token and two loopback fixture servers only. No runtime code changes in accepted agent package.",
+  "unverified": [
+    "Two-hour autonomous durability",
+    "Physical two-host product acceptance",
+    "New original Web assets bundle and browser journey",
+    "New user-facing Git review and ordinary-member shared model entry require complete authorization and terminal acceptance"
+  ]
+}

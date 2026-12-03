@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
-const files = ['apps/host/src/selfhost-web-history.mjs', 'apps/host/src/selfhost-web-import.mjs'];
+const files = ['apps/host/src/selfhost-web-history.mjs', 'apps/host/src/selfhost-web-import.mjs',
+  'apps/host/src/selfhost-web-worktree.mjs'];
 const host = fs.readFileSync(path.join(root, 'apps/host/src/selfhost-web.mjs'), 'utf8');
 const manifest = { schemaVersion: 1, modules: [], thirdParty: [], hostImports: [] };
 for (const relative of files) {

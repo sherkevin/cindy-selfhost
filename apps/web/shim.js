@@ -1566,6 +1566,132 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
         select.focus();
       });
     }
+    // Original group page entry for the preview.4 delivery review. The drawer reads
+    // real delivery show/diff data through the fixed worktree CLI; decisions use the
+    // signed-in user's own account token in the Host (never exposed here).
+    let worktreeButton = null, worktreeBusy = false, worktreeRoom = null;
+    const worktreeDecisionLabel = { rejected: '拒绝', needs_changes: '退修', accepted: '通过' };
+    function ensureWorktreeButton() {
+      if (worktreeButton) return worktreeButton;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.setAttribute('data-worktree-open', '');
+      button.textContent = '审查交付变更';
+      button.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:2147482000;padding:8px 14px;border-radius:10px;background:#1f2937;color:#fff;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.3)';
+      button.onclick = () => void openWorktreeDrawer(worktreeRoom);
+      document.body.append(button);
+      worktreeButton = button;
+      return button;
+    }
+    async function refreshWorktreeEntry() {
+      const match = /^#\/bots\/groups\/([0-9a-f-]{36})/i.exec(location.hash || '');
+      if (!match) { worktreeButton?.remove(); worktreeButton = null; worktreeRoom = null; return; }
+      const room = match[1];
+      if (worktreeBusy || (worktreeRoom === room && worktreeButton)) return;
+      worktreeBusy = true;
+      try {
+        const result = await call('worktreeList');
+        const items = (result?.ok && Array.isArray(result.items)) ? result.items : [];
+        const current = worktreeRoom;
+        if (location.hash !== '#/bots/groups/' + room && !location.hash.startsWith('#/bots/groups/' + room + '?')) {
+          worktreeBusy = false; return;
+        }
+        if (items.some((item) => item.roomId === room)) {
+          worktreeRoom = room;
+          ensureWorktreeButton();
+        } else if (current === room) {
+          worktreeButton?.remove(); worktreeButton = null; worktreeRoom = null;
+        }
+      } catch { /* keep the current entry */ }
+      worktreeBusy = false;
+    }
+    function closeWorktreeDrawer() { document.querySelector('[data-worktree-drawer]')?.remove(); }
+    async function openWorktreeDrawer(room) {
+      closeWorktreeDrawer();
+      const drawer = document.createElement('div');
+      drawer.setAttribute('data-worktree-drawer', '');
+      drawer.style.cssText = 'position:fixed;inset:0;z-index:2147482100;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center';
+      const panel = document.createElement('div');
+      panel.style.cssText = 'background:var(--surface-panel,#fff);color:var(--text-primary,#111);border-radius:14px;padding:16px;width:min(960px,94vw);max-height:88vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4);display:flex;flex-direction:column;gap:10px';
+      drawer.append(panel);
+      drawer.addEventListener('click', (event) => { if (event.target === drawer) closeWorktreeDrawer(); });
+      document.body.append(drawer);
+      panel.innerHTML = '<p style="margin:0;font-weight:600">审查交付变更</p><p data-worktree-status style="margin:0;font-size:12px;color:#666">加载中…</p>';
+      let items = [];
+      try {
+        const listed = await call('worktreeList');
+        items = (listed?.ok && Array.isArray(listed.items)) ? listed.items.filter((item) => item.roomId === room) : [];
+      } catch { items = []; }
+      if (items.length === 0) {
+        panel.querySelector('[data-worktree-status]').textContent = '当前群没有可审查的交付。';
+        return;
+      }
+      const select = document.createElement('select');
+      select.setAttribute('data-worktree-delivery', '');
+      select.style.cssText = 'height:32px;border-radius:8px;border:1px solid #ccc;padding:0 8px';
+      for (const item of items) {
+        const option = document.createElement('option');
+        option.value = item.delivery;
+        option.textContent = (item.developerName || '开发者') + ' · ' + (item.branch || item.delivery);
+        select.append(option);
+      }
+      const body = document.createElement('div');
+      body.setAttribute('data-worktree-body', '');
+      body.style.cssText = 'display:flex;flex-direction:column;gap:8px';
+      const close = document.createElement('button');
+      close.type = 'button'; close.textContent = '关闭';
+      close.setAttribute('data-worktree-close', '');
+      close.onclick = closeWorktreeDrawer;
+      close.style.cssText = 'align-self:flex-end;padding:6px 12px;border-radius:8px;border:1px solid #ccc;background:transparent';
+      panel.append(select, body, close);
+      async function load(delivery) {
+        body.innerHTML = '<p data-worktree-status style="font-size:12px;color:#666">读取交付…</p>';
+        let detail = null;
+        try {
+          const result = await call('worktreeDetail', [{ delivery }]);
+          if (result?.ok) detail = result.delivery;
+          else body.innerHTML = '<p data-worktree-status style="color:#b91c1c">读取失败：' + (result?.errorCode || '未知错误') + '</p>';
+        } catch (error) {
+          body.innerHTML = '<p data-worktree-status style="color:#b91c1c">读取失败：' + String(error?.message || error) + '</p>';
+        }
+        if (!detail) return;
+        const diff = detail.diff || {};
+        const reviews = Array.isArray(detail.reviews) ? detail.reviews : [];
+        body.innerHTML =
+          '<div data-worktree-meta style="font-size:12px;line-height:1.7;color:#333">' +
+          '<div>来源项目：<span data-worktree-project>' + String(detail.projectId || '') + '</span> · 群：' + String(detail.roomId || '') + '</div>' +
+          '<div>开发者：' + String(detail.developerName || detail.developerId || '') + ' · 分支：' + String(detail.branch || '') + '</div>' +
+          '<div>基线提交：<code>' + String(detail.baseCommit || '') + '</code> · 交付提交：<code data-worktree-head>' + String(detail.headCommit || '') + '</code></div>' +
+          '<div>状态：' + String(detail.state || '') + ' · 仓库：' + String(detail.repo || '') + '</div></div>' +
+          '<div data-worktree-stat style="font-size:12px;white-space:pre-wrap;background:#f6f8fa;padding:8px;border-radius:8px">' + String(diff.stat || '') + '</div>' +
+          '<pre data-worktree-diff style="max-height:320px;overflow:auto;background:#0d1117;color:#c9d1d9;padding:10px;border-radius:8px;font-size:12px;white-space:pre-wrap">' + String(diff.diff || '') + '</pre>' +
+          '<div data-worktree-reviews style="font-size:12px;white-space:pre-wrap">' + (reviews.length ? reviews.map((review) => worktreeDecisionLabel[review.decision] + ' · ' + review.reviewerName + ' · ' + review.note + ' · ' + review.createdAt).join('\n') : '尚无审阅记录') + '</div>' +
+          '<textarea data-worktree-note placeholder="审阅说明（必填）" style="min-height:56px;border-radius:8px;border:1px solid #ccc;padding:8px;font-size:13px"></textarea>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+          ['rejected', 'needs_changes', 'accepted'].map((decision) => '<button type="button" data-worktree-decision="' + decision + '" style="padding:7px 12px;border-radius:8px;border:1px solid #ccc;background:' + (decision === 'accepted' ? '#15803d' : decision === 'rejected' ? '#b91c1c' : '#b45309') + ';color:#fff">' + worktreeDecisionLabel[decision] + '</button>').join('') +
+          '</div><p data-worktree-hint style="font-size:11px;color:#666">合入由操作员使用既有 manager 凭据完成；网页只提交评审决定。</p>';
+        for (const button of body.querySelectorAll('[data-worktree-decision]')) {
+          button.addEventListener('click', async () => {
+            const note = body.querySelector('[data-worktree-note]')?.value?.trim() || '';
+            if (!note) { body.querySelector('[data-worktree-hint]').textContent = '请填写审阅说明。'; return; }
+            button.disabled = true;
+            try {
+              const result = await call('worktreeReview', [{ delivery,
+                decision: button.getAttribute('data-worktree-decision'), note,
+                expectCommit: detail.headCommit }]);
+              if (!result?.ok) body.querySelector('[data-worktree-hint]').textContent = '审阅失败：' + (result?.errorCode || '未知错误');
+              else { body.querySelector('[data-worktree-hint]').textContent = '已记录：' + worktreeDecisionLabel[button.getAttribute('data-worktree-decision')]; await load(delivery); }
+            } catch (error) {
+              body.querySelector('[data-worktree-hint]').textContent = '审阅失败：' + String(error?.message || error);
+            } finally { button.disabled = false; }
+          });
+        }
+      }
+      select.addEventListener('change', () => void load(select.value));
+      await load(select.value);
+    }
+    setInterval(() => { void refreshWorktreeEntry(); }, 1800);
+    window.addEventListener('hashchange', () => { void refreshWorktreeEntry(); });
     Object.assign(routes,{
       authGetLoginState:()=>call('loginState'),
       authInitialize:state,authRefresh:state,

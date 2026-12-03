@@ -642,6 +642,8 @@ def _command_start_locked(args):
                     "CINDY_SELFHOST_PROFILE_DIR": str(profile),
                     "CINDY_SELFHOST_PROJECT_ID": str(real.get("projectId") or ""),
                     "CINDY_SELFHOST_DB": str(config.get("database") or ""),
+                    "CINDY_SELFHOST_PYTHON": str(python),
+                    "CINDY_SELFHOST_WORKTREE_CLI": str(backend / "selfhost" / "chat" / "worktree.py"),
                     "CINDY_SELFHOST_APPROVED_MODEL": str(real.get("model") or ""),
                     **({"CINDY_HOST_IMPORT_FAIL_PLAN": "1"}
                        if os.environ.get("CINDY_HOST_IMPORT_FAIL_PLAN") == "1" else {}),

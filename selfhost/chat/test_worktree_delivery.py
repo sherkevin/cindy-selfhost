@@ -155,6 +155,42 @@ class WorktreeDeliveryJourney(unittest.IsolatedAsyncioTestCase):
             args.append("--discard")
         return self.cli(*args)
 
+    def test_web_review_checks_membership_and_grant_inside_write_transaction(self):
+        from auth import REFRESH_SECONDS
+        from store import uid, ApiError
+        from worktree import WorktreeDelivery
+        created=self.init(self.a); delivery=created['delivery']; head=created['headCommit']
+        store=Store(self.db)
+        try:
+            service=WorktreeDelivery(store);control=Supervisor(store)
+            actor=control.project(self.a['project'])['owner']
+            store.auth.enroll('reviewer@example.invalid',actor=actor)
+            with store.transaction(True):
+                control.add_reviewer(self.a['project'],actor)
+                current=int(store.auth.clock())
+                token=store.auth.issue(uid(),actor,'fixture-web',current,current+REFRESH_SECONDS,client='web',method='email')['accessToken']
+            def count():
+                return store.db.execute('SELECT count(*) FROM worktree_reviews WHERE delivery=?',(delivery,)).fetchone()[0]
+            initial=count()
+            stale=service.reviewer_identity(self.a['project'],token,self.a['developer'])
+            role=store.role(self.a['room'],actor)
+            with store.transaction(True):
+                store.db.execute('DELETE FROM members WHERE room=? AND actor=?',(self.a['room'],actor))
+            with self.assertRaises(ApiError) as revoked:
+                service.review(delivery,'accepted','revoked member',stale,head,reviewer_token=token,require_room_member=True)
+            self.assertEqual(revoked.exception.code,'NOT_MEMBER');self.assertEqual(count(),initial)
+            with store.transaction(True):
+                store.db.execute('INSERT INTO members(room,actor,role) VALUES(?,?,?)',(self.a['room'],actor,role))
+            service.review(delivery,'needs_changes','authorized member',None,head,reviewer_token=token,require_room_member=True)
+            self.assertEqual(count(),initial+1)
+            with store.transaction(True):
+                store.db.execute('DELETE FROM control_reviewers WHERE project=? AND actor=?',(self.a['project'],actor))
+            with self.assertRaises(ApiError):
+                service.review(delivery,'accepted','revoked reviewer grant',stale,head,reviewer_token=token,require_room_member=True)
+            self.assertEqual(count(),initial+1)
+        finally:
+            store.db.close()
+
     def test_checked_out_merge_updates_main_and_preserves_local_work(self):
         created = self.init(self.a)
         delivery, worktree, base = created["delivery"], created["worktree"], created["baseCommit"]

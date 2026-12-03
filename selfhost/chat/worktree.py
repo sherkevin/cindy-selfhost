@@ -326,16 +326,23 @@ class WorktreeDelivery:
             "truncated": len(text) > MAX_DIFF,
         }
 
-    def review(self, delivery, decision, note, reviewer, expected_commit):
-        row = self.row(delivery)
-        check(row["state"] == "open", "DELIVERY_NOT_OPEN", 409)
-        check(reviewer["role"] == "reviewer", "NOT_AUTHORIZED", 403)
-        check(reviewer["id"] != row["developer"], "INDEPENDENT_REVIEWER_REQUIRED", 403)
+    def review(self, delivery, decision, note, reviewer, expected_commit, *,
+               reviewer_token=None, require_room_member=False):
         check(decision in ("accepted", "needs_changes", "rejected"), "INVALID_PARAMS", 400)
         check(isinstance(note, str) and 0 < len(note) <= 8000, "INVALID_PARAMS", 400)
-        check(expected_commit == row["head_commit"], "COMMIT_CHANGED", 409)
         review_id = uid()
         with self.store.transaction(True):
+            row = self.row(delivery)
+            if reviewer_token is not None:
+                reviewer = self.reviewer_identity(row["project"], reviewer_token, row["developer"])
+            if require_room_member:
+                check(reviewer_token is not None and reviewer["kind"] == "human", "NOT_AUTHORIZED", 403)
+                self.store.role(row["room"], reviewer["id"])
+                self.store.require_active_room(row["room"])
+            check(row["state"] == "open", "DELIVERY_NOT_OPEN", 409)
+            check(reviewer["role"] == "reviewer", "NOT_AUTHORIZED", 403)
+            check(reviewer["id"] != row["developer"], "INDEPENDENT_REVIEWER_REQUIRED", 403)
+            check(expected_commit == row["head_commit"], "COMMIT_CHANGED", 409)
             columns = {row[1] for row in self.db.execute("PRAGMA table_info(worktree_reviews)")}
             if "reviewer" in columns:
                 self.db.execute(
@@ -648,6 +655,7 @@ def main():
     review.add_argument("--note", required=True)
     review.add_argument("--reviewer-token-file", type=Path, required=True)
     review.add_argument("--expect-commit", required=True)
+    review.add_argument("--require-room-member", action="store_true")
     merge = actions.add_parser("merge")
     merge.add_argument("delivery")
     merge.add_argument("--operation-id", required=True)
@@ -702,12 +710,10 @@ def main():
         elif args.action == "diff":
             result = service.diff(args.delivery, args.base)
         elif args.action == "review":
-            row = service.row(args.delivery)
-            reviewer = service.reviewer_identity(
-                row["project"], read_token(args.reviewer_token_file), row["developer"]
-            )
             result = service.review(
-                args.delivery, args.decision, args.note, reviewer, args.expect_commit
+                args.delivery, args.decision, args.note, None, args.expect_commit,
+                reviewer_token=read_token(args.reviewer_token_file),
+                require_room_member=args.require_room_member,
             )
         elif args.action == "merge":
             row = service.row(args.delivery)

@@ -1,0 +1,87 @@
+{
+  "base": "b5749f4d1023962f19bdd30c6b44a640d948a2c2",
+  "testedIntegration": "b900bcb8e496c8ac633c76e4a9ec69956f8b4208",
+  "fixtureFix": "0ee8d4af0d0aa939cc26045c978c123e8c3644a1",
+  "agentIntegration": "cc2f469649d29fd7edb52863207028c45a28de75",
+  "candidates": {
+    "agent": "378fbfb6c79e1cf23cb2d81d016ae6deac1e77ad",
+    "models": "6279b6a6977259d7e50a8f755d4de96889796bd8",
+    "task-ui": "133dad6d2ac9a4f77a9f4b414e29d0a53c6d85a4"
+  },
+  "tests": {
+    "jointInitial": {
+      "total": 7,
+      "passed": 6,
+      "results": [
+        {
+          "name": "contracts",
+          "exitCode": 0,
+          "seconds": 0.37
+        },
+        {
+          "name": "history",
+          "exitCode": 0,
+          "seconds": 0.07
+        },
+        {
+          "name": "modules",
+          "exitCode": 0,
+          "seconds": 0.12
+        },
+        {
+          "name": "autonomy-short",
+          "exitCode": 0,
+          "seconds": 65.3
+        },
+        {
+          "name": "package",
+          "exitCode": 0,
+          "seconds": 104.1
+        },
+        {
+          "name": "worktree",
+          "exitCode": 1,
+          "seconds": 104.16
+        },
+        {
+          "name": "models",
+          "exitCode": 0,
+          "seconds": 150.82
+        }
+      ]
+    },
+    "worktree": "4 existing + 1 targeted rerun passed; initial fixture error preserved",
+    "agent": "4/4",
+    "realAutonomyShort": {
+      "rounds": 3,
+      "seconds": 54.657,
+      "passed": true
+    },
+    "assetInstallVerify": {
+      "files": 19137,
+      "sha256": "ff0e9603391bec885e24177ece0c8c1130e28f6139c692b41de83d134b10aa0a",
+      "assemblyChecks": 19,
+      "ok": true,
+      "publication": "isolated candidate only"
+    }
+  },
+  "matrix": {
+    "complete": 13,
+    "partial": 29,
+    "unverified": 38,
+    "closed": "S07"
+  },
+  "limits": [
+    "two-hour initial run failed after 104 completed rounds; transaction boundary corrected, fresh run active; not passed",
+    "remote model protocol not physical transport",
+    "original Web asset bundle requires external node_modules and harness",
+    "remaining partials stay explicit; no claim of full product completion",
+    "stable release retains previous verified external-asset assembly flow; offline bundle source not merged"
+  ],
+  "excludedReleaseCandidate": {
+    "commit": "d1cade6188eaf7e26174a3eeda79b79e4bf26607",
+    "reason": "new offline bundle verification and installation passed, original browser pairing returned owner_runtime_unavailable (HTTP 409) and login selector timed out after 180000ms",
+    "status": "isolated; not published",
+    "candidateIntegration": "d60b595f8dd46827b55e30d0a85a76b5b8a39f63"
+  }
+}

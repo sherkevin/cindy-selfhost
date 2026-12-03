@@ -282,12 +282,15 @@ class Journey:
     # ---- queue tasks ---------------------------------------------------------------
     def dispatch(self, role, task):
         target = {"leader": self.leader, "dev": self.dev, "review": self.reviewer}[role]
-        return self.ctl.dispatch(
-            self.ctl.project(self.project),
-            self.room,
-            self.manager_who,
-            {"text": json.dumps(task), "targetId": target},
-        )
+        # Match the supervisor HTTP write-transaction boundary. The harness
+        # shares this database with real runner processes.
+        with self.store.transaction(True):
+            return self.ctl.dispatch(
+                self.ctl.project(self.project),
+                self.room,
+                self.manager_who,
+                {"text": json.dumps(task), "targetId": target},
+            )
 
     def claim_leader(self):
         job = http(

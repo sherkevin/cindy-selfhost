@@ -114,7 +114,7 @@ export async function submitReview({ python, cli, db, profile, accessToken, deli
   try {
     return await runCli({ python, cli, db, env: baseEnv(),
       args: ['review', delivery, '--decision', decision, '--note', text,
-        '--reviewer-token-file', tokenFile, '--expect-commit', expectCommit] });
+        '--reviewer-token-file', tokenFile, '--expect-commit', expectCommit, '--require-room-member'] });
   } catch (error) {
     return { ok: false, errorCode: error.code || 'REVIEW_FAILED' };
   } finally {

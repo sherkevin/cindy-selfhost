@@ -21,7 +21,7 @@ S03	任务	运行控制、插话、中止与恢复	source	docs/product-rules/ses
 S04	任务	长期目标和额度后续跑	source	docs/product-rules/goal-mode.md	任务中的目标模式	可控预算与可恢复执行器	长任务到预算或等待点后停止，续跑不重复已经交付的步骤	已验	tests/PARTIAL-CLOSURE-20261203.zh-CN.md
 S05	任务	共享任务与邀请协作	source	docs/product-rules/shared-task-mode.md	分享任务与接受入口	房主、访客、自有中转	读取、协作、撤销、过期四个状态，两端的权限随之变化	未验	-
 S06	任务	任务迁移与远程交互	source	docs/product-rules/task-device-migration.md	迁移任务到另一电脑	两台有授权的设备	迁移后续聊与查看结果，原端失联或迁移失败时可定位权威任务	未验	-
-S07	任务	Git worktree、审查和变更	source	docs/dev-rules/worktree-recycle-boundaries.md	项目变更与工作树	一次性 Git 仓库	创建工作树、修改、审阅、合并或放弃，保护未提交数据	局部	docs/CONVERGENCE-20261203.zh-CN.md
+S07	任务	Git worktree、审查和变更	source	docs/dev-rules/worktree-recycle-boundaries.md	项目变更与工作树	一次性 Git 仓库	创建工作树、修改、审阅、合并或放弃，保护未提交数据	已验	tests/WORKTREE-CLOSURE-20261203.zh-CN.md
 S08	任务	任务成本、用量与定价	source	docs/token-usage-attribution.md	用量及模型价格面板	带固定用量的模拟模型	每轮结算，核对跨设备与多引擎归属、计价币种和重复回调	局部	docs/CONVERGENCE-20261203.zh-CN.md
 S09	任务	历史、搜索、导入和导出	source	apps/desktop/src/main/session-import	任务历史与导入入口	两段测试对话与附件	导入、按词查找、导出并比对，防止跨用户搜索命中	局部	docs/CONVERGENCE-20261203.zh-CN.md
 B01	伙伴	伙伴创建、角色、头像、导入与归档	source	docs/product-rules/cindy-bots-runtime.md	伙伴创建与资料页	可用合成模型、测试头像	创建命名伙伴、更换角色、归档及恢复，保留身份关联	局部	docs/DYNAMIC-RECRUITMENT.zh-CN.md

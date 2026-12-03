@@ -8,6 +8,7 @@ by the CLI.  Physical two-machine acceptance remains a controller step.
 from __future__ import annotations
 
 import os
+import math
 from typing import Any, Mapping
 
 try:  # package import and direct script execution
@@ -54,10 +55,10 @@ def validate_request(frame: Mapping[str, Any]) -> dict[str, Any]:
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > MAX_REMOTE_PROMPT:
         raise RemoteFrameError("REMOTE_FRAME_INVALID", "remote prompt is invalid")
     timeout = frame.get("timeoutMs")
-    if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0):
+    if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or not 0 < timeout <= 600_000):
         raise RemoteFrameError("REMOTE_FRAME_INVALID", "remote timeoutMs is invalid")
     budget = frame.get("maxBudgetUsd")
-    if budget is not None and (isinstance(budget, bool) or not isinstance(budget, (int, float)) or budget < 0):
+    if budget is not None and (isinstance(budget, bool) or not isinstance(budget, (int, float)) or not math.isfinite(budget) or budget < 0):
         raise RemoteFrameError("REMOTE_FRAME_INVALID", "remote maxBudgetUsd is invalid")
     return {
         "taskId": task_id, "ticket": ticket, "model": model, "prompt": prompt,
@@ -90,7 +91,7 @@ def execute_frame(
             config_path=config_path, state_path=state_path, auth_key_path=auth_key_path,
             execution_ticket=request["ticket"], profile_dir=profile_dir, profile_id=profile_id,
             state_dir=state_dir, prompt_text=request["prompt"], workspace=workspace,
-            receipt_id=receipt_id, timeout=request["timeoutMs"],
+            receipt_id=receipt_id, timeout=(request["timeoutMs"] / 1000 if request["timeoutMs"] is not None else None),
             max_budget_usd=request["maxBudgetUsd"], now=now,
         )
     except ShareError as exc:

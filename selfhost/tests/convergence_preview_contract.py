@@ -17,16 +17,17 @@ class ConvergenceContracts(unittest.TestCase):
         self.assertEqual(pkg._required_files(old),pkg.REQUIRED_FILES)
         new={'version':'0.1.0-preview.4','runtime':{}}
         self.assertEqual(pkg._required_files(new),pkg.V2_REQUIRED_FILES)
-        self.assertEqual(pkg._required_files({"version":"0.1.0-preview.5","runtime":{"requiredFilesVersion":3}}),pkg.CURRENT_REQUIRED_FILES)
+        self.assertEqual(pkg._required_files({"version":"0.1.0-preview.5","runtime":{"requiredFilesVersion":3}}),pkg.V3_REQUIRED_FILES)
+        self.assertEqual(pkg._required_files({"version":"0.1.0-preview.6","runtime":{"requiredFilesVersion":4}}),pkg.CURRENT_REQUIRED_FILES)
         self.assertEqual(pkg._required_files({'version':'0.1.0-preview.2','runtime':{'requiredFilesVersion':2}}),pkg.V2_REQUIRED_FILES)
         self.assertTrue(set(web.ADAPTER_FILES)<=set(pkg.CURRENT_REQUIRED_FILES))
-        for name in pkg.CONVERGENCE_REQUIRED_FILES + pkg.DRAIN_REQUIRED_FILES:
+        for name in pkg.CONVERGENCE_REQUIRED_FILES + pkg.DRAIN_REQUIRED_FILES + pkg.CLOSE_REQUIRED_FILES:
             self.assertTrue((ROOT/name).is_file(),name)
             self.assertTrue(pkg._allowed_source(name),name)
     def test_assembly_rejects_unlisted_and_changed_adapters(self):
         with tempfile.TemporaryDirectory() as tmp:
             base=Path(tmp);assets=base/'assets';root=base/'root';current=root/'current';current.mkdir(parents=True)
-            (current/'manifest.json').write_text(json.dumps({'version':'0.1.0-preview.4','runtime':{'requiredFilesVersion':2}}))
+            (current/'manifest.json').write_text(json.dumps({'version':'0.1.0-preview.6','runtime':{'requiredFilesVersion':4}}))
             for name in web.REQUIRED:
                 target=assets/name
                 if name.endswith('/assets'):

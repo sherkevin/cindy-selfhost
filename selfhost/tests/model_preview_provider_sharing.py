@@ -701,6 +701,17 @@ class RemoteFrameTests(ShareBase):
             self._execute(frame, fake=Never)
         self.assertEqual(caught.exception.code, "MEMBER_REVOKED")
 
+    def test_remote_timeout_units_and_finite_limits(self) -> None:
+        self.make_share();selected=self.select('member-a');frame=self._frame(selected)
+        class TimingService(self.FakeModelService):
+            actual=None
+            def start(self,*args,**kwargs):
+                type(self).actual=kwargs.get('timeout')
+                return super().start(*args,**kwargs)
+        for key,value in [('timeoutMs',float('inf')),('timeoutMs',float('nan')),('timeoutMs',600001),('maxBudgetUsd',float('inf')),('maxBudgetUsd',float('nan'))]:
+            with self.assertRaises(remote.RemoteFrameError):remote.validate_request({**frame,key:value})
+        self.assertTrue(self._execute(frame,fake=TimingService)['ok']);self.assertEqual(TimingService.actual,120.0)
+
     def test_remote_invalid_frame_is_rejected(self) -> None:
         self.make_share(); selected = self.select("member-a")
         frame = self._frame(selected); frame["extra"] = "not allowed"

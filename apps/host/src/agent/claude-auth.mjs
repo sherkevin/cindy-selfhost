@@ -15,18 +15,21 @@ import { publishClaudeCliLoginStatus } from '../../../desktop/src/main/maker-hos
 import { hasClaudeNativeLogin } from '../../../desktop/src/main/maker-host/claude-native-auth.ts';
 import { configureOwnerContext } from '../../../desktop/src/main/ownerContext.ts';
 import { configureUserDataDir } from '../../../desktop/src/main/userDataPath.ts';
-import { commitVolatileAppSession, getActiveAppSession, isAppSessionBoundaryPending } from '../../../desktop/src/main/appSessionState.ts';
+import { commitVolatileAppSession, getActiveAppSession, isAppSessionBoundaryPending, LOCAL_DATA_OWNER_ID } from '../../../desktop/src/main/appSessionState.ts';
 
 /**
  * Install the host's owner facts once, so owner-scoped stores resolve to the
  * same profile the CLI and the Desktop use.
  */
 export function configureHostOwner(options) {
+  if (options.localMode && options.ownerId !== LOCAL_DATA_OWNER_ID) {
+    throw new Error('Local owner must match the reserved profile');
+  }
   configureUserDataDir(options.userDataDir);
   // Caller has verified the membership before publishing its runtime owner.
   // The canonical generation invalidates the same caches and request scopes on
   // both launchers; a constant Host-only generation would retain stale work.
-  commitVolatileAppSession(options.ownerId ? 'cloud' : 'signed-out', options.ownerId, true);
+  commitVolatileAppSession(options.localMode ? 'local' : options.ownerId ? 'cloud' : 'signed-out', options.ownerId, true);
   configureOwnerContext({
     read: () => ({
       dataOwnerId: getActiveAppSession().dataOwnerId,

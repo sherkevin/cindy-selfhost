@@ -94,10 +94,14 @@ class PreviewOnboardingTest(unittest.TestCase):
         return process.returncode, body
 
     def build_install(self):
-        archive = self.base / "aindy-browser-preview-0.1.0-preview.2.tar.gz"
-        built = self.package("build", "--version", "0.1.0-preview.2",
-                             "--output", str(archive), "--source", str(ROOT))
-        self.assertTrue(built["ok"], built)
+        existing = os.environ.get("CINDY_PREVIEW_ARCHIVE")
+        if existing:
+            archive = Path(existing)
+        else:
+            archive = self.base / "aindy-browser-preview-0.1.0-preview.2.tar.gz"
+            built = self.package("build", "--version", "0.1.0-preview.2",
+                                 "--output", str(archive), "--source", str(ROOT))
+            self.assertTrue(built["ok"], built)
         installed = self.package("install", "--archive", str(archive),
                                  "--root", str(self.root))
         self.assertTrue(installed["ok"], installed)

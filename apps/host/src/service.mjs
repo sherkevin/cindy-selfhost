@@ -101,6 +101,10 @@ export function createHostService(deps) {
     if (url.pathname === '/api/auth/state') {
         return { status: 200, body: await (deps.getAuthState ? deps.getAuthState() : deps.me()) };
     }
+    if (url.pathname === '/api/auth/local') {
+        if (!deps.enterLocal) return { status: 404, body: { error: 'not_found' } };
+        return { status: 200, body: await deps.enterLocal() };
+    }
     if (url.pathname === '/api/auth/refresh') {
         return { status: 200, body: await (deps.refreshAuth ? deps.refreshAuth() : { ok: true }) };
     }
@@ -260,6 +264,15 @@ export function createHostService(deps) {
     }
     if (url.pathname === '/api/plugins/list') {
         return { status: 200, body: await deps.listPlugins() };
+    }
+    if (pathname === '/api/providers/local') {
+      if (!context.localPair?.() || !deps.configureLocalProvider) return { status: 403, body: { error: 'local_pair_required' } };
+      if (!Array.isArray(body?.args)) return { status: 400, body: { error: 'invalid_provider_request' } };
+      try {
+        return { status: 200, body: await deps.configureLocalProvider(body.action, body.args, context.localPair) };
+      } catch {
+        return { status: 400, body: { error: 'local_provider_unavailable', message: '请检查已授权的 DeepSeek 地址、模型和本次连接的 API 密钥。' } };
+      }
     }
     if (url.pathname === '/api/providers') {
         return { status: 200, body: await deps.providers() };

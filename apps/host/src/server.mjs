@@ -453,7 +453,9 @@ load('');</script>`;
         const trustedNativeClient = isLoopbackRequest(request) && !request.headers.origin
           && isAuthorized(request.headers.authorization, deps.token)
           && Boolean(deps.instanceId && request.headers['x-cindy-host-instance'] === deps.instanceId);
-        const result = await service(url.pathname, body, { caller, trustedNativeClient });
+        const localPair = () => Boolean(caller && isLoopbackRequest(request) && !response.destroyed
+          && deps.webAuth.caller?.(request.headers.cookie) === caller);
+        const result = await service(url.pathname, body, { caller, trustedNativeClient, localPair });
         send(response, result.status, result.body);
         return;
       }

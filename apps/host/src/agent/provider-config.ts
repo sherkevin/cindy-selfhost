@@ -14,7 +14,7 @@ import { activeOwnerScopeKey, isAppSessionBoundaryPending } from '../../../deskt
 import { createProviderService } from '../../../desktop/src/main/maker-host/provider-service.js';
 import { hasCustomProviderCredential } from '../../../desktop/src/main/maker-host/provider-connection-state.js';
 import { withoutProviderHeaderCredentials } from '../../../desktop/src/main/maker-host/provider-public-view.js';
-import { loadCatalogWithSource, storedCustomProviderId, type CatalogSourceConfig } from '@cindy/model-providers';
+import { loadCatalogWithSource, storedCustomProviderId, type CatalogSourceConfig, type CustomProviderConfig } from '@cindy/model-providers';
 import { createGenericOAuthService, type GenericOAuthStorage } from '../../../desktop/src/main/maker-host/generic-oauth.js';
 import { createGrokOAuthService } from '../../../desktop/src/main/maker-host/grok-oauth-login.js';
 import { holdGrokLoginWrites } from './xai-held-login.js';
@@ -62,6 +62,7 @@ export function createHostCodexAccounts(
 
 /** Owner-bound configuration and the existing encrypted header migration. */
 export function createHostProviderConfig(options: { profileDir: string; ownerId: string; openExternal(url: string): Promise<void>;
+  localProviderConfigs?(): CustomProviderConfig[];
   gatewayConnected?(): boolean; getCodexBinary?(): string | null; getClaudeBinary?(): string | null; publish?(channel: string, payload: unknown): void;
   /** Coexistence plan A: whether a Cindy desktop app running on its own uses this profile (xai-held-login.ts). */
   isProfileHeld?(): boolean; credentials: {
@@ -139,7 +140,7 @@ export function createHostProviderConfig(options: { profileDir: string; ownerId:
     check();
     const generation = ++listGeneration;
     try {
-      const configs = await headers.listCustomProvidersWithSecureHeaders(); check();
+      const configs = options.localProviderConfigs?.() ?? await headers.listCustomProvidersWithSecureHeaders(); check();
       if (generation !== listGeneration) return configs;
       setCustomProviderConfigs(configs);
       publishSubscriptionPoolProviders({ readCreatedSubscriptionProvidersIfReadable, setSubscriptionPoolProviders, log });

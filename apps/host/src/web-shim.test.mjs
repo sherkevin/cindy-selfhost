@@ -5,6 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { buildWebShim } from './web-client-build.mjs';
 import { createHostServer } from './server.mjs';
 import { createHostService } from './service.mjs';
+import { createProviderCatalog } from './agent/providers.mjs';
+import { connectedProvidersForAgent } from '@cindy/model-providers';
+import { createProviderService } from '../../desktop/src/main/maker-host/provider-service.ts';
 
 // Production entry: evaluate the browser shim and invoke its public preload API.
 // Regression: auth aliases doubled /api, local entry spread a Promise and
@@ -19,7 +22,7 @@ const cleanups = [];
 afterEach(() => { for (const close of cleanups.splice(0)) close(); });
 function browser(respond = () => ({}), script = source, openEvents = (_url, { signal }) => new Promise((_resolve, reject) => {
   signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-}), boot = {}, EventSource, storage = new Map()) {
+}), boot = {}, EventSource, storage = new Map(), dom = {}) {
   const calls = [];
   const listeners = new Map();
   const redirects = [];
@@ -28,13 +31,13 @@ function browser(respond = () => ({}), script = source, openEvents = (_url, { si
   const context = vm.createContext({
     localStorage: { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k) },
     window, EventSource, navigator: { onLine: true, language: 'en', platform: 'test', clipboard: { writeText() {} } },
-    document: { createElement: () => ({ dataset: {} }), head: { appendChild() {} } },
+    document: { createElement: () => ({ dataset: {} }), head: { appendChild() {} }, ...dom },
     location: { href: 'http://127.0.0.1:1234/#/cc-agent/old', replace(url) { redirects.push(url); } }, console, TextDecoder, AbortController, URL, URLSearchParams, setTimeout, clearTimeout,
     setInterval: () => 0, clearInterval() {},
     fetch: async (url, options) => {
       // Keep the background event subscription pending, without timers/handles.
       if (url.startsWith('/events')) return openEvents(url, options);
-      const body = JSON.parse(options.body);
+      const body = JSON.parse(options.body ?? 'null');
       calls.push({ url, body, credentials: options.credentials });
       const result = await respond(url, body);
       if (result instanceof Response) return result;
@@ -546,6 +549,98 @@ test('typed Host errors reach the renderer as [CODE] message; other failures as 
   }
 });
 
+// D01. The renderer rejects the whole snapshot when its synchronous visibility
+// claim belongs to a pre-login owner. Exercise the production Host and browser
+// query in-process with no provider, network, account or credential.
+test('local first run commits empty and configured Host catalogs under the current owner', async () => {
+  let frame;
+  let owner = { dataOwnerId: null, generation: 0 };
+  let configured = false;
+  const catalog = { version: 'test', providers: [] };
+  const disconnected = () => false;
+  const serviceViews = createProviderService({
+    getCatalog: () => catalog,
+    connection: { xd: disconnected, anthropic: disconnected, openai: disconnected, xai: disconnected },
+    builtinApiKeyConnected: id => id === 'operator' && configured,
+  });
+  const list = createProviderCatalog({
+    readOwner: () => owner, readProviders: () => serviceViews.listProviders(), readModels: () => [],
+    applyModels() {}, fetchModels: async () => assert.fail('no cloud gateway in local mode'),
+  });
+  const service = createHostService({
+    getAuthState: () => ({ authenticated: false, dataOwnerId: null, ownerGeneration: 0 }),
+    providers: () => list({ gateway: null, ownerId: owner.dataOwnerId }),
+    listPlugins: () => [],
+  });
+  const b = browser(async (path, body) => (await service(path, body ?? {})).body, source, () =>
+    new Response(new ReadableStream({ start(c) { frame = c; } })), { localMode: true });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(b.api.maker.claimLegacyModelVisibilityOwner().canWriteOwnerScoped, false);
+  const changed = new Promise(resolve => b.api.onAuthStateChange(resolve));
+  owner = { dataOwnerId: 'local-v1', generation: 7 };
+  const event = { seq: 1, type: 'auth_changed', authenticated: true, canEnterApp: true,
+    mode: 'local', dataOwnerId: owner.dataOwnerId, ownerGeneration: owner.generation };
+  frame.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(event) + '\n\n'));
+  await changed;
+  assert.ok(Array.isArray((await b.api.localDb.sessionImport.scan()).candidates));
+  assert.ok(Array.isArray(await b.api.companionImport.sources()));
+  const empty = await b.api.maker.listProviders();
+  assert.equal(empty.providers.length, 0);
+  const claim = b.api.maker.claimLegacyModelVisibilityOwner();
+  assert.equal(claim.dataOwnerId, empty.dataOwnerId);
+  assert.equal(claim.ownerGeneration, empty.ownerGeneration);
+  assert.equal(claim.canWriteOwnerScoped, true);
+  catalog.providers.push({ id: 'operator', name: 'Fixture', source: 'builtin', agents: ['claude-code'],
+    auth: { method: 'apiKey' }, routing: { 'claude-code': { wireProtocol: 'anthropic-messages' } },
+    models: { 'claude-code': [{ id: 'fixture-model', name: 'Fixture', contextWindow: 8192, efforts: [] }] } });
+  const selectable = async () => connectedProvidersForAgent((await b.api.maker.listProviders()).providers, 'claude-code');
+  assert.equal((await selectable()).length, 0, 'catalog data alone cannot authorize a model');
+  configured = true;
+  assert.equal((await selectable())[0].models['claude-code'][0].id, 'fixture-model');
+  configured = false;
+  assert.equal((await selectable()).length, 0, 'revoked providers must leave the picker');
+  assert.equal(b.calls.filter(call => call.url === '/api/providers').length, 4);
+  assert.equal(b.calls.some(call => call.url === '/selfhost-web/rpc'), false);
+});
+
+
+// An immediate click during splash used to look like a restored login and skip the guide.
+test('local entry waits for startup and guide readiness in either order, once', async () => {
+  for (const guideFirst of [true, false]) {
+    const buttons = [];
+    const dom = {
+      body: { appendChild: node => buttons.push(node) },
+      createElement: () => ({ dataset: {}, style: {}, setAttribute() {}, addEventListener() {} }),
+      querySelector: () => null,
+    };
+    const b = browser(() => ({ canEnterApp: false }), source, undefined, { localMode: true }, undefined, new Map(), dom);
+    const ready = () => b.api.setupMigration.host.ready();
+    const init = () => b.api.authInitialize();
+    assert.equal(buttons.length, 0);
+    await (guideFirst ? ready() : init());
+    assert.equal(buttons.length, 0);
+    await (guideFirst ? init() : ready());
+    await ready();
+    assert.equal(buttons.length, 1);
+  }
+});
+
+// A paired browser can click before the first Host event arrives. The actual
+// local-entry response must drive the guide; a rejected entry must stay out.
+test('local first run waits for a successful Host entry before notifying the guide', async () => {
+  let response = { mode: 'signed-out', canEnterApp: false, dataOwnerId: null };
+  const b = browser(path => path === '/api/auth/local' ? Response.json(response) : {}, source, undefined,
+    { localMode: true });
+  const events = [];
+  b.api.onAuthStateChange(auth => events.push(auth.dataOwnerId));
+  await assert.rejects(b.api.authEnterLocal(), /LOCAL_MODE_UNAVAILABLE/);
+  assert.deepEqual(events, []);
+  response = { mode: 'local', canEnterApp: true, authenticated: true, dataOwnerId: 'local-v1', ownerGeneration: 3 };
+  await b.api.authEnterLocal();
+  assert.deepEqual(events, ['local-v1']);
+  assert.equal(b.api.maker.claimLegacyModelVisibilityOwner().ownerGeneration, 3);
+});
+
 // D07-02: preserve the other Host lists when hiding one project or main view.
 test('D07 sidebar keeps Host pins and both hidden lists across edits', async () => {
   const sidebar = { pinnedOrder: ['host-pin'], hiddenProjectKeys: ['a', 'b'], hiddenMainViewGhostIds: ['g'] };
@@ -612,4 +707,17 @@ test('D07 paired sidebar content change from another window refreshes the snapsh
   hidden = ['from-window-B'];
   await b.api.authInitialize();
   assert.deepEqual([...b.api.sidebarSettings.loadSnapshot().hiddenProjectKeys], ['from-window-B']);
+});
+
+test('local guide setup goes through the paired Host only and preserves the normal provider snapshot route', async () => {
+  const b = browser(() => ({ ok: true }), source, undefined, { localMode: true });
+  await b.api.maker.testProviderConnection({ kind: 'saved', providerId: 'local-deepseek', agent: 'claude-code' });
+  await b.api.maker.createCustomProvider({ id: 'local-deepseek' }, {});
+  await b.api.maker.updateCustomProvider({ id: 'local-deepseek' }, {});
+  await b.api.maker.deleteCustomProvider('local-deepseek');
+  await b.api.maker.listProviders();
+  assert.deepEqual(b.calls.filter(c => c.url === '/api/providers/local').map(c => c.body.action), ['test', 'create', 'update', 'delete']);
+  assert(b.calls.some(c => c.url === '/api/providers'));
+  const call = createHostService({ configureLocalProvider: async () => { throw new Error('must not run'); } });
+  assert.equal((await call('/api/providers/local', { action: 'create', args: [] }, { caller: 'remote' })).status, 403);
 });

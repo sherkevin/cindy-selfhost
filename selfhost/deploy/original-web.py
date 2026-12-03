@@ -490,6 +490,103 @@ def create_or_find_room(profile, config, real):
     return {"roomId": result["roomId"], "name": name, "created": True}
 
 
+def _start_local_mode(args):
+    """Start the original renderer for an empty profile with no Cindy account.
+
+    This is the normal Web entry's local-mode path: Host owns one local owner
+    database, the renderer begins at its clickable first-run guide, and no cloud
+    endpoint, email, SMTP or operator credential is required.
+    """
+    profile = Path(args.profile).resolve()
+    ensure_private(profile)
+    if (profile / "run.json").exists():
+        raise LauncherError("请先用 preview-release.py stop --data-dir 停止此 profile 的后备入口。")
+    repo = Path(args.repo).resolve() if args.repo else Path(__file__).resolve().parents[2]
+    backend = Path(args.backend_repo).resolve() if args.backend_repo else repo
+    renderer = repo / "apps/desktop/.vite/renderer/main_window/index.html"
+    host_main = repo / "apps/host/src/main.ts"
+    tsx = repo / "node_modules/tsx"
+    node = shutil.which("node")
+    problems = []
+    catalog = Path(args.local_model_catalog).resolve() if getattr(args, 'local_model_catalog', None) else None
+    if catalog and not catalog.is_file():
+        problems.append("本地模型目录文件不存在，请检查 --local-model-catalog。")
+    if not renderer.is_file():
+        problems.append("原版渲染器未构建：运行 pnpm --filter desktop exec vite build --config vite.renderer.config.ts。")
+    if not host_main.is_file() or not tsx.exists():
+        problems.append("Host 源码或 node_modules/tsx 缺失：安装固定工作区依赖。")
+    if not node:
+        problems.append("找不到 Node 18+。")
+    vec = os.environ.get("CINDY_HOST_SQLITE_VEC_PATH", "").strip()
+    if vec and not Path(vec).is_file():
+        problems.append(f"CINDY_HOST_SQLITE_VEC_PATH 不存在：{vec}")
+    if problems:
+        raise LauncherError("原版 Web 本地模式的运行时前提不满足。", problems)
+    state = ensure_private(profile / STATE_DIR)
+    if (state / STATE_FILE).is_file():
+        existing = read_json(state / STATE_FILE)
+        live = [record for record in (existing.get("processes") or []) if pid_alive(record.get("pid"), record.get("startTime"))]
+        if live:
+            raise LauncherError("这个 profile 的原版 Web 入口已在运行。",
+                                ["用 original-web.py status 查看，或先 stop。"])
+    host_profile = ensure_private(state / "host-profile")
+    endpoint_dir = ensure_private(state / "endpoints")
+    logs = ensure_private(state / "logs")
+    host_port = free_port()
+    manifest = json.dumps({"authApiBaseUrl": "https://127.0.0.1:9"})
+    for name in ("endpoint.global.json", "endpoint.json"):
+        (endpoint_dir / name).write_text(manifest, encoding="utf-8")
+    host_env = {**base_env(), "PATH": f"{Path(node).parent}{os.pathsep}{os.environ.get('PATH','')}",
+                "CINDY_HOST_LOCAL_MODE": "1", "XDT_DISABLE_MODELS_FETCH": "1",
+                "CINDY_HOST_DATA_DIR": str(host_profile),
+                "CINDY_HOST_APP_DATA_DIR": str(state / "host-app-data"),
+                "CINDY_HOST_ENDPOINT_DIR": str(endpoint_dir),
+                "CINDY_HOST_REGION": "global", "CINDY_HOST_PORT": str(host_port)}
+    # Reuse the Host's product catalog loader. A directory of model names
+    # never substitutes for a connected provider or transfers a credential.
+    host_env["CINDY_LOCAL_PROVIDER_PYTHON"] = sys.executable
+    # The external Host bundle has no selfhost/ tree. Use this launcher's installed runtime.
+    host_env["CINDY_LOCAL_PROVIDER_RUNTIME_DIR"] = str(Path(__file__).resolve().parent)
+    if catalog:
+        host_env["XDT_MODELS_PATH"] = str(catalog)
+    if vec:
+        host_env["CINDY_HOST_SQLITE_VEC_PATH"] = vec
+    processes = []
+    host = None
+    try:
+        host = spawn_detached([node, "--import", "tsx",
+                               "--import", "./apps/host/src/loaders/register-raw.mjs",
+                               "apps/host/src/main.ts", "serve"],
+                              cwd=repo, env=host_env, log_path=logs / "host.log")
+        processes.append({"pid": host.pid, "startTime": process_start_time(host.pid), "label": "host"})
+        wait_http(f"http://127.0.0.1:{host_port}/health", timeout=600, child=host,
+                  log_path=logs / "host.log")
+        token = (host_profile / "host-api-token").read_text(encoding="utf-8").strip()
+        pair = http_json(f"http://127.0.0.1:{host_port}/web/pair", method="POST",
+                         headers={"authorization": "Bearer " + token})
+        root = f"http://127.0.0.1:{host_port}/"
+        record_data = {"schemaVersion": SCHEMA, "startedAt": now(), "localMode": True,
+                       "profile": str(profile), "repo": str(repo),
+                       "urls": {"root": root}, "ports": {"host": host_port},
+                       "room": None, "email": None, "model": None,
+                       "processes": processes, "logs": str(logs)}
+        write_json(state / STATE_FILE, record_data)
+        write_json(state / "pair.json", {"pairUrl": root + "#pair=" + pair["code"], "createdAt": now()})
+        emit({"ok": True, "localMode": True, "profile": str(profile), "urls": {"root": root},
+              "pairUrl": root + "#pair=" + pair["code"], "ports": {"host": host_port},
+              "processes": processes, "logs": str(logs)}, args.json,
+             [f"原版 Web 本地模式已启动：{root}",
+              "点击页面上的“进入本地模式（离线）”进入首次引导；不需要 Cindy 账号或云登录。",
+              "在首次引导的模型步骤连接自己的供应商。目录文件只提供模型信息，不授予连接权限。",
+              f"状态：original-web.py status --profile {profile}；停止：original-web.py stop --profile {profile}"])
+        return 0
+    except BaseException:
+        stopped = stop_pids(processes)
+        try:
+            (state / STATE_FILE).unlink()
+        except OSError:
+            pass
+        raise
 def command_start(args):
     profile = Path(args.profile).resolve()
     with lifecycle_lock(profile), add_lock(profile):
@@ -497,6 +594,8 @@ def command_start(args):
 
 
 def _command_start_locked(args):
+    if getattr(args, "local_mode", False):
+        return _start_local_mode(args)
     profile, config, account, real = load_profile(args.profile)
     if (profile / "run.json").exists():
         raise LauncherError("请先用 preview-release.py stop --data-dir 停止此项目的后备入口。")
@@ -1321,6 +1420,10 @@ def main(argv=None):
                        help="checkout with selfhost/chat/server.py and selfhost/runner/preview_agent.py "
                             "(defaults to --repo; useful when testing a split checkout)")
     start.add_argument("--room-name", default="Project room")
+    start.add_argument("--local-mode", action="store_true",
+                       help="start an empty account-free local profile with the original first-run guide")
+    start.add_argument("--local-model-catalog", metavar="FILE",
+                       help="local mode only: non-secret Host provider catalog (XDT_MODELS_PATH format)")
     start.add_argument("--link-harness", action="store_true",
                        help="link the profile's native Claude into the Host startup-check path")
     start.add_argument("--json", action="store_true")
@@ -1356,6 +1459,8 @@ def main(argv=None):
         if args.command in ("start", "stop", "link-partner") and not Path("/proc/self/stat").is_file():
             raise LauncherError("此入口需要 Linux /proc 以核对进程归属。")
         if args.command == "start":
+            if args.local_model_catalog and not args.local_mode:
+                raise LauncherError("--local-model-catalog 仅适用于 --local-mode。")
             create_or_find_room.room_name = args.room_name
             return command_start(args) or 0
         return {"status": command_status, "pair": command_pair, "stop": command_stop,

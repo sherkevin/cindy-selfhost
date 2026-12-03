@@ -28,7 +28,7 @@ import { resolveSessionExecutionSelection } from '../../desktop/src/main/maker-i
 import { buildLocalProviderRoutingContext } from '../../desktop/src/main/maker-ipc/orcaProviderRoutingContext.js';
 import { configureProvisionalSessions, isProvisionalSession, forgetProvisionalSession, sweepLeftoverProvisionalSessions } from '../../desktop/src/main/localDb/provisionalSessions.js';
 import { commitProvisionalSession, discardProvisionalSessionRow } from '../../desktop/src/main/localDb/sessionDraftLifecycle.js';
-import { activeOwnerScopeKey, beginAppSessionBoundary, commitVolatileAppSession, getActiveAppSession, getActiveDataOwnerPushStamp, isAppSessionBoundaryPending } from '../../desktop/src/main/appSessionState.js';
+import { activeOwnerScopeKey, beginAppSessionBoundary, commitVolatileAppSession, getActiveAppSession, getActiveDataOwnerPushStamp, isAppSessionBoundaryPending, LOCAL_DATA_OWNER_ID } from '../../desktop/src/main/appSessionState.js';
 import { statWorkingDirectory, workdirProbeHostClient } from '../../desktop/src/main/workdir-probe-host/index.js';
 import { mapMembershipToAuthUser, type User as AccountUser } from '../../desktop/src/shared/authUser.js';
 import { resolveSessionDevice, canRegisterHostDevice } from './auth/device-identity.mjs';
@@ -55,6 +55,8 @@ import { createHostAgentSkillList } from './agent/agent-skills.js';
 import { resolveRuntimeDeviceId } from '../../desktop/src/main/deviceId.js';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { customProviderSecretStorageKey } from '../../desktop/src/shared/providerSecrets.js';
 import { existsSync, mkdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import WebSocket from 'ws';
@@ -141,7 +143,7 @@ import { logoutHostSession } from './auth/logout.mjs';
 import { listInstalledPlugins } from './plugins.mjs';
 import { createHostGhostManager } from './plugins-installed.ts';
 import { initializeHostPluginRemoteAuthorization } from './plugins/remote-authorization.js';
-import { ownerScopedPath } from '../../desktop/src/main/dataOwnerPath.js';
+import { dataOwnerStorageKey, ownerScopedPath } from '../../desktop/src/main/dataOwnerPath.js';
 import { createHostPluginRuntime } from './plugins/runtime.js';
 import { createHostPluginEngines } from './plugins/plugin-engines.js';
 import { createHostPluginGateway } from './plugins/gateway.js';
@@ -749,7 +751,16 @@ let taskRuntimePlugins: ReturnType<typeof createHostTaskRuntimePlugins> | null =
 let offMakerSessionClosed: (() => void) | null = null;
 /** The desktop Git snapshot coordinator for this owner's tasks (agent/git-snapshot.ts). */
 let gitSnapshot: HostGitSnapshot | null = null;
+const LOCAL_MODE = process.env.CINDY_HOST_LOCAL_MODE === '1';
+function localAuthUser(id: string): AccountUser {
+  return {
+    id, name: 'Local user', membershipDisplayName: 'Local user', avatar: null, email: null,
+    defaultModel: '', defaultEffort: 'medium', membershipKind: 'personal', membershipRole: 'owner',
+    orgId: null, orgName: null, orgSlug: null, orgLogoUrl: null, passportId: id,
+  } as AccountUser;
+}
 const hostLog = createLogger('host');
+let localProvider: ReturnType<typeof import('../../../selfhost/deploy/local-provider.mjs').createLocalProvider> | null = null;
 let providerConfig: ReturnType<typeof createHostProviderConfig> | null = null;
 let codexRuntime: ReturnType<typeof createHostCodexRuntime> | null = null;
 let claudeProxy: ReturnType<typeof createHostClaudeProxyRuntime> | null = null;
@@ -870,7 +881,13 @@ async function ensureRuntime(ownerId: string): Promise<void> {
   // Verify the credential owner under the profile lease, before opening any
   // database or constructing an agent. Refresh errors here must not be swallowed
   // by the periodic refresh path: an account B login cannot run on A's data.
-  if (!currentSessionToken) {
+  if (LOCAL_MODE) {
+    // The local owner is opened for its first-run UI, but remains signed out
+    // until the user clicks the local-mode entry. This keeps the guide's
+    // startup-vs-new-session detection honest.
+    accountUser = null;
+    account = { authenticated: false, realm: 'local' };
+  } else if (!currentSessionToken) {
     const state = await readAdoptedSessionState({
       userDataDir: dataDir,
       keyringApplication: process.env.CINDY_HOST_KEYRING_APPLICATION?.trim() || undefined,
@@ -885,7 +902,7 @@ async function ensureRuntime(ownerId: string): Promise<void> {
     }
   }
 
-  configureHostOwner({ userDataDir: dataDir, ownerId });
+  configureHostOwner({ userDataDir: dataDir, ownerId, localMode: LOCAL_MODE });
   // Option A: the window commits the owner, the Host only reads it (logs when it is not stable).
   observeSkillProjectionBoundary(ownerId);
   const opened = await openOwnerDatabase({
@@ -944,12 +961,26 @@ async function ensureRuntime(ownerId: string): Promise<void> {
   delete runtime.detail;
 
   const pluginOwner = activeOwnerScopeKey();
-  const credentials = await createCredentialStore({ userDataDir: dataDir,
-    keyringApplication: process.env.CINDY_HOST_KEYRING_APPLICATION?.trim() || undefined });
-  // The engine binaries this owner runtime uses, read once (the model settings use the same ones).
   const harnessBinaryPaths = await harnessBinaries.resolve();
+  const providerRuntime = LOCAL_MODE && process.env.CINDY_LOCAL_PROVIDER_RUNTIME_DIR;
+  if (providerRuntime && (!path.isAbsolute(providerRuntime) || /^[\\/]{2}/.test(providerRuntime))) {
+    throw new Error('Local provider runtime must be an absolute local directory');
+  }
+  const byok = LOCAL_MODE ? (await import(providerRuntime
+    ? pathToFileURL(path.join(providerRuntime, 'local-provider.mjs')).href
+    : '../../../selfhost/deploy/local-provider.mjs')).createLocalProvider({
+    dir: ownerScopedPath(dataDir, ownerId, 'local-providers'), binary: harnessBinaryPaths['claude-code'],
+    python: process.env.CINDY_LOCAL_PROVIDER_PYTHON,
+    storageKey: (id: string) => 'owner_' + dataOwnerStorageKey(ownerId) + '_' + customProviderSecretStorageKey(id, 'claude-code'),
+  }) : null;
+  localProvider = byok;
+  const credentials = LOCAL_MODE
+    ? { encrypt: (value: string) => value, decrypt: (value: string) => value,
+        read: (key: string) => byok?.read(key) ?? null, write: () => {}, remove: () => {} }
+    : await createCredentialStore({ userDataDir: dataDir,
+        keyringApplication: process.env.CINDY_HOST_KEYRING_APPLICATION?.trim() || undefined });
   warnIfNoAgentBinaries(harnessBinaryPaths);
-  providerConfig = createHostProviderConfig({ profileDir: dataDir, ownerId, credentials,
+  providerConfig = createHostProviderConfig({ profileDir: dataDir, ownerId, credentials, localProviderConfigs: byok?.configs,
     // Coexistence plan A: the xAI login is neither renewed nor signed out while held (agent/xai-held-login.ts).
     isProfileHeld: () => inputQueue.isHeldForDesktop(),
     gatewayConnected: () => Boolean(currentGateway()),
@@ -980,7 +1011,7 @@ async function ensureRuntime(ownerId: string): Promise<void> {
     },
     onKeyChanged: () => agentGraph?.gatewayRestart.schedule(),
   });
-  await modelAccess.start();
+  if (!LOCAL_MODE) await modelAccess.start();
   const ownerPluginManager: ReturnType<typeof createHostGhostManager> = createHostGhostManager({ userDataDir: dataDir, ownerId, log: hostLog,
     onUninstallSourceState: async (fromPart, context) => {
       const current = plugins;
@@ -1265,7 +1296,7 @@ async function ensureRuntime(ownerId: string): Promise<void> {
       getManagedSkills: pluginGateway.managedSkills,
       resolveProviderRoute: createProviderRouteResolver({
         catalog: () => listProviders({ gateway, ownerId }),
-        store: await createCredentialStore({ userDataDir: dataDir }),
+        store: LOCAL_MODE ? credentials : await createCredentialStore({ userDataDir: dataDir }),
         ownerId,
       }),
       binaryPath: claudeBinary,
@@ -1854,7 +1885,37 @@ const runtimePluginSettings = profileServices.plugins({
   },
   publish: event => eventHub.publish(event),
 });
+async function enterLocalSession() {
+  if (!LOCAL_MODE) throw new Error('Local mode is not enabled for this Host');
+  // Pairing can finish before the owner database and provider services do.
+  await startup;
+  // Provider services have already captured this exact owner and generation.
+  // Entering the guide must not invalidate those services by changing owners.
+  const session = getActiveAppSession();
+  if (runtime.state !== 'ready' || runtime.owner !== LOCAL_DATA_OWNER_ID || session.mode !== 'local'
+      || session.dataOwnerId !== runtime.owner || isAppSessionBoundaryPending()) {
+    throw new Error('Local owner runtime is not ready');
+  }
+  if (!account.authenticated) {
+    accountUser = localAuthUser(runtime.owner);
+    account = { authenticated: true, realm: 'local' };
+    eventHub.publish({ type: 'auth_changed', ...projectAuthState() });
+  }
+  return projectAuthState();
+}
 const serverDeps = {
+  enterLocal: enterLocalSession,
+  configureLocalProvider: async (action: string, args: unknown[], paired: () => boolean) => {
+    const local = localProvider;
+    const authorized = () => LOCAL_MODE && local === localProvider && paired() && account.authenticated
+      && runtime.state === 'ready' && runtime.owner === LOCAL_DATA_OWNER_ID && getActiveAppSession().mode === 'local'
+      && !inputQueue.profileHoldReason() && !isAppSessionBoundaryPending();
+    if (!local || !authorized()) throw new Error('LOCAL_OWNER_REQUIRED');
+    try { return await local.invoke(action, args, authorized); }
+    finally {
+      if (authorized()) eventHub.publish({ type: 'plugin_push', channel: 'maker:provider:changed', payload: getActiveDataOwnerPushStamp() });
+    }
+  },
   runtimePluginSettings,
   legacyPluginApprovals: () => plugins?.legacyPluginApprovals() ?? null,
   ipcRoute,
@@ -1874,7 +1935,7 @@ const serverDeps = {
     changed: sessionId => { eventHub.publish({ type: 'right_sidebar_tabs_changed', sessionId }); },
   }),
   instanceId,
-  isOwnerReady: () => runtime.state === 'ready' && account.authenticated && !isAppSessionBoundaryPending(),
+  isOwnerReady: () => runtime.state === 'ready' && (LOCAL_MODE || account.authenticated) && !isAppSessionBoundaryPending(),
   // Why the start failed or was refused (start-failure.ts), the same code as the auth state's
   // `hostUnavailable`. A start refused by a desktop on this profile (coexistence plan A) also says what to do.
   ownerUnavailableReason: () => (!runtime.unavailable ? null
@@ -1894,13 +1955,14 @@ const serverDeps = {
     return {
       appVersion: layout.version,
       platform: process.platform,
+      localMode: LOCAL_MODE,
       osRelease: os.release(),
       locale: Intl.DateTimeFormat().resolvedOptions().locale,
       voiceInput: profile.voiceInput,
       harness: harnessBinaries.status(),
       auth: account.authenticated && accountUser
         // realm: the web shim lets usage statistics leave only for this region (甲-1).
-        ? { user: accountUser, ownerId: runtime.owner, realm: account.realm }
+        ? { user: accountUser, ownerId: runtime.owner, ownerGeneration: getActiveAppSession().generation, realm: account.realm }
         : {},
       appearance: profile.appearance,
       layout: profile.layout,
@@ -2483,7 +2545,8 @@ const serverDeps = {
 
 function projectAuthState() {
   return projectHostAuthState({ account, accountUser, owner: runtime.owner,
-    generation: getActiveAppSession().generation, deviceId: currentDeviceId, unavailable: runtime.unavailable ?? null });
+    generation: getActiveAppSession().generation, deviceId: currentDeviceId, unavailable: runtime.unavailable ?? null,
+    mode: LOCAL_MODE ? 'local' : undefined });
 }
 
 /** Ordered disposal also runs after partial startup or a failed sign-out. */
@@ -2513,6 +2576,7 @@ async function disposeOwnerRuntime(): Promise<void> {
     agentGraph?.gatewayRestart.clear();
     agentGraph?.disposePluginEngines();
     pluginEngines?.dispose(); pluginEngines = null;
+    localProvider?.close(); localProvider = null;
     await attempt(() => providerConfig?.close());
     taskRuntimePlugins = null;
     setGhostToolApprovalResolver(null);
@@ -2989,7 +3053,9 @@ server.listen(PORT, '127.0.0.1', () => {
     if (shuttingDown) return;
     let owner = process.env.CINDY_HOST_OWNER?.trim() || '';
     let initialUser: AccountUser | null = null;
-    if (!owner) {
+    if (LOCAL_MODE) {
+      owner = LOCAL_DATA_OWNER_ID;
+    } else if (!owner) {
       const discovered = discoverHostOwner(resolveHostDataDir());
       if (discovered.ownerId) {
         owner = discovered.ownerId;
@@ -3014,6 +3080,10 @@ server.listen(PORT, '127.0.0.1', () => {
       account = { authenticated: true, realm: account.realm };
     }
     await ensureRuntime(owner);
+    if (LOCAL_MODE) {
+      runtime.state = 'ready';
+      return;
+    }
     startDeviceLink();
     void orca?.startRemoteWorkers().catch(error =>
       console.warn('[host] Orca remote Worker restore deferred:', error instanceof Error ? error.message : String(error)));

@@ -103,7 +103,7 @@ import { installSelfhostRuntimeControl } from './selfhost-runtime-control.js';
   };
   const ownerStamp = () => ({
     dataOwnerId: boot.auth?.ownerId ?? null,
-    ownerGeneration: 1,
+    ownerGeneration: boot.auth?.ownerGeneration ?? 1,
   });
   const blankSidebar = () => ({ pinnedOrder: [], hiddenProjectKeys: [], hiddenMainViewGhostIds: [] });
   const sidebarStorageKey = (ownerId = boot.auth?.ownerId ?? 'anon') =>
@@ -633,8 +633,7 @@ import { installSelfhostRuntimeControl } from './selfhost-runtime-control.js';
     'maker.setThinkingEnabled': (args) => rpc('/sessions/set-thinking-enabled', { sessionId: args?.[0], enabled: args?.[1] }),
     'maker.listDesktopCommands': () => ({ success: true, commands: STATIC.emptyList }),
     'maker.claimLegacyModelVisibilityOwner': () => ({
-      dataOwnerId: window.__cindyBoot?.auth?.ownerId ?? null,
-      ownerGeneration: 1,
+      ...ownerStamp(),
       canWriteOwnerScoped: Boolean(window.__cindyBoot?.auth?.ownerId),
       claimed: false,
       claimedByOtherOwner: false,
@@ -689,6 +688,8 @@ import { installSelfhostRuntimeControl } from './selfhost-runtime-control.js';
     'localDb.bots.workbench.followScopes': () => STATIC.emptyList,
     'sharedTask.account': () => STATIC.emptyList,
     'sharedTask.host': () => null,
+    'companionImport.sources': () => STATIC.emptyList,
+    'companionImport.start': () => unsupported('companionImport.start'),
     'localDb.sessionImport.scan': () => ({
       candidates: STATIC.emptyList,
       hiddenCounts: { cindy: 0, temp: 0, internal: 0, imported: 0 },
@@ -704,16 +705,41 @@ import { installSelfhostRuntimeControl } from './selfhost-runtime-control.js';
     'maker.gitSafetySet': () => unsupported('maker.gitSafetySet'),
     // The host already opened and migrated the owner database before serving.
     'localDb.ensureReady': () => ({ ready: true }),
-    // The browser cannot create a local identity; querying auth is not entry.
-    'authEnterLocal': () => unsupported('authEnterLocal'),
+    // A Host started with the scoped local-mode flag owns an account-free local
+    // session; the normal original login page may enter it without a cloud login.
+    'authEnterLocal': async () => {
+      if (window.__cindyBoot?.localMode !== true) return unsupported('authEnterLocal');
+      const response = await fetch('/api/auth/local', { method: 'POST', credentials: 'same-origin' });
+      if (!response.ok) throw new Error('LOCAL_MODE_FAILED_' + response.status);
+      const state = await response.json();
+      if (!state.canEnterApp || !state.authenticated || state.mode !== 'local' || !state.dataOwnerId
+          || !Number.isInteger(state.ownerGeneration)) throw new Error('LOCAL_MODE_UNAVAILABLE');
+      // A click can complete before the event stream has subscribed.
+      if (boot.auth?.ownerId !== state.dataOwnerId || boot.auth?.ownerGeneration !== state.ownerGeneration) {
+        emit('onAuthStateChange', rememberHostAuth(state));
+      }
+      return state;
+    },
     'authExitLocal': () => routes['authInitialize'](),
-    // The Host exposes no cloud login surface; keep the signed-out entry step.
     'authGetLoginState': () => ({ success: true, state: { step: 'entry' } }),
-    'authInitialize': () => hostChannels['auth.getState'](),
+    'authInitialize': async () => {
+      const state = await hostChannels['auth.getState']();
+      return boot.localMode ? rememberHostAuth(state) : state;
+    },
     'authRefresh': () => hostChannels['auth.refresh'](),
+    // The original first-run guide asks the Host shell for its one-time decision.
+    // Local mode has no account data to migrate and no cloud-only balance step.
+    'setupMigration.state': () => ({ lastRun: null, suggestionDismissed: false }),
+    'setupMigration.host.onRequest': () => () => {},
+    'setupMigration.host.reply': () => undefined,
+    'setupMigration.host.ready': () => undefined,
+    'setupMigration.firstRunGuide': () => ({ show: true, migration: false, legacyMigrated: false }),
+    'setupMigration.dismiss': () => ({ ok: true }),
     'checkEnvironment': () => {
       const harness = window.__cindyBoot?.harness ?? {};
-      const entry = (ready) => (ready ? { status: 'passed' } : { status: 'failed', error: 'not installed' });
+      const entry = (ready) => (ready ? { status: 'passed' } : { status: 'failed', error: 'Install Claude Code or another supported engine, then restart Cindy.' });
+      // Local mode still reports the real bundled harness; the first-run guide
+      // gives an actionable missing-engine message instead of inventing one.
       // A Host release may bundle only some agents (build --harnesses); any ready one is enough.
       const allPassed = Boolean(harness['claude-code'] || harness.codex || harness.pi);
       return {
@@ -1092,6 +1118,12 @@ import { installSelfhostRuntimeControl } from './selfhost-runtime-control.js';
     'ghosts.legacyRecoveryStatus': () => ({ inProgress: false }),
     'maker.requestProviderModelsAutoRefresh': () => undefined,
     'maker.scanLocalCli': () => STATIC.localCliDetections,
+    ...(boot.localMode === true ? {
+      'maker.testProviderConnection': args => rpc('/providers/local', { action: 'test', args }),
+      'maker.createCustomProvider': args => rpc('/providers/local', { action: 'create', args }),
+      'maker.updateCustomProvider': args => rpc('/providers/local', { action: 'update', args }),
+      'maker.deleteCustomProvider': args => rpc('/providers/local', { action: 'delete', args }),
+    } : {}),
     'maker.llamaCppStatus': () => STATIC.llamaCppStatus,
     'maker.localModelStatus': () => STATIC.localModelStatus,
     'maker.prewarmSession': () => undefined,
@@ -1210,6 +1242,10 @@ import { installSelfhostRuntimeControl } from './selfhost-runtime-control.js';
   // 甲-1: the account realm only while signed in (as the boot values); signed out blocks every
   // usage-statistics collector. Host auth states always carry the stored realm.
   const signedInRealm = (state) => (state?.authenticated === true ? state.realm ?? null : null);
+  function rememberHostAuth(auth) {
+    boot.auth = { user: auth.user, ownerId: auth.dataOwnerId, ownerGeneration: auth.ownerGeneration, realm: signedInRealm(auth) };
+    return auth;
+  }
   let connectionState = { status: 'connecting', connection: 0, recovery: 0 };
   function ensureEventStream() {
     if (eventConnection) return;
@@ -1234,7 +1270,7 @@ import { installSelfhostRuntimeControl } from './selfhost-runtime-control.js';
       beforeEvents: async (signal) => {
         const auth = await requestHost('/api/auth/state', null, 'POST', signal);
         if (signal.aborted) return;
-        (window.__cindyBoot ??= {}).auth = { user: auth.user, ownerId: auth.dataOwnerId, realm: signedInRealm(auth) };
+        rememberHostAuth(auth);
         emit('onAuthStateChange', auth);
       },
       onState: (state) => {
@@ -1247,7 +1283,7 @@ import { installSelfhostRuntimeControl } from './selfhost-runtime-control.js';
         // Interaction traffic has its own preload channels; everything
         // else stays on the shared event stream.
         if (parsed.type === 'auth_changed') {
-          (window.__cindyBoot ??= {}).auth = { user: parsed.user, ownerId: parsed.dataOwnerId, realm: signedInRealm(parsed) };
+          rememberHostAuth(parsed);
           emit('onAuthStateChange', parsed);
         } else if (parsed.type === 'interaction_request') {
           emit('maker.onInteractionRequest', { sessionId: parsed.sessionId, request: parsed.request });
@@ -1270,6 +1306,7 @@ import { installSelfhostRuntimeControl } from './selfhost-runtime-control.js';
             'ghosts:confirm-dismissed': 'ghosts.onConfirmDismissed',
             'ghosts:install-consent:request': 'ghosts.onInstallConsentRequest',
             'ghosts:install-consent:dismissed': 'ghosts.onInstallConsentDismissed',
+            'maker:provider:changed': 'maker.onProvidersChanged',
             'maker:auth:state-changed': 'maker.auth.onStateChanged',
             'maker:auth:login-progress': 'maker.auth.onLoginProgress',
             'model-access:status-change': 'modelAccess.onStatusChange',
@@ -1420,7 +1457,9 @@ import { installSelfhostRuntimeControl } from './selfhost-runtime-control.js';
       const sync = SYNC_CHANNEL.test(path) || SYNC_CHANNELS[path] === true
         || path === 'maker.claimLegacyModelVisibilityOwner';
       // File objects all serialize to {}; a cached path would alias every dropped file.
-      const cacheKey = sync && path !== 'getFilePath' && !path.includes('.on') ? `${path}\u0000${JSON.stringify(args)}` : null;
+      const cacheKey = sync && path !== 'getFilePath' && !path.includes('.on')
+        && path !== 'maker.claimLegacyModelVisibilityOwner'
+        ? `${path}\u0000${JSON.stringify(args)}` : null;
       if (cacheKey !== null && syncSnapshots.has(cacheKey)) return syncSnapshots.get(cacheKey);
       let value;
       try {
@@ -1920,8 +1959,11 @@ import { installSelfhostRuntimeControl } from './selfhost-runtime-control.js';
           return {success:true};
         } catch { return {success:false}; }
       },
-      authGetLoginState:()=>call('loginState'),
-      authInitialize:state,authRefresh:state,
+      authGetLoginState:()=>window.__cindyBoot?.localMode===true
+        ? {success:true,state:{step:'entry'}} : call('loginState'),
+      authInitialize:window.__cindyBoot?.localMode===true
+        ? (()=>hostChannels['auth.getState']()) : state,
+      authRefresh:state,
       authDispatchLoginAction:async args=>{
         const result=await call('login',args);
         if(result.success && result.state.step==='completed') {
@@ -2218,6 +2260,8 @@ import { installSelfhostRuntimeControl } from './selfhost-runtime-control.js';
       // malformed catalog rejects with the Host's actionable message, so the picker shows an error
       // instead of invented options.
       'maker.listProviders':async()=>{
+        if(window.__cindyBoot?.localMode===true)
+          return {dataOwnerId:boot.auth?.ownerId??null,ownerGeneration:1,providers:[],providerOrder:[]};
         const result=await call('modelCatalog');
         if(!result||result.ok!==true){
           throw Object.assign(new Error(result?.message||'The operator bot model catalog is unavailable'),
@@ -2246,6 +2290,10 @@ import { installSelfhostRuntimeControl } from './selfhost-runtime-control.js';
       // capability descriptor. Derive both from the same operator catalog; the picker's models
       // come from maker.listProviders above.
       'maker.listAvailableAgents':async()=>{
+        if(window.__cindyBoot?.localMode===true){
+          const h=window.__cindyBoot?.harness??{};
+          return ['claude-code','codex','pi'].filter(k=>h[k]===true);
+        }
         try {
           const result=await call('modelCatalog');
           if(!result||result.ok!==true) return [];
@@ -2323,6 +2371,54 @@ import { installSelfhostRuntimeControl } from './selfhost-runtime-control.js';
   }
   window.addEventListener('pagehide', event => { if (!event.persisted) eventConnection?.stop(); });
   window.addEventListener('pageshow', event => { if (event.persisted) eventConnection?.reconnect(); });
+  // Scoped first-run entry for a Host explicitly started in empty local mode.
+  // The original login page cannot own an account-free session; this single
+  // button activates the Host's local owner and lets the normal first-run guide
+  // take over after the auth_change event.
+  if (window.__cindyBoot?.localMode === true) {
+    const installLocalEntry = () => {
+      if (!document.body || document.querySelector('[data-testid=local-mode-entry]')) return;
+      const entry = document.createElement('button');
+      entry.type = 'button';
+      entry.textContent = '进入本地模式（离线）';
+      entry.setAttribute('data-testid', 'local-mode-entry');
+      entry.style.cssText = 'position:fixed;left:50%;bottom:88px;transform:translateX(-50%);z-index:2147483000;padding:10px 18px;border-radius:999px;border:1px solid #1f2937;background:#1f2937;color:#fff;font-size:14px;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.2)';
+      entry.addEventListener('click', async () => {
+        entry.disabled = true;
+        try {
+          await routes.authEnterLocal();
+          entry.remove();
+        } catch (error) {
+          entry.disabled = false;
+          entry.textContent = '本地模式启动失败，重试';
+          window.__cindyErrors?.push('local-mode-entry: ' + String(error));
+        }
+      });
+      document.body.appendChild(entry);
+    };
+    // A click before startup auth settles looks like a restored login to the
+    // first-run guide. Wait for both its host and the signed-out decision.
+    let guideReady = false;
+    let authReady = false;
+    let offered = false;
+    const offer = () => {
+      if (!offered && guideReady && authReady) {
+        offered = true;
+        installLocalEntry();
+      }
+    };
+    routes['setupMigration.host.ready'] = () => {
+      guideReady = true;
+      offer();
+    };
+    const initialize = routes.authInitialize;
+    routes.authInitialize = async (...args) => {
+      const state = await initialize(...args);
+      authReady = !state.canEnterApp;
+      offer();
+      return state;
+    };
+  }
   // Start event stream immediately on boot
   ensureEventStream();
   void pending;

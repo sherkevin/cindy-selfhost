@@ -19,7 +19,7 @@ class ConvergenceContracts(unittest.TestCase):
         self.assertEqual(pkg._required_files(new),pkg.V2_REQUIRED_FILES)
         self.assertEqual(pkg._required_files({"version":"0.1.0-preview.5","runtime":{"requiredFilesVersion":3}}),pkg.V3_REQUIRED_FILES)
         self.assertEqual(pkg._required_files({"version":"0.1.0-preview.6","runtime":{"requiredFilesVersion":4}}),pkg.V4_REQUIRED_FILES)
-        for number, contract, files in ((7, 5, pkg.V5_REQUIRED_FILES), (8, 6, pkg.CURRENT_REQUIRED_FILES)):
+        for number, contract, files in ((7, 5, pkg.V5_REQUIRED_FILES), (8, 6, pkg.V6_REQUIRED_FILES), (9, 7, pkg.CURRENT_REQUIRED_FILES)):
             manifest = {"version": f"0.1.0-preview.{number}"}
             self.assertEqual(pkg._required_files(manifest), files)
             manifest["runtime"] = {"requiredFilesVersion": contract}
@@ -30,14 +30,17 @@ class ConvergenceContracts(unittest.TestCase):
             "selfhost/device/file-web.mjs", "selfhost/device/file-browser.html", "selfhost/device/file-host.html",
         })
         self.assertTrue(set(pkg.V6_ADDITIONS).isdisjoint(pkg.V5_REQUIRED_FILES))
+        self.assertEqual(set(pkg.V7_ADDITIONS), set(web.ADAPTER_FILES) - set(web.V6_ADAPTER_FILES)
+                         | {"selfhost/deploy/original-web.py", "selfhost/deploy/local-provider.mjs"})
+        self.assertTrue(set(pkg.V7_ADDITIONS).isdisjoint(pkg.V6_REQUIRED_FILES))
         with self.assertRaises(pkg.PackageError):
-            pkg._required_files({"runtime": {"requiredFilesVersion": 7}})
+            pkg._required_files({"runtime": {"requiredFilesVersion": 8}})
         self.assertEqual(pkg._required_files({'version':'0.1.0-preview.2','runtime':{'requiredFilesVersion':2}}),pkg.V2_REQUIRED_FILES)
         self.assertTrue(set(web.ADAPTER_FILES)<=set(pkg.CURRENT_REQUIRED_FILES))
-        for name in pkg.CONVERGENCE_REQUIRED_FILES + pkg.DRAIN_REQUIRED_FILES + pkg.CLOSE_REQUIRED_FILES + pkg.MODEL_UI_REQUIRED_FILES + pkg.V6_ADDITIONS:
+        for name in pkg.CONVERGENCE_REQUIRED_FILES + pkg.DRAIN_REQUIRED_FILES + pkg.CLOSE_REQUIRED_FILES + pkg.MODEL_UI_REQUIRED_FILES + pkg.V6_ADDITIONS + pkg.V7_ADDITIONS:
             self.assertTrue((ROOT/name).is_file(),name)
             self.assertTrue(pkg._allowed_source(name),name)
-    def test_v6_checks_full_adapter_set_without_changing_v4_or_v5(self):
+    def test_v7_checks_full_adapter_set_without_changing_v4_to_v6(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             assets = root / 'assets'
@@ -60,12 +63,18 @@ class ConvergenceContracts(unittest.TestCase):
                 check(6)  # New component exists on disk but is not imported.
             (chunks / "entry.js").write_text('import "./plans.js";import("./files.js")')
             check(6)
+            check(7)
             with self.assertRaises(web.AssemblyError):
-                check(7)
+                check(8)
             for relative in web.ADAPTER_FILES:
                 path = assets / relative
                 path.write_text('wrong')
                 with self.assertRaises(web.AssemblyError):
+                    check(7)
+                if relative in web.V6_ADAPTER_FILES:
+                    with self.assertRaises(web.AssemblyError):
+                        check(6)
+                else:
                     check(6)
                 if relative in web.V5_ADAPTER_FILES:
                     with self.assertRaises(web.AssemblyError):
@@ -80,6 +89,15 @@ class ConvergenceContracts(unittest.TestCase):
                 check(5)
             with self.assertRaises(web.AssemblyError):
                 check(6)
+
+    def test_local_start_forwards_catalog_only_to_verified_assembly(self):
+        from unittest.mock import patch
+        with patch.object(web, 'verify_assembly', return_value={'assembly': '/verified'}), \
+                patch.object(web, '_run_launcher', return_value={'ok': True}) as launch:
+            web.main(['start', '--root', '/installed', '--profile', '/profile',
+                      '--local-mode', '--local-model-catalog', 'catalog.json'])
+            self.assertEqual(launch.call_args.args[1:], (Path('/verified'), 'start', '/profile',
+                                                         '--local-mode', '--local-model-catalog', 'catalog.json'))
 
     def test_assembly_rejects_unlisted_and_changed_adapters(self):
         with tempfile.TemporaryDirectory() as tmp:

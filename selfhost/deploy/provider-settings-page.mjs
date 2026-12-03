@@ -13,7 +13,7 @@ import { promisify } from 'node:util';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const PROVIDER_PAGE = path.join(HERE, 'provider-settings.html');
 const execFileAsync = promisify(execFile);
-const sessionKeys = new Map();
+const defaultSessionKeys = new Map();
 const ENV_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const MODEL_RE = /^[^\s\x00-\x1f\x7f]{1,256}$/;
@@ -44,10 +44,12 @@ function safeBase(value) {
   return value;
 }
 export function listProviders(options) {
+  const sessionKeys = options.sessionKeys ?? defaultSessionKeys;
   const index = readIndex(options);
   return { ok: true, activeId: index.activeId ?? null, providers: index.providers.map((item) => ({ ...item, credentialSet: sessionKeys.has(item.id) })) };
 }
 export function saveProvider(options, body) {
+  const sessionKeys = options.sessionKeys ?? defaultSessionKeys;
   if (!body || typeof body !== 'object') throw Object.assign(new Error('invalid provider'), { code: 'INVALID_PROVIDER', status: 400 });
   const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 80) : '';
   const model = typeof body.model === 'string' && MODEL_RE.test(body.model) ? body.model : '';
@@ -72,12 +74,22 @@ export function saveProvider(options, body) {
   writeIndex(options, index);
   return { ok: true, provider: { ...profile, credentialSet: sessionKeys.has(id) }, activeId: index.activeId };
 }
+export function removeProvider(options, id) {
+  if (!ID_RE.test(id)) throw new Error('INVALID_PROVIDER');
+  const index = readIndex(options);
+  index.providers = index.providers.filter(item => item.id !== id);
+  if (index.activeId === id) index.activeId = null;
+  writeIndex(options, index);
+  (options.sessionKeys ?? defaultSessionKeys).delete(id);
+  fs.rmSync(path.join(options.providerDir, 'profiles', id + '.json'), { force: true });
+}
 export function activateProvider(options, id) {
   const index = readIndex(options);
   if (!index.providers.some((item) => item.id === id)) throw Object.assign(new Error('provider not found'), { code: 'PROVIDER_NOT_FOUND', status: 404 });
   index.activeId = id; writeIndex(options, index); return { ok: true, activeId: id };
 }
 export async function testProvider(options, id, prompt) {
+  const sessionKeys = options.sessionKeys ?? defaultSessionKeys;
   const index = readIndex(options);
   const provider = index.providers.find((item) => item.id === id);
   if (!provider) throw Object.assign(new Error('provider not found'), { code: 'PROVIDER_NOT_FOUND', status: 404 });
@@ -85,7 +97,7 @@ export async function testProvider(options, id, prompt) {
   fs.mkdirSync(options.providerStateDir, { recursive: true, mode: 0o700 }); fs.chmodSync(options.providerStateDir, 0o700);
   const runDir = fs.mkdtempSync(path.join(options.providerStateDir, 'run-')); fs.chmodSync(runDir, 0o700);
   const promptFile = path.join(runDir, 'prompt.txt'); fs.writeFileSync(promptFile, prompt.trim() + '\n', { mode: 0o600 });
-  const env = { ...process.env };
+  const env = { ...(options.providerEnv ?? process.env) };
   if (sessionKeys.has(id)) env[provider.credentialEnv] = sessionKeys.get(id);
   try {
     const result = await execFileAsync(options.providerPython || 'python3', [options.providerCli,

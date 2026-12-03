@@ -40,6 +40,12 @@ export class SafeStorageUnavailableError extends Error {
  * @returns {Promise<CredentialStore>}
  */
 export async function createCredentialStore(options) {
+  if (process.env.CINDY_HOST_LOCAL_MODE === '1') {
+    // Local mode is account-free and stores no cloud/provider secrets; do not
+    // require the desktop's OS keyring just to reach the first-run guide.
+    return { encrypt: value => value, decrypt: value => value, read: () => null,
+             write: () => {}, remove: () => {} };
+  }
   const platform = options.platform ?? process.platform;
   let codec = options.codec;
   if (!codec) {

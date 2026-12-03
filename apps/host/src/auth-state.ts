@@ -15,6 +15,7 @@ export function projectHostAuthState(input: {
   owner: string | null;
   generation: number;
   deviceId: string | null;
+  mode?: 'cloud' | 'local' | 'signed-out';
   /** Why the last start failed or was refused (start-failure.ts); null for an ordinary signed-out start. */
   unavailable?: HostStartFailureReason | null;
 }) {
@@ -23,7 +24,7 @@ export function projectHostAuthState(input: {
   return {
     authenticated, isAuthenticated: authenticated, user: authenticated ? accountUser : null,
     realm: account.realm, owner, dataOwnerId: authenticated ? owner : null,
-    mode: authenticated ? 'cloud' : 'signed-out', canEnterApp: authenticated,
+    mode: input.mode ?? (authenticated ? 'cloud' : 'signed-out'), canEnterApp: authenticated,
     ownerGeneration: input.generation, isCanary: false, deviceId: input.deviceId,
     hasAccountDeletionReceipt: false, accountDeletionRestored: false,
     credentialStoreUnavailable: Boolean(account.error),

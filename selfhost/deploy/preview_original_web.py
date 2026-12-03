@@ -56,7 +56,15 @@ V5_ADAPTER_FILES = V4_ADAPTER_FILES + (
     "apps/web/selfhost-connection.js",
     "apps/web/analytics-region-guard.js",
 )
-ADAPTER_FILES = V5_ADAPTER_FILES + ("apps/web/selfhost-runtime-control.js", "apps/host/src/server.mjs")
+V6_ADAPTER_FILES = V5_ADAPTER_FILES + ("apps/web/selfhost-runtime-control.js", "apps/host/src/server.mjs")
+ADAPTER_FILES = V6_ADAPTER_FILES + (
+    "apps/host/src/main.ts",
+    "apps/host/src/service.mjs",
+    "apps/host/src/agent/claude-auth.mjs",
+    "apps/host/src/agent/provider-config.ts",
+    "apps/host/src/auth-state.ts",
+    "apps/host/src/credentials/store.mjs",
+)
 REQUIRED = (
     "apps/desktop/.vite/renderer/main_window/index.html",
     "apps/desktop/.vite/renderer/main_window/assets",
@@ -177,6 +185,8 @@ def _adapters(version):
     if version == 5:
         return V5_ADAPTER_FILES
     if version == 6:
+        return V6_ADAPTER_FILES
+    if version == 7:
         return ADAPTER_FILES
     raise AssemblyError("未知的运行文件清单版本")
 
@@ -223,7 +233,7 @@ def _check_adapter_versions(root, assets, package):
             changed.append(relative)
     if changed:
         raise AssemblyError("装配与安装包的 Host 适配器不一致：" + "、".join(changed))
-    if version == 6:
+    if version in (6, 7):
         _check_v6_renderer(assets)
 
 
@@ -534,10 +544,10 @@ def build_assets(assets, output, version, package_version, adapter_source=None,
         manifest = _read_json_bundle(adapter_source / "manifest.json") or {}
         contract = (manifest.get("runtime") or {}).get("requiredFilesVersion")
         adapters = V5_ADAPTER_FILES if contract in (None, 1) else _adapters(contract)
-        if contract == 6:
+        if contract in (6, 7):
             missing = sorted(set(adapters) - contents.keys())
             if missing:
-                raise AssemblyError("离线资产附包缺少 v6 适配器：" + "、".join(missing))
+                raise AssemblyError(f"离线资产附包缺少 v{contract} 适配器：" + "、".join(missing))
             _check_v6_renderer(assets)
         for relative in adapters:
             if relative in contents:
@@ -912,9 +922,15 @@ def command_launcher(command):
             if command == "start":
                 verified = verify_assembly(root, assembly)
                 assembly = Path(verified.get("assembly") or assembly)
-            result = _run_launcher(root, assembly, command, args.profile,
-                                   *([] if command == "stop" or command == "status"
-                                     else (["--link-harness"] if args.link_harness else [])))
+            options = []
+            if command == "start":
+                if args.link_harness:
+                    options.append("--link-harness")
+                if args.local_mode:
+                    options.append("--local-mode")
+                if args.local_model_catalog:
+                    options.extend(["--local-model-catalog", args.local_model_catalog])
+            result = _run_launcher(root, assembly, command, args.profile, *options)
         except AssemblyError as error:
             print(json.dumps({"ok": False, "error": str(error)}, ensure_ascii=False, indent=2))
             return 2
@@ -970,6 +986,8 @@ def main(argv=None):
         command.add_argument("--assembly", default=None)
         if name == "start":
             command.add_argument("--link-harness", action="store_true")
+            command.add_argument("--local-mode", action="store_true")
+            command.add_argument("--local-model-catalog", metavar="FILE")
         command.add_argument("--json", action="store_true")
         command.set_defaults(handler=command_launcher(name))
     args = parser.parse_args(argv)

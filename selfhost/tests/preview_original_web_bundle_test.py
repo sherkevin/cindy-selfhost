@@ -156,6 +156,19 @@ class AssetBundleTest(unittest.TestCase):
         for name in ("apps/web/selfhost-runtime-control.js", "apps/host/src/server.mjs"):
             self.assertEqual(hashes[name], sha256((self.pkg / name).read_bytes()))
 
+        data["runtime"]["requiredFilesVersion"] = 7
+        manifest = self.pkg / "manifest.json"
+        manifest.write_text(json.dumps(data))
+        with self.assertRaisesRegex(MODULE.AssemblyError, "service.mjs"):
+            self.build()
+        for name in set(MODULE.ADAPTER_FILES) - set(MODULE.V6_ADAPTER_FILES):
+            self._write(name, "// external Host")
+        self.build()
+        manifest, _, _ = self.verify()
+        hashes = {row["path"]: row["sha256"] for row in manifest["files"]}
+        for name in MODULE.ADAPTER_FILES:
+            self.assertEqual(hashes[name], sha256((self.pkg / name).read_bytes()))
+
     def test_valid_bundle_and_private_files_excluded(self):
         result = self.build()
         manifest, digest, _ = self.verify()

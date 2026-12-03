@@ -70,7 +70,7 @@ J02	自动化	跨设备补排、暂停、归档与结果回报	source	docs/produ
 E01	企业	集中身份、预算、组织技能与自建 Gateway	website	https://cindy.app/#teams	官网 Team & Enterprise 介绍	独立管理员与成员、可复核企业合同	以自有目录配置组策略和预算，普通成员越权请求被拒	未验	-
 S10	任务	附件预览、拖放、来源标记与历史引用	source	docs/product-rules/attachment-preview.md	任务附件与原文跳转	合成图片、PDF 与文本	拖入三类附件、预览或保存、点击来源回到消息，撤权后禁读	已验	docs/acceptance/D04-01-acceptance.md
 B06	伙伴	Hermes 和 OpenClaw 档案导入	source	apps/desktop/src/main/bot-import	伙伴导入入口	合成兼容档案、缺字段与不兼容两个反例	预览、确认、完成一次问候并检查归属，不导入未选私密数据	未验	-
-M08	模型	模型目录、价格、上下文规格及辅助模型健康	source	docs/product-rules/model-metadata-precedence.md	模型信息、路由和健康状态页	同名模型与两个规格来源	核对覆盖优先级、上下文限制、辅助失败回退和适配动作	局部	docs/CONVERGENCE-20261203.zh-CN.md
+M08	模型	模型目录、价格、上下文规格及辅助模型健康	source	docs/product-rules/model-metadata-precedence.md	模型信息、路由和健康状态页	同名模型与两个规格来源	核对覆盖优先级、上下文限制、辅助失败回退和适配动作	已验	docs/acceptance/D03-05-acceptance.md
 N08	设备	共享权限、自动发现与本地网络切换	source	docs/product-rules/remote-execution-permissions.md	设备与执行审批页	本地网、外网和权限不同的两个账号	切换传输后授权保持原范围，过期请求和跨账号操作失败	未验	-
 N09	设备	显式分享模型限额与预算管理员	source	docs/provider-share-member-budget.md	共享模型的成员和限额	模拟调用与每成员预算	不同成员用量分别累积，跨阈值拒绝新请求并留下记录	已验	tests/PARTIAL-CLOSURE-20261203.zh-CN.md
 U08	客户端	系统快捷键、区域截图与输入接力	source	docs/product-rules/input-handoff.md	桌面截取、快捷入口与远端输入	两台设备和合成屏幕	在授权终端截取区域并交接文字，取消后无相应操作	未验	-

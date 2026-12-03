@@ -87,6 +87,24 @@ def runner_status_path(profile):
     return Path(profile) / STATE_DIR / RUNNER_STATUS_FILE
 
 
+def partner_capabilities_path(profile):
+    return Path(profile) / STATE_DIR / "partner-capabilities.json"
+
+
+def partner_model(profile, actor_id, default):
+    try:
+        data = read_json(partner_capabilities_path(profile), {}) or {}
+        chain = data.get(actor_id, {}).get("modelChain")
+        for route in chain if isinstance(chain, list) else []:
+            if isinstance(route, dict) and route.get("harness") == "claude":
+                model = route.get("model")
+                if isinstance(model, str) and 0 < len(model) <= 256:
+                    return model
+    except Exception:
+        pass
+    return default
+
+
 def read_links(profile):
     data = read_json(links_path(profile), None)
     return data if isinstance(data, dict) and isinstance(data.get("links"), list) else {"schemaVersion": 1, "links": []}
@@ -650,6 +668,7 @@ def _command_start_locked(args):
                     "CINDY_SELFHOST_BOT_CATALOG": catalog,
                     "CINDY_SELFHOST_PARTNER_LINKS": str(links_path(profile)),
                     "CINDY_SELFHOST_RUNNER_STATUS": str(runner_status_path(profile)),
+                    "CINDY_SELFHOST_PARTNER_CAPABILITIES": str(partner_capabilities_path(profile)),
                     "CINDY_SELFHOST_PROFILE_DIR": str(profile),
                     "CINDY_SELFHOST_PROJECT_ID": str(real.get("projectId") or ""),
                     "CINDY_SELFHOST_DB": str(config.get("database") or ""),
@@ -1065,12 +1084,13 @@ def _command_link_partner_locked(args):
         runner_config = {
             "base_url": config.get("baseUrl") or f"http://127.0.0.1:{config['port']}",
             "actor_id": actor_id, "role": actor["name"], "harness": "claude",
-            "binary": real.get("claude"), "model": real.get("model"), "model_env": True,
+            "binary": real.get("claude"), "model": partner_model(profile, actor_id, real.get("model")), "model_env": True,
             "instructions": (
                 "Follow CURRENT_TASK exactly. Return exactly one JSON object with two fields: "
                 "text (the requested answer text) and mentions (an empty array). "
                 "Do not add any other field, Markdown fence, or extra text."),
             "members": {}, "project_files": False,
+            "workspace_tools": bool(getattr(args, "workspace_tools", False)),
         }
         write_json(runner_config_path, runner_config)
         if existing is None:
@@ -1094,7 +1114,7 @@ def _command_link_partner_locked(args):
             existing = partner
         link_data = {"actorId": actor_id, "ownerAccountId": account.get("actorId"),
                      "projectId": project["id"], "partnerName": actor["name"],
-                     "runnerIndex": partner_index, "model": real.get("model"),
+                     "runnerIndex": partner_index, "model": partner_model(profile, actor_id, real.get("model")),
                      "grantId": grant_id, "grantExpiresAt": grant.get("expiresAt"),
                      "configPath": str(runner_config_path), "linkedAt": now(),
                      "source": link.get("source") if link else "operator-link"}
@@ -1162,7 +1182,7 @@ def _command_link_partner_locked(args):
         except Exception:
             runner_state = "runner-offline"
         result = {"ok": True, "partnerId": actor_id, "partnerName": actor["name"],
-                  "runnerIndex": partner_index, "model": real.get("model"), "linked": True,
+                  "runnerIndex": partner_index, "model": partner_model(profile, actor_id, real.get("model")), "linked": True,
                   "grantId": grant_id, "grantExpiresAt": grant.get("expiresAt"),
                   "configPath": str(runner_config_path),
                   "runnerState": runner_state, "runnerPid": runner_pid,
@@ -1314,6 +1334,8 @@ def main(argv=None):
                       help="optional exact name check; never used to pick an identity")
     link.add_argument("--repo", default=None)
     link.add_argument("--backend-repo", default=None)
+    link.add_argument("--workspace-tools", action="store_true",
+                      help="为 Claude Code 伙伴启用固定 artifact.md 本地 MCP 工具")
     link.add_argument("--json", action="store_true")
     for name, handler in (("status", command_status), ("pair", command_pair), ("stop", command_stop)):
         command = sub.add_parser(name)

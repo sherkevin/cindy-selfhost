@@ -10,6 +10,9 @@
  *
  * Everything here is a projection over the server's documented routes; no state is invented.
  */
+import fs from 'node:fs';
+import path from 'node:path';
+
 const idPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const roomPath = (id) => {
@@ -24,6 +27,62 @@ const cardWithNamespace = (blocks, namespace, revision) =>
       && (revision === undefined || block.schemaRevision === revision),
   );
 
+const partnerCapabilitiesPath = () => {
+  if (process.env.CINDY_SELFHOST_PARTNER_CAPABILITIES) return process.env.CINDY_SELFHOST_PARTNER_CAPABILITIES;
+  const profile = process.env.CINDY_SELFHOST_PROFILE_DIR;
+  return profile ? path.join(profile, 'original-web', 'partner-capabilities.json') : null;
+};
+const capabilityText = (value, max = 256) => typeof value === 'string' && value.length > 0 && value.length <= max ? value : null;
+function sanitizeModelChain(value) {
+  return Array.isArray(value) ? value.slice(0, 4).flatMap((route) => {
+    if (!isObject(route)) return [];
+    const harness = capabilityText(route.harness, 32);
+    const providerId = capabilityText(route.providerId, 256);
+    const model = capabilityText(route.model, 256);
+    if (!harness || !providerId || !model) return [];
+    const row = { harness, providerId, model };
+    for (const [key, max] of [['providerName', 256], ['modelName', 256], ['effort', 32]]) {
+      const value = capabilityText(route[key], max);
+      if (value) row[key] = value;
+    }
+    if (route.fastMode === true) row.fastMode = true;
+    return [row];
+  }) : [];
+}
+function sanitizeCapabilities(input) {
+  if (!isObject(input)) return {};
+  const chain = sanitizeModelChain(input.modelChain);
+  const override = sanitizeModelChain(input.modelChainOverride);
+  return {
+    ...(chain.length ? { modelChain: chain } : {}),
+    ...(override.length ? { modelChainOverride: override } : {}),
+  };
+}
+function readPartnerCapabilities() {
+  const file = partnerCapabilitiesPath();
+  if (!file) return {};
+  try {
+    const value = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return isObject(value) ? value : {};
+  } catch { return {}; }
+}
+function capabilitiesFor(actorId) {
+  const row = readPartnerCapabilities()[actorId];
+  return isObject(row) ? sanitizeCapabilities(row) : {};
+}
+function writePartnerCapabilities(actorId, capabilities) {
+  const file = partnerCapabilitiesPath();
+  if (!file) throw new Error('PARTNER_CAPABILITIES_PATH_MISSING');
+  const all = readPartnerCapabilities();
+  const clean = sanitizeCapabilities(capabilities);
+  if (Object.keys(clean).length) all[actorId] = clean;
+  else delete all[actorId];
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const temporary = file + '.tmp-' + process.pid;
+  fs.writeFileSync(temporary, JSON.stringify(all, null, 2) + '\n', { mode: 0o600 });
+  fs.renameSync(temporary, file);
+  fs.chmodSync(file, 0o600);
+}
 const TASK_STATES = ['started', 'waiting', 'completed', 'failed', 'cancelled', 'timed-out'];
 const LIVE_TASK_STATES = ['running', 'waiting', 'idle', 'failed'];
 const clip = (text, max) => {
@@ -129,7 +188,7 @@ function partnerRow(actor, local) {
     needsAttention: false,
     status: actor.disabled ? 'archived' : 'active',
     skills: [],
-    capabilities: {},
+    capabilities: local?.capabilities ?? capabilitiesFor(actor.id),
     canonicalSessionId: local?.canonicalSessionId,
     homeDir: null,
     lastMessagePreview: null,
@@ -613,6 +672,7 @@ export async function groupAction(action, args, account, request) {
             name: actor.name,
             avatar: actor.avatar ?? null,
             homeDeviceId: actor.homeDeviceId ?? null,
+            capabilities: capabilitiesFor(actor.id),
           })),
       };
     }
@@ -627,9 +687,7 @@ export async function groupAction(action, args, account, request) {
         name: input.name,
         operationId: 'create-partner:' + input.id,
       });
-      if (typeof input.description === 'string' && input.description) {
-        // Description has no server field yet; it stays a client-side profile value.
-      }
+      if (input.capabilities !== undefined) writePartnerCapabilities(actor.id, input.capabilities);
       return { ok: true, partner: partnerRow(actor) };
     }
     if (action === 'getPartner') {
@@ -659,6 +717,7 @@ export async function groupAction(action, args, account, request) {
         const actorsAfter = await request('/v1/actors');
         updated = (Array.isArray(actorsAfter) ? actorsAfter : []).find((row) => row.id === input.id) ?? updated;
       }
+      if (input.capabilities !== undefined) writePartnerCapabilities(updated.id, input.capabilities);
       return { ok: true, partner: partnerRow(updated) };
     }
     if (action === 'status') {

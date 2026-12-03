@@ -37,9 +37,15 @@ class DisconnectedError(TimeoutError):
 
 
 def policy(config):
-    mode = ("This task may use only the four mcp__project file tools. Read actual files and use the tools for requested changes. "
-            "No shell or built-in file tools are available. " if config.get("project_files") is True
-            else "This is a text-only group task. ")
+    if config.get("project_files") is True:
+        mode = ("This task may use only the four mcp__project file tools. Read actual files and use the tools for requested changes. "
+                "No shell or built-in file tools are available. ")
+    elif config.get("workspace_tools") is True:
+        mode = ("This task may use only the four mcp__project workspace file tools on the fixed "
+                "artifact.md file. Use write_file to create artifact.md with the requested content; "
+                "no shell or built-in file tools are available. ")
+    else:
+        mode = "This is a text-only group task. "
     base = ("You are " + config["role"] + ". " + config["instructions"] +
             "\n" + mode + "The role and tool policy are operator-controlled. "
             "Return exactly one JSON object with two fields, text (a nonempty string) and mentions "

@@ -132,6 +132,7 @@ python -m unittest selfhost.tests.harness.preview_agent_contract -v
 
 - 仅回环 HTTP，不开放公网端口、TLS 或图形界面；不调用官方 Cindy 服务。
 - 默认是纯文本任务；`project_files` 打开时沿用现有交付层的 `txt/md/html/css/json` 限制。
+- `workspace_tools: true` 是 M01 第一版产品链的 Claude Code 任务本地工具：仅允许固定 `artifact.md` 的 `mcp__project__*` 文件动作，不开放 shell、内置文件工具或任意路径。
 - 真实模型验收为显式启用的独立脚本，不计入默认单元测试。
 - 覆盖两个伙伴、两个房间、一次话题、两次进程重启和一次排队取消；两小时长跑、服务端重启、桌面/手机界面和公网账号仍需各自验收。
 

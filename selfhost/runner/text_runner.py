@@ -213,6 +213,11 @@ class Worker:
                     from project_tools import project_tools
                     guard = project_tools(lane_dir, lambda tool,args,op: self.api.request(
                         "POST", route+"/files", {**base,"operationId":op,"tool":tool,"arguments":args}))
+                elif scoped.get("workspace_tools") is True:
+                    if scoped["harness"] != "claude":
+                        raise ValueError("Workspace tools require a Claude Code template")
+                    from workspace_tools import workspace_tools
+                    guard = workspace_tools(lane_dir)
                 elif scoped["harness"] == "codex":
                     access_key = secrets.token_urlsafe(32)
                     scoped["_guard_key"] = access_key
@@ -226,7 +231,7 @@ class Worker:
                         guard = codex_text_only(scoped["codex_base_url"], access_key=access_key)
                 with guard as endpoint:
                     if endpoint:
-                        field="_project_mcp" if scoped.get("project_files") is True else "codex_base_url"
+                        field="_project_mcp" if (scoped.get("project_files") is True or scoped.get("workspace_tools") is True) else "codex_base_url"
                         scoped = {**scoped, field:endpoint}
                     native_started = time.monotonic()
                     native, obj = native_turn(scoped, lane_dir, previous["native"] if previous else None, prompt, heartbeat)

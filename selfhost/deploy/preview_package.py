@@ -121,6 +121,7 @@ MODEL_UI_REQUIRED_FILES = (
     "selfhost/deploy/model-health.html",
     "selfhost/deploy/model-health-page.mjs",
     "selfhost/models/auxiliary_models.py",
+    "selfhost/runner/workspace_tools.py",
 )
 CURRENT_REQUIRED_FILES = V4_REQUIRED_FILES + MODEL_UI_REQUIRED_FILES
 LEGACY_REQUIRED_FILES = (

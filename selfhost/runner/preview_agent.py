@@ -116,6 +116,10 @@ def validate_config(config, *, defer_model_environment=False):
         raise ValueError("Expected distinct operator-approved roles and actor IDs")
     if type(config.get("project_files", False)) is not bool:
         raise ValueError("project_files must be a boolean")
+    if type(config.get("workspace_tools", False)) is not bool:
+        raise ValueError("workspace_tools must be a boolean")
+    if config.get("project_files") is True and config.get("workspace_tools") is True:
+        raise ValueError("Select only one file-tool mode")
     # Exactly one model source. Environment references read only the operator's
     # process environment; settings files keep their existing compatibility.
     model_modes = [key for key in ("settings_file", "model_env") if key in config]
@@ -224,6 +228,7 @@ def main():
                         "environment" if "model_env" in config else "settings-file"
                     ),
                     "projectFiles": bool(config.get("project_files", False)),
+                    "workspaceTools": bool(config.get("workspace_tools", False)),
                 },
                 ensure_ascii=False,
             )

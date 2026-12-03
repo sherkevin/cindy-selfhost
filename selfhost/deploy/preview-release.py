@@ -577,7 +577,7 @@ def stop_hot_add(record, home, timeout):
     return state == "verified", None
 
 
-def provision_real(home, python, owner, partner_names, project_name, claude, port):
+def provision_real(home, python, owner, partner_names, project_name, claude, port, *, workspace_tools=False):
     ensure_private(runner_dir(home))
     ensure_private(partner_root(home))
     # Credential-free reference only. The runner receives the approved gateway
@@ -623,6 +623,7 @@ def provision_real(home, python, owner, partner_names, project_name, claude, por
             "instructions": REAL_INSTRUCTIONS,
             "members": {},
             "project_files": False,
+            "workspace_tools": bool(workspace_tools),
         }
         write_json(partner_config_path(home, index), config)
         checks.append(check_runner(home, python, index))
@@ -1550,7 +1551,7 @@ def command_init(args):
     if args.real:
         partner_names = args.partners or ["Implementation engineer"]
         real = provision_real(home, python, actor, partner_names, args.project_name,
-                              claude, port)
+                              claude, port, workspace_tools=bool(args.workspace_tools))
     config = {"schemaVersion": SCHEMA, "createdAt": now(), "port": port,
               "baseUrl": f"http://{LOOPBACK}:{port}", "region": args.region,
               "emailSignin": bool(args.email), "features": features,
@@ -2330,6 +2331,8 @@ def parser():
                       help=argparse.SUPPRESS)
     init.add_argument("--project-name", default="Preview project")
     init.add_argument("--claude", help=f"原生 Claude Code 路径；也可用 {CLAUDE_ENV}")
+    init.add_argument("--workspace-tools", action="store_true",
+                      help="为 Claude Code 任务启用固定的 artifact.md 本地 MCP 工具")
     init.set_defaults(handler=command_init)
 
     start = commands.add_parser("start", parents=[common],

@@ -2081,7 +2081,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
             id:bot.actorId,name:bot.name,description:executionDescription(exec),
             avatar:bot.avatar||'🤖',avatarColor:'violet',enabled:true,status:'active',
             needsAttention:Boolean(exec&&exec.state!=='runnable'),
-            skills:[],capabilities:{},createdAt:0,
+            skills:[],capabilities:bot.capabilities??{},createdAt:0,
           };
         });
       },

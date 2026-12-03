@@ -115,6 +115,8 @@ try {
   receipt.steps.entryLink = true;
   await Promise.all([page.waitForURL('**/models', { timeout: 30_000 }), entry.click()]);
   await page.locator('[data-testid="model-row"]').first().waitFor({ state: 'visible', timeout: 60_000 });
+  const pricePriority = await page.locator('#catalog-summary').textContent();
+  assert.match(pricePriority || '', /user-override > upstream-provider-catalog > unknown/);
   const rows = await page.locator('[data-testid="model-row"]').evaluateAll((nodes) => nodes.map((node) => ({
     identity: node.dataset.identity, text: node.textContent || '',
     health: node.querySelector('[data-testid="model-health"]')?.textContent || '',

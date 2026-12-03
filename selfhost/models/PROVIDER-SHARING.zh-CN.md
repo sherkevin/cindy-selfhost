@@ -140,6 +140,31 @@ python selfhost/models/provider_sharing_cli.py revoke \
 source 和 authorization，不返回 provider key 或 endpoint。预算拒绝退出码 2，
 并返回 `MEMBER_BUDGET_EXCEEDED`/`BUDGET_UNAVAILABLE` 及已用量/限额。
 
+### 正常 Chat 登录成员入口
+
+真实 Chat 服务（`selfhost/chat`）的 personal email login 签发 access token；成员不再手工
+提供 account。先启动隔离 Chat 服务并正常登录，把 access token 写入 `0600` 文件：
+
+```sh
+python selfhost/chat/server.py --db /data3/.../chat.sqlite init-email \
+  synthetic-member@example.test "Synthetic Member"
+# 用正常 email-code 登录取得 access token 后写入 /data3/.../chat.token（0600）
+python selfhost/models/provider_sharing_cli.py member-run \
+  --config /data3/.../provider-sharing.json --state /data3/.../share.sqlite \
+  --share share-a --model tencent-cloud/deepseek-v4.1-flash-1017 \
+  --chat-url http://127.0.0.1:3018 --chat-token-file /data3/.../chat.token \
+  --auth-key /data3/.../auth.key --profile-dir /data3/.../private-profiles \
+  --profile shared-owner --state-dir /data3/.../runner-state \
+  --prompt-file /data3/.../task-prompt.txt --receipt-id real-task-1
+```
+
+`member-run` 先调用 Chat 的 `GET /api/me` 验证 token，从服务返回的 membership 取得
+account/actor，再签发模型 principal/execution ticket 并执行 owner-local profile；
+`--member`/`--account` 不用于成员登录，调用方不能自报成员身份。Chat 服务必须显式
+loopback，且由受信操作员固定选择，拒绝 HTTP 重定向；token 文件必须 0600，内容不出现在输出/状态/证据。该本机 CLI 需操作员管理私有配置和签发材料，不是面向不受信调用者的任意 URL 登录服务。没有正常 Chat 登录时，
+`principal-login`/`member-run` 返回 `CHAT_AUTH_REJECTED`/`CHAT_UNAVAILABLE`，不会
+退回手工 `principal-issue`。
+
 `run` 是 owner-local 适配器：先验证 execution ticket、当前成员/分享和预算，并在
 SQLite 中原子 claim 唯一 ticket/task/receipt；再用显式 `--profile-dir/--profile`
 匹配 ownerProfileId/ownerProviderId 后启动原生引擎；profile 中只
@@ -192,7 +217,27 @@ endpoint、credentialEnv 或凭据。
   owner 本地 `--account <owner>` 可不带 member principal。调用者不能直接自报
   member account。auth key 只从显式 0600 文件读取，不进入状态/输出。
 
-## 6. 安全边界与未验项
+## 6. 远端执行帧契约（M05 准备）
+
+`provider_sharing_remote.py` 定义了 owner-side 传输无关帧，供后续 device-link/WebRTC
+适配；当前不实现网络传输：
+
+```json
+{
+  "protocol": "provider-share-remote-v1", "version": 1, "action": "execute",
+  "taskId": "<ticket taskId>", "ticket": "<execution ticket>", "model": "<ticket model>",
+  "prompt": "<member task prompt>", "timeoutMs": 120000, "maxBudgetUsd": 0.2
+}
+```
+
+- 帧只能重复 signed ticket 里的 task/model；不一致返回 `REMOTE_FRAME_INVALID`。
+- `execute_frame` 复用同一原子 claim、owner profile 绑定和 ledger，返回 task/ticket/
+  model/session/usage/receipt；不返回 credential、endpoint、profile 路径或 prompt。
+- 同一帧/票据重放、并发、撤权在构造模型前拒绝；响应错误码稳定。
+- 真实 device-link/WebRTC、跨主机认证、两台物理机连接由总控/后续适配层验证；本模块
+  只提供已验证的 transport-free owner 合约。
+
+## 7. 安全边界与未验项
 
 - 本席已实际使用本机回环的已授权 DeepSeek 网关完成一次短合成任务
   （`run` → 原生 Claude Code），取得真实 usage 并写入分享账本；证据只保留
@@ -207,5 +252,9 @@ endpoint、credentialEnv 或凭据。
   边界表达同一安全目标。百分比 budget 规则已实现，但桌面实时拦截/恢复和
   recommendation UI 未验证。若共享核心聊天接口需要 profile/share 路由，
   须另行提交明确契约，不改其他席文件。
-- 不新增第三方依赖；复用 Python 标准库、现有 `usage_ledger` 字段和
-  `model_groups`/`model_config` 的模型身份/路由约定。
+- 模型适配器只新增 Python 标准库依赖；正常 Chat 登录入口复用已发布 `selfhost/chat`
+  的 `aiohttp==3.14.5`、`PyJWT==2.15.1`（requirements.txt，另 semantics 见
+  `selfhost/chat/AUTH.md`），以及操作员提供的原生 Claude Code 二进制。Chat 二进制
+  和真实凭据不随包分发。
+- 安装/运行清单见 data3 evidence `t19-dependencies.json` 与
+  `provider-sharing.example.json`；不发布、不推送。

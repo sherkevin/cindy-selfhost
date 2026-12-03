@@ -1,0 +1,30 @@
+# 模型功能收口（M01/M02/M03/M04/M05/M08/S08，2026-12-03）
+
+固定基线 preview.5 `f1607711`；本表按 `selfhost/parity/features.tsv` 的
+`requires`/`entry`/`acceptance` 逐项给出**本席可验证范围**的结论。标记“仍缺”的项目
+不是通过；没有用 mock 冒充真实推理。
+
+| 项 | requires / entry / acceptance（原行摘要） | 本席实际结果 | 状态/仍缺 |
+| --- | --- | --- | --- |
+| M01 | 三引擎、本地或 BYOK；选择引擎发起任务；每种引擎独立完成工具调用、恢复原会话并汇报 | 实际 Claude Code（回环授权 DeepSeek）通过 health、真实 Write 工具、transcript、resume：`tests/model_preview_live.py` 6/6；实际 `model_cli launch/restart` 同 session 通过（`t20-m01-live.log`、`t20-m03-operator-live.log`）。`codex` 二进制存在但未执行；`pi` 不存在；本地模型无运行时。 | Claude 路径通过；Codex/Pi/本地真实工具/会话仍缺，不能计三引擎全通过。 |
+| M02 | 两个测试供应商、可控余量；第一来源耗尽后切换，原任务续跑，计费/强度可核对 | `model_preview_model_groups.py` 50/50：显式两组/来源、配额耗尽切换、关闭自动切换待确认、重启、拒绝组外回退；本地 discovery 为合成回环。实际 Claude 任务的 profile/usage 单独由 M03/M05 证据核对。 | 合成组路由/配额/强度/回执通过；真实多供应商原生 session 迁移和 GUI 仍未验。 |
+| M03 | 自配 API、订阅池、登录验证与配额；添加/刷新/单独禁用/限额/避免禁用账号 | 实际 BYOK profile `list/show/resolve/launch/restart` 通过，精确模型和 `0600` profile；`model_preview_config.py` 34/34，`model_preview_operator.py` 18/18。没有授权测试订阅或账户池。 | BYOK/profile/真实 launch+restart 通过；订阅池、账户刷新、独立禁用/限额界面仍缺外部订阅。 |
+| M04 | 本地模型发现/选择/健康；可用与不可用各一；调用并具体重选 | `model_preview_local_models.py` 38/38：合成 loopback 发现、精确选择、stale/partial refresh、错误分类、不可用重选；没有真实本地 model runtime。 | 受控 discovery/错误重选通过；真实本地模型推理仍缺。 |
+| M05 | 两台设备、可控网关；授权远端调用、归属计量、撤销断开并阻止新请求 | 实际 Chat 登录成员 + execution ticket + owner-local DeepSeek 短任务通过（`t19-evidence.json`）；原子 claim、重复/并发/撤权/迟到回执、transport-free remote frame contract 4/4；`provider_sharing.py` 35/35（含 Chat/remote）。物理双机由总控验证。 | 本地 owner 执行/撤权/计量/远端帧契约通过；物理双机、device-link/WebRTC、正式外部账号仍缺。 |
+| M08 | 同名模型、两个规格来源；覆盖优先级、上下文限制、辅助失败回退/适配 | `model_preview_metadata.py` 38/38：目录/用户覆盖优先级、同名身份、context/maxOutput/price 来源、健康分类、停用/retired；辅助模型链未实现。 | 元数据/健康/价格投影通过；辅助模型失败回退/适配仍缺，不能把目录测试当辅助链通过。 |
+| S08 | 固定用量模型；逐轮跨设备/多引擎归属、币种、重复回调 | `model_preview_usage_ledger.py` 20/20：两用户/两引擎/两任务/两轮、币种分组、价格历史、重复回执、脱敏；`t19-real-run-output.json` 为一次真实 Claude usage 回执。 | 回执账本/币种/重复通过；真实跨设备/多引擎端到端归属仍缺，现有跨引擎是合成固定用量。 |
+| N09 | 成员预算管理员；不同成员累积、阈值拒绝、记录 | 已由总控独立验收；本席保留 `provider_sharing.py` 预算/撤权回归，不重复宣称原始 N09 通过。 | 总控已通过，本席不重开。 |
+
+## 真实与合成分类
+
+- 真实：M01 Claude tool/resume、M03 BYOK launch/restart、M05 Chat-login owner-local
+  DeepSeek 短任务、S08 的真实 Claude usage 回执。
+- 合成（仅供原验收允许部分）：M02 组路由/配额、M04 loopback discovery、
+  M08 元数据/健康、S08 固定用量跨引擎/跨用户归属、M05 原子 claim 竞争中的 fake
+  model / 缺失凭据 profile。
+- 证据在 data3：
+  `tmp-models/t20-m01-live.log`、`t20-m03-operator-live.log`、
+  `.../oss-full-modules-94NL0A9N/models/t19-evidence.json`、
+  `t19-real-run-output.json`、`t19-dependencies.json`、
+  `t17-admission-evidence.json`、`t17-process-concurrency.json`，以及最终测试日志。
+- 候选 SHA 以最终 release receipt 为准；不发布、不推送。

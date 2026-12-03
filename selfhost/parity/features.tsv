@@ -18,10 +18,10 @@ C10	聊天	成员名片、个人代答与群内授权	source	docs/product-rules/
 S01	任务	项目目录、命名、标签和侧栏	source	docs/product-rules/project-settings.md	项目设置、任务菜单与侧栏	两个测试项目	建项目、命名、加标签、换窗与搜索，重启后内容归属正确	局部	docs/CONVERGENCE-20261203.zh-CN.md
 S02	任务	收件箱、置顶、稍后与离线完成	release	docs/product-rules/task-inbox.md	任务收件箱	两个账号同属设备、断网开关	离线稍后或完成，重连后显示一致；同时发生新进展时保留	局部	docs/CONVERGENCE-20261203.zh-CN.md
 S03	任务	运行控制、插话、中止与恢复	source	docs/product-rules/session-runtime-control.md	任务控制按钮	可暂停的合成任务	暂停、插话、恢复和停止后重新打开，状态与执行结果一致	局部	docs/CONVERGENCE-20261203.zh-CN.md
-S04	任务	长期目标和额度后续跑	source	docs/product-rules/goal-mode.md	任务中的目标模式	可控预算与可恢复执行器	长任务到预算或等待点后停止，续跑不重复已经交付的步骤	局部	docs/MILESTONES.zh-CN.md
+S04	任务	长期目标和额度后续跑	source	docs/product-rules/goal-mode.md	任务中的目标模式	可控预算与可恢复执行器	长任务到预算或等待点后停止，续跑不重复已经交付的步骤	已验	tests/PARTIAL-CLOSURE-20261203.zh-CN.md
 S05	任务	共享任务与邀请协作	source	docs/product-rules/shared-task-mode.md	分享任务与接受入口	房主、访客、自有中转	读取、协作、撤销、过期四个状态，两端的权限随之变化	未验	-
 S06	任务	任务迁移与远程交互	source	docs/product-rules/task-device-migration.md	迁移任务到另一电脑	两台有授权的设备	迁移后续聊与查看结果，原端失联或迁移失败时可定位权威任务	未验	-
-S07	任务	Git worktree、审查和变更	source	docs/dev-rules/worktree-recycle-boundaries.md	项目变更与工作树	一次性 Git 仓库	创建工作树、修改、审阅、合并或放弃，保护未提交数据	局部	docs/CONVERGENCE-20261203.zh-CN.md
+S07	任务	Git worktree、审查和变更	source	docs/dev-rules/worktree-recycle-boundaries.md	项目变更与工作树	一次性 Git 仓库	创建工作树、修改、审阅、合并或放弃，保护未提交数据	已验	tests/WORKTREE-CLOSURE-20261203.zh-CN.md
 S08	任务	任务成本、用量与定价	source	docs/token-usage-attribution.md	用量及模型价格面板	带固定用量的模拟模型	每轮结算，核对跨设备与多引擎归属、计价币种和重复回调	局部	docs/CONVERGENCE-20261203.zh-CN.md
 S09	任务	历史、搜索、导入和导出	source	apps/desktop/src/main/session-import	任务历史与导入入口	两段测试对话与附件	导入、按词查找、导出并比对，防止跨用户搜索命中	局部	docs/CONVERGENCE-20261203.zh-CN.md
 B01	伙伴	伙伴创建、角色、头像、导入与归档	source	docs/product-rules/cindy-bots-runtime.md	伙伴创建与资料页	可用合成模型、测试头像	创建命名伙伴、更换角色、归档及恢复，保留身份关联	局部	docs/DYNAMIC-RECRUITMENT.zh-CN.md
@@ -72,7 +72,7 @@ S10	任务	附件预览、拖放、来源标记与历史引用	source	docs/produ
 B06	伙伴	Hermes 和 OpenClaw 档案导入	source	apps/desktop/src/main/bot-import	伙伴导入入口	合成兼容档案、缺字段与不兼容两个反例	预览、确认、完成一次问候并检查归属，不导入未选私密数据	未验	-
 M08	模型	模型目录、价格、上下文规格及辅助模型健康	source	docs/product-rules/model-metadata-precedence.md	模型信息、路由和健康状态页	同名模型与两个规格来源	核对覆盖优先级、上下文限制、辅助失败回退和适配动作	局部	docs/CONVERGENCE-20261203.zh-CN.md
 N08	设备	共享权限、自动发现与本地网络切换	source	docs/product-rules/remote-execution-permissions.md	设备与执行审批页	本地网、外网和权限不同的两个账号	切换传输后授权保持原范围，过期请求和跨账号操作失败	未验	-
-N09	设备	显式分享模型限额与预算管理员	source	docs/provider-share-member-budget.md	共享模型的成员和限额	模拟调用与每成员预算	不同成员用量分别累积，跨阈值拒绝新请求并留下记录	局部	docs/CONVERGENCE-20261203.zh-CN.md
+N09	设备	显式分享模型限额与预算管理员	source	docs/provider-share-member-budget.md	共享模型的成员和限额	模拟调用与每成员预算	不同成员用量分别累积，跨阈值拒绝新请求并留下记录	已验	tests/PARTIAL-CLOSURE-20261203.zh-CN.md
 U08	客户端	系统快捷键、区域截图与输入接力	source	docs/product-rules/input-handoff.md	桌面截取、快捷入口与远端输入	两台设备和合成屏幕	在授权终端截取区域并交接文字，取消后无相应操作	未验	-
 U09	客户端	iPhone 灵动岛、移动部件与设备输入适配	source	apps/mobile/src/widgets	系统部件与任务状态	支持平台、合成伙伴头像和状态	更新或停止任务，部件显示所属伙伴并能跳入正确会话	未验	-
 T11	工具	Android 设备操作、浏览器扩展和本地电脑工具	source	packages/lizi-mcps/src/android	工具授权与已配对测试设备	合成 Android 应用和独立浏览器配置	操作合成页面并读取允许控件，撤销设备授权后不执行	未验	-

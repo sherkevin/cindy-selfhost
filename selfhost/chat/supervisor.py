@@ -134,6 +134,7 @@ class Supervisor:
     def dispatch(self, project, room, who, body):
         target = string(body.get("targetId"),100)
         self.store.role(room,target)
+        check(not self.store.actor(target)["disabled"], "BOT_DISABLED", 409)
         text = string(body.get("text"),8000,True)
         internal = {"content":[{"type":"text","text":text}], "mentions":[target]}
         if body.get("threadRootId") is not None:

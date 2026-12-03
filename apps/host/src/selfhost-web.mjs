@@ -9,6 +9,7 @@ import { computePartnerExecutions, GRANT_QUERY_SQL } from './selfhost-web-partne
 import { accountState, applyPatch, buildTasks, parseTaskId, rememberOperation, staleReplay, validatePatch } from './selfhost-web-inbox.mjs';
 import { buildExportPackage, buildSearchResponse, validateImportPackage } from './selfhost-web-history.mjs';
 import { runImport } from './selfhost-web-import.mjs';
+import { cleanupStaleTokens, deliveryDetail, deliveryRoom, listDeliveries, submitReview } from './selfhost-web-worktree.mjs';
 
 let inboxTail = Promise.resolve();
 let importTail = Promise.resolve();
@@ -292,6 +293,56 @@ export function createSelfhostWeb(
           return { ok: false, errorCode: 'IMPORT_FAILED' };
         }
       });
+    }
+    if (action === 'worktreeList' || action === 'worktreeDetail' || action === 'worktreeReview') {
+      const cli = process.env.CINDY_SELFHOST_WORKTREE_CLI;
+      const python = process.env.CINDY_SELFHOST_PYTHON;
+      const database = process.env.CINDY_SELFHOST_DB;
+      const profile = process.env.CINDY_SELFHOST_PROFILE_DIR;
+      if (!cli || !python || !database || !profile)
+        return { ok: false, errorCode: 'WORKTREE_UNAVAILABLE',
+          detail: 'operator worktree CLI/python/database/profile paths are not configured' };
+      const listed = await groupAction('groups', [], s.pair.membership, request);
+      if (!listed.ok) return listed;
+      const roomIds = (listed.groups || []).map((group) => group.id);
+      cleanupStaleTokens(profile);
+      const pauseMs = Number(process.env.CINDY_WORKTREE_TEST_PAUSE_MS || 0);
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const stillAllowed = async (room) => {
+        const again = await groupAction('groups', [], s.pair.membership, request);
+        return again.ok && (again.groups || []).some((group) => group.id === room);
+      };
+      if (action === 'worktreeList') {
+        return { ok: true, items: listDeliveries(database, roomIds) };
+      }
+      const input = args?.[0] || {};
+      if (typeof input.delivery !== 'string' || !/^[0-9a-f-]{36}$/i.test(input.delivery))
+        return { ok: false, errorCode: 'INVALID_PARAMS' };
+      const info = deliveryRoom(database, input.delivery);
+      if (!info || !roomIds.includes(info.room)) return { ok: false, errorCode: 'NOT_FOUND' };
+      if (action === 'worktreeDetail') {
+        try {
+          const detail = await deliveryDetail({ python, cli, db: database,
+            delivery: input.delivery });
+          if (pauseMs > 0) await sleep(pauseMs);
+          // Revalidate after the asynchronous read: a revoked membership must not leak
+          // the delivery diff or metadata.
+          if (!(await stillAllowed(info.room))) return { ok: false, errorCode: 'NOT_FOUND' };
+          return { ok: true, delivery: detail };
+        } catch (error) {
+          return { ok: false, errorCode: error.code || 'WORKTREE_UNAVAILABLE' };
+        }
+      }
+      if (info.state !== 'open') return { ok: false, errorCode: 'DELIVERY_CLOSED' };
+      if (pauseMs > 0) await sleep(pauseMs);
+      if (!(await stillAllowed(info.room))) return { ok: false, errorCode: 'NOT_FOUND' };
+      const result = await submitReview({ python, cli, db: database, profile,
+        accessToken: s.pair.accessToken, delivery: input.delivery,
+        decision: input.decision, note: input.note, expectCommit: input.expectCommit });
+      if (pauseMs > 0) await sleep(pauseMs);
+      if (!(await stillAllowed(info.room))) return { ok: false, errorCode: 'NOT_FOUND' };
+      if (result?.ok === false) return result;
+      return { ok: true, review: result };
     }
     if (action === 'taskInboxList' || action === 'taskInboxPatch') {
       const accountId = s.pair.membership.id;

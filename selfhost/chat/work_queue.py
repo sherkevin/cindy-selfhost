@@ -188,7 +188,11 @@ class GroupWork:
         for target in targets:
             if queued >= MAX_JOBS_PER_ORIGIN:
                 break
-            if target == message["authorId"] or self.store.actor(target)["kind"] != "bot":
+            target_row = self.store.actor(target)
+            if target == message["authorId"] or target_row["kind"] != "bot":
+                continue
+            # A retired companion is not queued at all; restoring it reuses the same identity.
+            if target_row["disabled"]:
                 continue
             # A companion whose group grant was withdrawn is not queued again by a retried mention.
             if self.store.access(room, target)[0] == "none":
@@ -383,6 +387,8 @@ class GroupWork:
         """Whether this companion can take its turn in the room right now."""
         if bot == requester or self.store.actor(bot)["kind"] != "bot":
             return False
+        if self.store.actor(bot)["disabled"]:
+            return False
         if self.store.access(room, bot)[0] == "none":
             return False
         if self.store.dissolution(room) or self.store.is_archived(room):
@@ -510,6 +516,7 @@ class GroupWork:
 
     def enqueue_plan(self, room, plan, position, bot, source, requester):
         """Queue one plan step as an ordinary execution, tagged with its plan and position."""
+        check(not self.store.actor(bot)["disabled"], "BOT_DISABLED", 409)
         stamp, work = now(), uid()
         seq = self.db.execute("SELECT seq FROM rooms WHERE id=?", (room,)).fetchone()[0]
         self.db.execute("""INSERT INTO group_work
@@ -626,6 +633,8 @@ class GroupWork:
         args = (bot, self.clock(), target, target) + (() if project is None else (project,))
         scope += " AND NOT EXISTS (SELECT 1 FROM room_settings rs WHERE rs.room=w.room AND rs.archived=1) AND NOT EXISTS (SELECT 1 FROM room_dissolutions d WHERE d.room=w.room)"
         scope += " AND NOT EXISTS (SELECT 1 FROM member_access ma WHERE ma.room=w.room AND ma.actor=w.bot AND ma.access='none')"
+        # A retired companion keeps its grant and history but takes no new or queued turn.
+        scope += " AND NOT EXISTS (SELECT 1 FROM actors a WHERE a.id=w.bot AND a.disabled=1)"
         if not include_direct:
             scope += " AND NOT EXISTS (SELECT 1 FROM companion_rooms d WHERE d.room=w.room)"
         if room is not None:

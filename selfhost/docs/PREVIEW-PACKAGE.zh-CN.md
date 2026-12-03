@@ -242,3 +242,6 @@ python selfhost/tests/preview_package_e2e.py
 ## 运行文件清单 v2（集中收敛）
 
 新构建包含原版 Web 装配入口、任务历史/导入 Host 模块、共享供应商执行模块及上游模型目录。新清单在 build/verify 时检查必需文件；此前已发布的旧版本按原清单校验，允许回退。原版 renderer、完整 Host 工作区及 node_modules 仍是外置资产，不能将源代码包描述为全平台独立安装包。任务导入需要 Node 24+。
+
+
+运行文件清单 v3：新增登录成员共享模型桥 `selfhost/models/provider_sharing_chat.py`。v1/v2 旧制品仍按原清单验证；v3 原版 Web 装配仍校验已有 Host 适配器一致性。

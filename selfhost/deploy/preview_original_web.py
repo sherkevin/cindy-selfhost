@@ -46,6 +46,8 @@ ADAPTER_FILES = (
     "apps/host/src/selfhost-web-import.mjs",
     "apps/web/shim.js",
 )
+V3_ADAPTER_FILES = ADAPTER_FILES
+ADAPTER_FILES = V3_ADAPTER_FILES + ("apps/host/src/selfhost-web-worktree.mjs",)
 REQUIRED = (
     "apps/desktop/.vite/renderer/main_window/index.html",
     "apps/desktop/.vite/renderer/main_window/assets",
@@ -161,10 +163,11 @@ def _asset_links(assets, node_modules=None, harness=None):
 def _check_adapter_versions(root, assets, package):
     # New packages carry the exact Host adapter source set. The external build
     # must use these same bytes rather than silently enabling an unreviewed branch.
-    if (package.get("runtime") or {}).get("requiredFilesVersion") != 2:
+    version = (package.get("runtime") or {}).get("requiredFilesVersion")
+    if version not in (2, 3, 4):
         return
     changed = []
-    for relative in ADAPTER_FILES:
+    for relative in (ADAPTER_FILES if version == 4 else V3_ADAPTER_FILES):
         installed = root / "current" / relative
         external = assets / relative
         if not installed.is_file() or not external.is_file() or _file_sha(installed) != _file_sha(external):

@@ -22,7 +22,7 @@ import uuid
 HERE = Path(__file__).resolve()
 sys.path.insert(0, str(HERE.parents[2] / "runner"))
 
-from model_adapters import native_turn  # noqa: E402
+from model_adapters import native_turn, ReplyFormatError  # noqa: E402
 
 PROMPT = (
     "You are the developer in a synthetic project delivery. Produce the complete "
@@ -31,6 +31,28 @@ PROMPT = (
     "40 lines and never include credentials. Return exactly one JSON object with "
     "text (the file content) and mentions (an empty array). Task: {brief}"
 )
+
+
+def text_turn_with_retry(config, lane, prompt, pulse, record_retry):
+    """Retry only a verified malformed text-only reply before any file write.
+
+    No retry for model/session mismatch, timeout, quota, lost lease or a
+    tool-enabled turn. Each attempt uses a fresh native session; strict JSON
+    and the exact task remain mandatory. No partial output is committed.
+    """
+    if config.get("project_files") is not False or config.get("_project_mcp"):
+        raise ValueError("Reply retry is restricted to text-only tasks")
+    for attempt in range(1, 4):
+        pulse()
+        try:
+            session, reply = native_turn(config, lane, None, prompt, pulse)
+            if set(reply) != {"text", "mentions"} or reply["mentions"]:
+                raise ReplyFormatError("Unexpected text-only task reply")
+            return session, reply, attempt
+        except ReplyFormatError:
+            record_retry(attempt, attempt < 3)
+            if attempt == 3:
+                raise
 
 
 def http(base, token, method, path, body=None):
@@ -104,12 +126,21 @@ class Worker:
             file=task["file"],
         )
         started = time.monotonic()
-        session, reply = native_turn(
-            config, self.state / ("model-" + self.executor), None, prompt, lambda: None
+        def pulse():
+            http(self.base, self.token, "POST", "executions/" + self.job_id,
+                 {"operationId": uuid.uuid4().hex, "executorId": self.executor,
+                  "epoch": self.job_epoch, "action": "heartbeat"})
+        def record_retry(attempt, will_retry):
+            self.log(event="model_reply_invalid", jobId=self.job_id,
+                     delivery=task["delivery"], attempt=attempt, willRetry=will_retry)
+        session, reply, attempts = text_turn_with_retry(
+            config, self.state / ("model-" + self.executor), prompt, pulse, record_retry
         )
+        pulse()
         return reply["text"].strip() + "\n", {
             "model": self.args.model,
             "session": session,
+            "attempts": attempts,
             "seconds": round(time.monotonic() - started, 3),
         }
 
@@ -183,6 +214,7 @@ class Worker:
             return False
         job = claimed
         self.job_id = job["id"]
+        self.job_epoch = job["epoch"]
         route = "executions/" + job["id"]
         base = {"executorId": self.executor, "epoch": job["epoch"]}
         context = http(

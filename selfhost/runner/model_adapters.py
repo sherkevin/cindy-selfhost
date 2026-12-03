@@ -174,6 +174,10 @@ def profile(config, workspace):
     return env
 
 
+class ReplyFormatError(ValueError):
+    """A verified native turn returned a malformed reply, not a transport error."""
+
+
 def structured_reply(raw):
     raw = re.sub(r"^\s*<think>.*?</think>\s*", "", raw, count=1, flags=re.S).strip()
     if raw.startswith("```") and raw.endswith("```"):
@@ -261,4 +265,12 @@ def native_turn(config, lane, current, prompt, pulse):
         if len(replies) != 1:
             raise RuntimeError("Expected one final Codex reply")
         raw = replies[0]
-    return current, structured_reply(raw)
+    # Only classify the payload after native model/session identity was checked.
+    # Never repair malformed JSON or accept a partial object.
+    try:
+        if not isinstance(raw, str):
+            raise ValueError("Expected text reply")
+        reply = structured_reply(raw)
+    except ValueError as error:
+        raise ReplyFormatError("Invalid structured model reply") from error
+    return current, reply

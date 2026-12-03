@@ -63,3 +63,16 @@ SeaweedFS 4.56 的 `weed` 可执行文件、Node 24 与 Playwright/Chromium。�
 合并后交给 Host，不写入 profile 或日志。浏览器验收入口是
 `selfhost/tests/task_media_browser.mjs`，历史附件导入/导出的 Host 单元回归是
 `apps/host/src/selfhost-web-history.test.mjs`。
+
+## 2026-12-03 安全边界与导入一致性
+
+Web 同源媒体代理不采用上传者声明的 `type` 生成响应头：仅 `image/png`、`jpeg`、`gif`、
+`webp`、`avif` 可作为 inline 图片；其余类型（包括 HTML、SVG、PDF、文本）一律
+`application/octet-stream`、`Content-Disposition: attachment`、
+`Content-Security-Policy: sandbox; default-src 'none'`、`X-Content-Type-Options: nosniff`。
+合成 HTML/SVG 上传反例已验证不会在 Host 源执行，直接导航触发下载。
+
+导入时媒体先预留并上传（不关联），只有计划创建成功、目标成员资格复核通过后才调用
+`/media/{id}/link`；该路由核对上传时 reservation 的 `operationId`，Host 从同一 SQLite
+媒体记录读取该值。中断、计划失败、导入中撤权、同包并发或 link 故障都不会留下
+`linked=1` 但无消息引用的媒体；link 故障后同一包重试会修复已提交消息的关联。

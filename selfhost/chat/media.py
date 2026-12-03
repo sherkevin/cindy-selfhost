@@ -253,6 +253,7 @@ def install_media(app, store, objects=None):
             store.require_active_room(room)
             row = store.media.get(room,media_id)
             check(row["actor"] == actor,"FORBIDDEN",403)
+            check(row["op"] == body["operationId"],"OPERATION_CONFLICT",409)
             store.media.attach(room,actor,{"type":"media","mediaId":media_id})
         return web.json_response({"id":media_id},headers={"Cache-Control":"no-store"})
 

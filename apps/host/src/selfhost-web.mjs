@@ -307,7 +307,9 @@ export function createSelfhostWeb(
             uploadAttachment: async (attachment) => {
               const bytes = Buffer.from(String(attachment.data || ''), 'base64');
               if (!bytes.length || bytes.length > 100 * 1024 * 1024) throw new Error('INVALID_ATTACHMENT');
-              const operationId = 'import-media:' + randomUUID();
+              // Deterministic per source attachment id: a retry or concurrent import
+              // reserves the same room/actor/op row instead of creating a second upload.
+              const operationId = 'import-media:' + String(attachment.mediaId || randomUUID());
               const reserved = await request('/v1/conversations/' + encodeURIComponent(target.id) + '/media',
                 'POST', { operationId, name: String(attachment.name || 'attachment').slice(0, 255),
                   type: String(attachment.mimeType || 'application/octet-stream').slice(0, 255),
@@ -319,9 +321,26 @@ export function createSelfhostWeb(
               if (!put.ok) throw new Error('ATTACHMENT_UPLOAD_FAILED');
               await request('/v1/conversations/' + encodeURIComponent(target.id) + '/media/'
                 + reserved.id + '/complete', 'POST', { operationId });
-              await request('/v1/conversations/' + encodeURIComponent(target.id) + '/media/'
-                + reserved.id + '/link', 'POST', { operationId });
               return reserved.id;
+            },
+            // Link only after the import has a plan and still-authorized target. The
+            // operation id is the media reservation op, so no other media can be linked.
+            linkAttachment: async (mediaId) => {
+              if (process.env.CINDY_HOST_IMPORT_FAIL_LINK === '1')
+                throw new Error('injected link failure');
+              // The link route verifies the reservation operation id. The Host owns this
+              // database, so read the exact op instead of guessing from the new media id.
+              if (!dbFile) throw new Error('IMPORT_UNAVAILABLE');
+              const { DatabaseSync } = await import('node:sqlite');
+              const media = new DatabaseSync(dbFile, { readOnly: true });
+              let operationId;
+              try {
+                operationId = media.prepare('SELECT op FROM chat_media WHERE id=? AND room=?')
+                  .get(mediaId, target.id)?.op;
+              } finally { media.close(); }
+              if (typeof operationId !== 'string') throw new Error('ATTACHMENT_OPERATION_MISSING');
+              await request('/v1/conversations/' + encodeURIComponent(target.id) + '/media/'
+                + mediaId + '/link', 'POST', { operationId });
             },
             env: process.env,
           });
@@ -607,19 +626,30 @@ export function createSelfhostWeb(
       });
       if (!bytes.ok && bytes.status !== 206)
         throw Object.assign(new Error('media bytes failed'), { status: bytes.status || 502 });
+      // Never forward the uploader's declared type to the browser. The Chat Server
+      // download route already turns every non-image into an octet-stream attachment;
+      // enforce the same allowlist here so a proxy or misconfigured store cannot make
+      // HTML/SVG active on the Host origin.
+      const safeImage = /^(image\/(png|jpeg|gif|webp|avif))(;|$)/i
+        .test(bytes.headers.get('content-type') || '');
+      const contentType = safeImage
+        ? bytes.headers.get('content-type').split(';', 1)[0].trim().toLowerCase()
+        : 'application/octet-stream';
       return {
         status: bytes.status,
         body: bytes.body,
         headers: {
-          'content-type': typeof meta.type === 'string' ? meta.type : 'application/octet-stream',
+          'content-type': contentType,
           'content-length': bytes.headers.get('content-length') || '',
           'content-range': bytes.headers.get('content-range') || '',
           'accept-ranges': 'bytes',
-          'content-disposition': 'inline; filename="' + String(meta.name || 'attachment').replace(/["\r\n]/g, '_') + '"',
+          'content-disposition': safeImage ? 'inline' : 'attachment',
+          'content-security-policy': "sandbox; default-src 'none'",
+          'referrer-policy': 'no-referrer',
           'cache-control': 'private, no-store',
           'x-content-type-options': 'nosniff',
         },
-        name: meta.name,
+        name: typeof meta.name === 'string' ? meta.name : 'attachment',
       };
     },
     forget(caller) {

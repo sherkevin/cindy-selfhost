@@ -59,42 +59,134 @@ test('import validation requires attachment bytes and a known category', () => {
   assert.equal(validateImportPackage(category), 'INVALID_PACKAGE');
 });
 
-test('runImport uploads bytes before the write transaction and keeps media blocks', async () => {
+function importFixture() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 's10-import-'));
-  const database = new DatabaseSync(path.join(dir, 'chat.sqlite'));
+  const file = path.join(dir, 'chat.sqlite');
+  const database = new DatabaseSync(file);
   database.exec(`CREATE TABLE members(room TEXT, actor TEXT);
     CREATE TABLE control_rooms(room TEXT, project TEXT);
     CREATE TABLE control_bots(project TEXT, bot TEXT);
     CREATE TABLE messages(room TEXT, id TEXT, seq INTEGER, root TEXT, body TEXT);
-    CREATE TABLE group_plans(id TEXT, status TEXT, room TEXT, source TEXT);`);
+    CREATE TABLE group_plans(id TEXT, status TEXT, room TEXT, source TEXT);
+    CREATE TABLE chat_media(id TEXT PRIMARY KEY, room TEXT, actor TEXT, linked INTEGER, op TEXT);`);
   database.prepare('INSERT INTO members VALUES(?,?)').run('room-1', 'owner');
   database.prepare('INSERT INTO members VALUES(?,?)').run('room-1', 'bot');
+  database.prepare('INSERT INTO chat_media VALUES(?,?,?,0,?)')
+    .run(mediaId, 'room-1', 'owner', 'import-media:' + mediaId);
   database.close();
   const pack = buildExportPackage({
     task: { id: 'web-plan:room-1:plan-1', planId: 'plan-1', title: 'S10 attachment source NOTE-A' },
     group: group(),
   });
   pack.messages[0].attachments[0].data = Buffer.from('note').toString('base64');
+  return { dir, file, pack };
+}
+
+function linkedCount(file) {
+  const database = new DatabaseSync(file, { readOnly: true });
+  try { return database.prepare('SELECT linked FROM chat_media WHERE id=?').get(mediaId)?.linked; }
+  finally { database.close(); }
+}
+
+test('runImport uploads before the transaction and links after the plan', async () => {
+  const { dir, file, pack } = importFixture();
   const uploads = [];
+  const links = [];
   const result = await runImport({
-    databasePath: path.join(dir, 'chat.sqlite'),
-    accountId: 'owner',
-    actorName: 'Owner',
-    package: pack,
+    databasePath: file, accountId: 'owner', actorName: 'Owner', package: pack,
     target: { room: 'room-1', botId: 'bot', name: 'Attachments' },
     createPlan: async () => ({ id: 'created-plan' }),
     uploadAttachment: async (attachment, messageIndex, attachmentIndex) => {
       uploads.push([attachment.name, messageIndex, attachmentIndex]);
       return mediaId;
     },
+    linkAttachment: async (id) => { links.push(id); await setLinked(file, id); },
   });
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.deepEqual(uploads, [['note.txt', 0, 0]]);
-  const check = new DatabaseSync(path.join(dir, 'chat.sqlite'), { readOnly: true });
+  assert.deepEqual(links, [mediaId]);
+  assert.equal(linkedCount(file), 1);
+  const check = new DatabaseSync(file, { readOnly: true });
   const rows = check.prepare('SELECT body FROM messages ORDER BY seq').all();
   check.close();
   const imported = rows.map((row) => JSON.parse(row.body));
   assert.ok(imported.some((body) => body.content.some((block) => block.type === 'media'
     && block.mediaId === mediaId)));
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+async function setLinked(file, id) {
+  const database = new DatabaseSync(file);
+  database.prepare('UPDATE chat_media SET linked=1 WHERE id=?').run(id);
+  database.close();
+}
+
+test('a link failure leaves no linked media and a duplicate retry repairs it', async () => {
+  const { dir, file, pack } = importFixture();
+  const createPlanSecond = async () => {
+    const database = new DatabaseSync(file);
+    const row = database.prepare('SELECT id FROM messages ORDER BY seq LIMIT 1').get();
+    database.prepare("INSERT INTO group_plans VALUES('plan-1','proposed','room-1',?)").run(row.id);
+    database.close();
+    return { id: 'plan-1' };
+  };
+  const first = await runImport({
+    databasePath: file, accountId: 'owner', actorName: 'Owner', package: pack,
+    target: { room: 'room-1', botId: 'bot', name: 'Attachments' },
+    createPlan: createPlanSecond,
+    uploadAttachment: async () => mediaId,
+    linkAttachment: async () => { throw new Error('injected link failure'); },
+  });
+  assert.equal(first.ok, false);
+  assert.equal(first.errorCode, 'IMPORT_LINK_FAILED');
+  assert.equal(linkedCount(file), 0);
+  const retry = await runImport({
+    databasePath: file, accountId: 'owner', actorName: 'Owner', package: pack,
+    target: { room: 'room-1', botId: 'bot', name: 'Attachments' },
+    createPlan: async () => ({ id: 'plan-1' }),
+    uploadAttachment: async () => mediaId,
+    linkAttachment: async (id) => { await setLinked(file, id); },
+  });
+  assert.equal(retry.ok, true, JSON.stringify(retry));
+  assert.equal(retry.duplicate, true);
+  assert.equal(linkedCount(file), 1);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('plan failure compensates messages and leaves media unlinked', async () => {
+  const { dir, file, pack } = importFixture();
+  const result = await runImport({
+    databasePath: file, accountId: 'owner', actorName: 'Owner', package: pack,
+    target: { room: 'room-1', botId: 'bot', name: 'Attachments' },
+    createPlan: async () => { throw new Error('injected plan failure'); },
+    uploadAttachment: async () => mediaId,
+    linkAttachment: async () => { throw new Error('must not link'); },
+    env: { ...process.env, CINDY_HOST_IMPORT_FAIL_PLAN: '1' },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(linkedCount(file), 0);
+  const check = new DatabaseSync(file, { readOnly: true });
+  assert.equal(check.prepare('SELECT count(*) AS n FROM messages').get().n, 0);
+  check.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('revocation before the plan commits leaves media unlinked', async () => {
+  const { dir, file, pack } = importFixture();
+  const result = await runImport({
+    databasePath: file, accountId: 'owner', actorName: 'Owner', package: pack,
+    target: { room: 'room-1', botId: 'bot', name: 'Attachments' },
+    createPlan: async () => ({ id: 'created-plan' }),
+    uploadAttachment: async () => {
+      const database = new DatabaseSync(file);
+      database.prepare('DELETE FROM members WHERE room=? AND actor=?').run('room-1', 'bot');
+      database.close();
+      return mediaId;
+    },
+    linkAttachment: async () => { throw new Error('must not link'); },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.errorCode, 'TARGET_REVOKED');
+  assert.equal(linkedCount(file), 0);
   fs.rmSync(dir, { recursive: true, force: true });
 });

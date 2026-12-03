@@ -658,6 +658,10 @@ def _command_start_locked(args):
                     "CINDY_SELFHOST_APPROVED_MODEL": str(real.get("model") or ""),
                     **({"CINDY_HOST_IMPORT_FAIL_PLAN": "1"}
                        if os.environ.get("CINDY_HOST_IMPORT_FAIL_PLAN") == "1" else {}),
+                    **({"CINDY_HOST_IMPORT_FAIL_LINK": "1"}
+                       if os.environ.get("CINDY_HOST_IMPORT_FAIL_LINK") == "1" else {}),
+                    **({"CINDY_HOST_IMPORT_PAUSE_MS": os.environ["CINDY_HOST_IMPORT_PAUSE_MS"]}
+                       if os.environ.get("CINDY_HOST_IMPORT_PAUSE_MS") else {}),
                     **({"CINDY_WORKTREE_TEST_PAUSE_MS": os.environ["CINDY_WORKTREE_TEST_PAUSE_MS"]}
                        if os.environ.get("CINDY_WORKTREE_TEST_PAUSE_MS") else {}),
                     "NODE_EXTRA_CA_CERTS": str(host_ca)}

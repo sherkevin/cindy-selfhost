@@ -37,6 +37,9 @@ async def main():
         app = build_app(db, objects=FakeObjects())
         async with TestClient(TestServer(app)) as client:
             headers = {"Authorization": "Bearer " + owner["token"]}
+            wrong = await client.post(f"/v1/conversations/{room}/media/{row['id']}/link",
+                                      json={"operationId": "wrong-op"}, headers=headers)
+            assert wrong.status == 409, await wrong.text()
             linked = await client.post(f"/v1/conversations/{room}/media/{row['id']}/link",
                                        json={"operationId": "link-op"}, headers=headers)
             assert linked.status == 200, await linked.text()
@@ -50,7 +53,7 @@ async def main():
             denied = await client.post(f"/v1/conversations/{room}/media/{row['id']}/link",
                                        json={"operationId": "link-op"}, headers=other_headers)
             assert denied.status == 403, await denied.text()
-        print("media link owner=200 outsider=403 linked=1")
+        print("media link wrong-op=409 owner=200 outsider=403 linked=1")
 
 
 asyncio.run(main())

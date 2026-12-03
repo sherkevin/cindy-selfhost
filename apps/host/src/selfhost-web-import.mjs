@@ -68,7 +68,7 @@ export function deleteImportMessages(database, room, ids) {
  * @param {NodeJS.ProcessEnv} [input.env]
  */
 export async function runImport({ databasePath, accountId, actorName, package: value,
-  target, createPlan, uploadAttachment, env = process.env }) {
+  target, createPlan, uploadAttachment, linkAttachment, env = process.env }) {
   const invalid = validateImportPackage(value);
   if (invalid) return { ok: false, errorCode: invalid };
   const canonical = canonicalImportPackage(value);
@@ -88,6 +88,40 @@ export async function runImport({ databasePath, accountId, actorName, package: v
   const leaseMs = Number(env.CINDY_HOST_IMPORT_LEASE_MS || 120000);
   const owner = crypto.randomUUID();
   const lease = () => Date.now() + leaseMs;
+  /** Link only media referenced by already committed import messages. The callback is
+   * idempotent on the media route; a failure leaves the media unlinked for a retry. */
+  const linkMessageMedia = async (messageIds) => {
+    let ids = [];
+    try { ids = JSON.parse(messageIds || '[]'); } catch { return false; }
+    if (!Array.isArray(ids) || ids.length === 0) return true;
+    const placeholders = ids.map(() => '?').join(',');
+    const rows = database.prepare(`SELECT body FROM messages WHERE room=? AND id IN (${placeholders})`)
+      .all(room, ...ids);
+    const mediaIds = new Set();
+    for (const row of rows) {
+      let body;
+      try { body = JSON.parse(row.body); } catch { continue; }
+      for (const block of Array.isArray(body?.content) ? body.content : []) {
+        if (block?.type === 'media' && typeof block.mediaId === 'string') mediaIds.add(block.mediaId);
+      }
+    }
+    if (mediaIds.size === 0) return true;
+    if (typeof linkAttachment !== 'function') return false;
+    for (const mediaId of mediaIds) {
+      try { await linkAttachment(mediaId); }
+      catch { return false; }
+    }
+    return true;
+  };
+  const linkMedia = async (ids) => {
+    if (!ids.length) return true;
+    if (typeof linkAttachment !== 'function') return false;
+    for (const mediaId of ids) {
+      try { await linkAttachment(mediaId); }
+      catch { return false; }
+    }
+    return true;
+  };
   const targetAuthorized = () => {
     const memberOf = database.prepare('SELECT 1 FROM members WHERE room=? AND actor=?');
     if (!memberOf.get(room, accountId) || !memberOf.get(room, botId)) return false;
@@ -134,6 +168,8 @@ export async function runImport({ databasePath, accountId, actorName, package: v
         ? importPlanForSource(database, room, existing.source_id) : null;
       if (plan) {
         if (!targetAuthorized()) return { ok: false, errorCode: 'TARGET_REVOKED' };
+        if (!(await linkMessageMedia(existing.message_ids)))
+          return { ok: false, errorCode: 'IMPORT_LINK_FAILED', operationId: existing.op_id };
         if (existing.state !== 'done') {
           const adopt = database.prepare("UPDATE web_task_imports SET state='done', plan_id=?, error=NULL, lease_until=0, updated=? WHERE account=? AND op_id=? AND owner=?")
             .run(plan.id, nowIso(), accountId, existing.op_id, existing.owner);
@@ -243,6 +279,8 @@ export async function runImport({ databasePath, accountId, actorName, package: v
         const plan = raced.source_id ? importPlanForSource(database, room, raced.source_id) : null;
         if (plan) {
           if (!targetAuthorized()) return { ok: false, errorCode: 'TARGET_REVOKED' };
+          if (!(await linkMessageMedia(raced.message_ids)))
+            return { ok: false, errorCode: 'IMPORT_LINK_FAILED', operationId: raced.op_id };
           return { ok: true, taskId: taskIdFor(room, plan.id), duplicate: true,
                    operationId: raced.op_id };
         }
@@ -278,12 +316,14 @@ export async function runImport({ databasePath, accountId, actorName, package: v
           .run(nowIso(), accountId, operationId, owner);
         return { ok: false, errorCode: 'IMPORT_RESPONSE_LOST', operationId, retry: true };
       }
+      // The plan may have been committed before a revocation that happened while the
+      // plan response was pending. Preserve it, but never link or return its task id.
+      if (!targetAuthorized()) return { ok: false, errorCode: 'TARGET_REVOKED' };
+      if (!(await linkMedia(preuploaded.flat().map((block) => block.mediaId))))
+        return { ok: false, errorCode: 'IMPORT_LINK_FAILED', operationId };
       const done = database.prepare("UPDATE web_task_imports SET state='done', plan_id=?, error=NULL, lease_until=0, updated=? WHERE account=? AND op_id=? AND owner=?")
         .run(plan.id, nowIso(), accountId, operationId, owner);
       if (done.changes === 0) return { ok: false, errorCode: 'IMPORT_FENCED', operationId };
-      // The plan may have been committed before a revocation that happened while the
-      // plan response was pending. Preserve it, but never return its task id.
-      if (!targetAuthorized()) return { ok: false, errorCode: 'TARGET_REVOKED' };
       return { ok: true, taskId: taskIdFor(room, plan.id), operationId, duplicate: false };
     }
     // No plan references the source: compensate exactly the messages written above.
@@ -303,6 +343,8 @@ export async function runImport({ databasePath, accountId, actorName, package: v
         database.exec('COMMIT');
         if (adopted.changes === 0) return { ok: false, errorCode: 'IMPORT_FENCED', operationId };
         if (!targetAuthorized()) return { ok: false, errorCode: 'TARGET_REVOKED' };
+        if (!(await linkMessageMedia(JSON.stringify(inserted))))
+          return { ok: false, errorCode: 'IMPORT_LINK_FAILED', operationId };
         return { ok: true, taskId: taskIdFor(room, latePlan.id), operationId, duplicate: true };
       }
       deleteImportMessages(database, room, inserted);

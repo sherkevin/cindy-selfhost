@@ -108,8 +108,12 @@ python selfhost/deploy/preview_original_web.py bundle-build \
 
 `--adapter-source` 把安装包中的 Host 适配器字节写入附包；当外部资产 checkout 的
 适配器已经变化时，仍能生成与当前 preview.6 包严格匹配的资产附包。附包 manifest
-记录 packageVersion、assets source commit、文件 SHA-256 和许可证。相同输入重复
-构建应得到相同归档 SHA-256；本轮稳定归档 158,815,883 字节（14,177 个文件）。
+记录 packageVersion、完整 40 位 assets source commit、适配器来源 commit、文件
+SHA-256/mode 和许可证。构建会排除 `node_modules`、测试目录/文件、`.env`、密钥、
+数据库、日志及其他私有文件。相同输入重复构建必须得到相同归档 SHA-256；本轮修正
+候选为 155,570,591 字节、13,243 个文件、SHA-256
+`7cdd74bef58634728c98360e9474c5685b565eb1cee74767b6ce8b37f6c2764f`
+（旧归档保留只读，不覆盖）。
 
 ```sh
 python selfhost/deploy/preview_original_web.py bundle-verify --archive ... --json
@@ -122,12 +126,31 @@ python selfhost/deploy/preview_original_web.py assemble \
   --harness /path/to/external/claude --json
 ```
 
-安装附包时检查 `packageVersion` 与已安装 preview.6 一致；不同版本、损坏归档、
-缺件或摘要不符会 fail closed，旧 preview.6 的 current 和 profile 不变。对于
-bundle 模式，`assemble` 直接使用已安装资产目录作为 `--repo`（不另建 symlink
-森林），只把外部 `node_modules` 和 Claude harness 链接进来；这减少对外部
-renderer/Host checkout 的运行依赖，但 Node 运行时依赖和原生 Claude 仍需操作员
-提供，不能称为独立二进制包。
+`bundle-verify` 是对归档的完整校验，不只逐条读取 manifest：它要求顶层目录与版本
+精确匹配，成员集合恰好等于顶层目录、manifest、SHA256SUMS 和 manifest 记录的
+文件（额外成员、缺失成员、重复 tar 成员均拒绝）；拒绝重复/绝对/反斜杠/`..`
+路径；要求每个 tar 成员是普通文件且 mode 与 manifest 一致；要求 manifest 和
+SHA256SUMS 本身为 0644；校验每个文件 SHA-256、manifest 哈希和 SHA256SUMS
+的精确键集合（无重复、无多余、无遗漏）；并要求 `sourceCommit`、
+`adapterSourceCommit` 为真实 commit。`install-assets` 还要求适配器 commit 与当前
+安装包 manifest 的 `source.commit` 一致，版本一致后才开始原子解包；任何失败会
+清理临时目录，旧 `current`、profile 和已有资产不变。安装完成、`assemble` 和
+`verify` 还会对已安装资产树逐文件核对大小、SHA-256 和 mode（本候选 13,243 个
+文件），不只核对 19 项适配器。
+
+可复跑反例（额外无害成员、重复 manifest 记录、篡改 mode、错误 SHA256SUMS、
+非法路径、缺失成员、commit 篡改、版本/适配器不匹配和安装失败清理）：
+
+```sh
+python selfhost/tests/preview_original_web_bundle_test.py
+```
+
+对于 bundle 模式，`assemble` 直接使用已安装资产目录作为 `--repo`（不另建
+symlink 森林），只把外部 `node_modules` 和 Claude harness 链接进来；这减少对
+外部 renderer/Host checkout 的运行依赖，但 Node 运行时依赖和原生 Claude 仍需
+操作员提供，不能称为独立二进制包。旧 preview.6 附包（更短的 source commit、
+未记录适配器 commit）不再通过新的严格校验；它作为已发布归档保持不变，需重新
+构建/安装修正版附包。
 
 ## 7. 真实模式边界补充
 

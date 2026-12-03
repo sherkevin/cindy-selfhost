@@ -23,6 +23,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -205,6 +206,7 @@ def assemble(root, assets, assembly=None, node_modules=None, harness=None):
     _check_adapter_versions(root, assets, package)
     bundled = (assets / "manifest.json").is_file()
     if bundled:
+        asset_files = _verify_asset_tree(assets)
         # An installed offline bundle is already a complete Host/renderer tree.
         # Use it directly as --repo; only external node_modules and harness are links.
         assembly = assets
@@ -239,7 +241,7 @@ def assemble(root, assets, assembly=None, node_modules=None, harness=None):
         return {"ok": True, "root": str(root), "assembly": str(assembly),
                 "manifest": str(path), "version": manifest["packageVersion"],
                 "assetsCommit": manifest["assetsCommit"],
-                "files": len(manifest["files"]), "mode": "bundle"}
+                "files": len(manifest["files"]), "assetFiles": asset_files, "mode": "bundle"}
     assembly = Path(assembly).resolve() if assembly else root / ASSEMBLY
     if assembly.exists() and any(assembly.iterdir()):
         raise AssemblyError(f"装配目录已存在且非空：{assembly}")
@@ -289,6 +291,7 @@ def verify_assembly(root, assembly=None):
         assets = repo.resolve()
         if manifest.get("assetsCommit") != _asset_source_commit(assets):
             raise AssemblyError("装配资产源码版本已变化，请重新装配")
+        asset_files = _verify_asset_tree(assets)
         _check_adapter_versions(root, assets, _package_manifest(root))
         missing, changed = [], []
         for relative, record in manifest["files"].items():
@@ -311,7 +314,8 @@ def verify_assembly(root, assembly=None):
         return {"ok": True, "root": str(root), "assembly": str(repo),
                 "version": manifest.get("packageVersion"),
                 "assetsCommit": manifest.get("assetsCommit"),
-                "files": len(manifest.get("files", {})), "mode": "bundle"}
+                "files": len(manifest.get("files", {})),
+                "assetFiles": asset_files, "mode": "bundle"}
     if set(manifest.get("files") or {}) != set(REQUIRED):
         raise AssemblyError("装配 manifest 文件清单不完整，请重新装配")
     assets_value = manifest.get("assets")
@@ -382,7 +386,12 @@ def _bundle_files(assets):
     roots = ["apps/desktop/.vite/renderer/main_window", "apps/desktop/src",
              "apps/desktop/resources", "apps/host/src", "apps/web", "packages"]
     files = []
-    excluded = {".git", "__pycache__", "node_modules", ".pytest_cache", ".mypy_cache"}
+    excluded = {".git", "__pycache__", "node_modules", ".pytest_cache",
+                ".mypy_cache", "__tests__", "tests", ".cache", ".turbo"}
+    excluded_names = {".DS_Store", ".npmrc", ".netrc", ".git-credentials",
+                      ".htpasswd", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"}
+    excluded_suffixes = {".pem", ".key", ".p12", ".pfx", ".sqlite", ".sqlite3",
+                         ".db", ".token", ".secret", ".log", ".env"}
     for root in roots:
         base = assets / root
         if not base.is_dir():
@@ -392,6 +401,10 @@ def _bundle_files(assets):
                 continue
             relative = path.relative_to(assets)
             if any(part in excluded for part in relative.parts):
+                continue
+            if path.name in excluded_names or path.suffix in excluded_suffixes:
+                continue
+            if path.name == ".env" or (path.name.startswith(".env.") and path.name != ".env.example"):
                 continue
             if path.name.endswith(".test.mjs") or path.name.endswith(".test.ts"):
                 continue
@@ -416,6 +429,19 @@ def _tar_info(name, size, mode, directory=False):
     return info
 
 
+def _package_source_commit(path):
+    if not path:
+        return None
+    manifest = _read_json_bundle(Path(path) / "manifest.json")
+    if isinstance(manifest, dict):
+        return (manifest.get("source") or {}).get("commit")
+    return _git_commit(path)
+
+
+def _commit_ok(value):
+    return isinstance(value, str) and bool(re.fullmatch(r"[0-9a-f]{40,64}", value))
+
+
 def _bundle_manifest(assets, version, package_version, files, contents, adapter_source=None,
                      source_commit=None):
     return {
@@ -425,7 +451,8 @@ def _bundle_manifest(assets, version, package_version, files, contents, adapter_
         "packageVersion": package_version,
         "sourceCommit": source_commit or _git_commit(assets),
         "adapterSource": "preview-package" if adapter_source else "assets",
-        "adapterSourceCommit": _git_commit(adapter_source) if adapter_source else _git_commit(assets),
+        "adapterSourceCommit": (_package_source_commit(adapter_source)
+                                if adapter_source else _git_commit(assets)),
         "files": [{"path": relative, "size": len(contents[relative]),
                    "sha256": _sha256(contents[relative]),
                    "mode": 0o755 if (assets / relative).stat().st_mode & 0o111 else 0o644}
@@ -460,6 +487,12 @@ def build_assets(assets, output, version, package_version, adapter_source=None,
                 if not source.is_file():
                     raise AssemblyError(f"适配器来源缺少：{relative}")
                 contents[relative] = source.read_bytes()
+    source_commit = source_commit or _git_commit(assets)
+    adapter_commit = _package_source_commit(adapter_source) if adapter_source else _git_commit(assets)
+    if not _commit_ok(source_commit):
+        raise AssemblyError("无法确定资产源码 commit；请显式提供 --source-commit")
+    if not _commit_ok(adapter_commit):
+        raise AssemblyError("无法确定适配器来源 commit")
     manifest = _bundle_manifest(assets, version, package_version, files, contents,
                                 adapter_source=adapter_source,
                                 source_commit=source_commit)
@@ -502,6 +535,27 @@ def _bundle_file_mode(path):
     return 0o755 if Path(path).stat().st_mode & 0o111 else 0o644
 
 
+def _asset_relative(value, allow_reserved=False):
+    if (not isinstance(value, str) or not value or "\\" in value
+            or "\x00" in value or any(ord(char) < 0x20 for char in value)):
+        raise AssemblyError("资产附包路径无效")
+    parts = value.split("/")
+    relative = Path(value)
+    if (relative.is_absolute() or value.startswith("/") or value.endswith("/")
+            or any(part in ("", ".", "..") for part in parts)):
+        raise AssemblyError("资产附包路径非法")
+    normalized = relative.as_posix()
+    if not allow_reserved and normalized in ("manifest.json", "SHA256SUMS"):
+        raise AssemblyError("资产附包清单包含保留路径")
+    return normalized
+
+
+def _asset_mode(value):
+    if type(value) is not int or value not in (0o644, 0o755):
+        raise AssemblyError("资产附包 mode 无效")
+    return value
+
+
 def verify_assets(archive):
     archive = Path(archive).resolve()
     if not archive.is_file():
@@ -518,33 +572,159 @@ def verify_assets(archive):
             if len(roots) != 1:
                 raise AssemblyError("资产附包顶层目录不唯一")
             root = roots.pop()
-            if not root.startswith(ASSET_PACKAGE + "-"):
-                raise AssemblyError("资产附包名称无效")
-            for member in members:
-                if member.issym() or member.islnk() or not (member.isfile() or member.isdir()):
-                    raise AssemblyError("资产附包包含不支持的成员")
             manifest_name = f"{root}/manifest.json"
+            sums_name = f"{root}/SHA256SUMS"
+            if names.count(manifest_name) != 1 or names.count(sums_name) != 1:
+                raise AssemblyError("资产附包缺少唯一 manifest/SHA256SUMS")
+            manifest_member = tar.getmember(manifest_name)
+            sums_member = tar.getmember(sums_name)
+            if (not manifest_member.isfile() or manifest_member.mode != 0o644
+                    or not sums_member.isfile() or sums_member.mode != 0o644):
+                raise AssemblyError("资产附包 manifest/SHA256SUMS 类型或 mode 无效")
             stream = tar.extractfile(manifest_name)
-            manifest = json.loads(stream.read().decode("utf-8")) if stream else None
-            if not isinstance(manifest, dict) or manifest.get("kind") != "original-web-assets":
-                raise AssemblyError("资产附包缺少有效 manifest")
+            if stream is None:
+                raise AssemblyError("资产附包 manifest 不可读")
+            manifest_bytes = stream.read()
+            manifest = json.loads(manifest_bytes.decode("utf-8"))
+            if (not isinstance(manifest, dict)
+                    or manifest.get("kind") != "original-web-assets"
+                    or manifest.get("formatVersion") != ASSET_FORMAT):
+                raise AssemblyError("资产附包 manifest 格式无效")
+            version = manifest.get("version")
+            if root != f"{ASSET_PACKAGE}-{version}":
+                raise AssemblyError("资产附包目录与版本不一致")
+            if not _commit_ok(manifest.get("sourceCommit")):
+                raise AssemblyError("资产附包 sourceCommit 无效")
+            if not _commit_ok(manifest.get("adapterSourceCommit")):
+                raise AssemblyError("资产附包 adapterSourceCommit 无效")
+            adapter_source = manifest.get("adapterSource")
+            if adapter_source not in ("preview-package", "assets"):
+                raise AssemblyError("资产附包 adapterSource 无效")
+            if (adapter_source == "assets"
+                    and manifest.get("adapterSourceCommit") != manifest.get("sourceCommit")):
+                raise AssemblyError("资产附包 assets 适配器 commit 与源码不一致")
             records = manifest.get("files")
             if not isinstance(records, list) or not records:
                 raise AssemblyError("资产附包文件清单为空")
+            by_path = {}
+            expected_names = {root, manifest_name, sums_name}
             for record in records:
-                relative = record.get("path")
-                if not isinstance(relative, str) or ".." in Path(relative).parts:
-                    raise AssemblyError("资产附包路径无效")
+                if not isinstance(record, dict):
+                    raise AssemblyError("资产附包清单记录无效")
+                relative = _asset_relative(record.get("path"))
+                if relative in by_path:
+                    raise AssemblyError("资产附包 manifest 路径重复")
+                mode = _asset_mode(record.get("mode"))
+                by_path[relative] = (record, mode)
+                expected_names.add(f"{root}/{relative}")
+            if set(names) != expected_names:
+                raise AssemblyError("资产附包包含清单之外或缺失的成员")
+            root_member = tar.getmember(root)
+            if not root_member.isdir() or root_member.mode != 0o755:
+                raise AssemblyError("资产附包顶层目录 mode 无效")
+            sums_stream = tar.extractfile(sums_name)
+            if sums_stream is None:
+                raise AssemblyError("资产附包 SHA256SUMS 不可读")
+            sums_map = {}
+            for line in sums_stream.read().decode("utf-8").splitlines():
+                parts = line.split("  ", 1)
+                if len(parts) != 2 or not re.fullmatch(r"[0-9a-f]{64}", parts[0]):
+                    raise AssemblyError("资产附包 SHA256SUMS 格式无效")
+                relative = _asset_relative(parts[1], allow_reserved=True)
+                if relative in sums_map:
+                    raise AssemblyError("资产附包 SHA256SUMS 路径重复")
+                sums_map[relative] = parts[0]
+            if set(sums_map) != set(by_path) | {"manifest.json"}:
+                raise AssemblyError("资产附包 SHA256SUMS 与清单不一致")
+            if sums_map["manifest.json"] != _sha256(manifest_bytes):
+                raise AssemblyError("资产附包 manifest SHA256SUMS 校验失败")
+            for relative, (record, mode) in by_path.items():
                 member = tar.getmember(f"{root}/{relative}")
-                stream = tar.extractfile(member)
-                data = stream.read() if stream else b""
+                if not member.isfile() or member.mode != mode:
+                    raise AssemblyError(f"资产附包成员类型/mode 不符：{relative}")
+                data_stream = tar.extractfile(member)
+                data = data_stream.read() if data_stream else b""
                 if len(data) != record.get("size") or _sha256(data) != record.get("sha256"):
                     raise AssemblyError(f"资产文件校验失败：{relative}")
+                if sums_map[relative] != record.get("sha256"):
+                    raise AssemblyError(f"资产 SHA256SUMS 校验失败：{relative}")
             return manifest, _file_sha(archive), archive
     except (tarfile.TarError, OSError, EOFError, ValueError, KeyError) as error:
         if isinstance(error, AssemblyError):
             raise
         raise AssemblyError(f"损坏或不可读的资产附包：{type(error).__name__}") from error
+
+
+def _verify_asset_tree(assets):
+    """Verify every installed bundle file against its manifest and SHA256SUMS."""
+    assets = Path(assets).resolve()
+    manifest_path = assets / "manifest.json"
+    sums_path = assets / "SHA256SUMS"
+    try:
+        manifest_bytes = manifest_path.read_bytes()
+        manifest = json.loads(manifest_bytes.decode("utf-8"))
+    except (OSError, ValueError) as error:
+        raise AssemblyError("已安装资产 manifest 不可读") from error
+    if (not isinstance(manifest, dict)
+            or manifest.get("kind") != "original-web-assets"
+            or manifest.get("formatVersion") != ASSET_FORMAT):
+        raise AssemblyError("已安装资产 manifest 格式无效")
+    if not _commit_ok(manifest.get("sourceCommit")):
+        raise AssemblyError("已安装资产 sourceCommit 无效")
+    if not _commit_ok(manifest.get("adapterSourceCommit")):
+        raise AssemblyError("已安装资产 adapterSourceCommit 无效")
+    adapter_source = manifest.get("adapterSource")
+    if adapter_source not in ("preview-package", "assets"):
+        raise AssemblyError("已安装资产 adapterSource 无效")
+    if (adapter_source == "assets"
+            and manifest.get("adapterSourceCommit") != manifest.get("sourceCommit")):
+        raise AssemblyError("已安装资产适配器 commit 与源码不一致")
+    records = manifest.get("files")
+    if not isinstance(records, list) or not records:
+        raise AssemblyError("已安装资产文件清单为空")
+    by_path = {}
+    for record in records:
+        if not isinstance(record, dict):
+            raise AssemblyError("已安装资产清单记录无效")
+        relative = _asset_relative(record.get("path"))
+        if relative in by_path:
+            raise AssemblyError("已安装资产 manifest 路径重复")
+        by_path[relative] = (record, _asset_mode(record.get("mode")))
+    try:
+        sums_lines = sums_path.read_text(encoding="utf-8").splitlines()
+    except OSError as error:
+        raise AssemblyError("已安装资产 SHA256SUMS 不可读") from error
+    sums_map = {}
+    for line in sums_lines:
+        parts = line.split("  ", 1)
+        if len(parts) != 2 or not re.fullmatch(r"[0-9a-f]{64}", parts[0]):
+            raise AssemblyError("已安装资产 SHA256SUMS 格式无效")
+        relative = _asset_relative(parts[1], allow_reserved=True)
+        if relative in sums_map:
+            raise AssemblyError("已安装资产 SHA256SUMS 路径重复")
+        sums_map[relative] = parts[0]
+    if set(sums_map) != set(by_path) | {"manifest.json"}:
+        raise AssemblyError("已安装资产 SHA256SUMS 与清单不一致")
+    if sums_map["manifest.json"] != _sha256(manifest_bytes):
+        raise AssemblyError("已安装资产 manifest SHA256SUMS 校验失败")
+    missing, changed = [], []
+    for relative, (record, mode) in by_path.items():
+        target = assets / relative
+        if target.is_symlink() or not target.is_file():
+            missing.append(relative)
+            continue
+        actual_mode = target.stat().st_mode & 0o777
+        if (target.stat().st_size != record.get("size")
+                or actual_mode != mode
+                or _file_sha(target) != record.get("sha256")):
+            changed.append(relative)
+        elif sums_map[relative] != record.get("sha256"):
+            changed.append(relative)
+    if missing:
+        raise AssemblyError("已安装资产缺件：" + "、".join(missing[:20]))
+    if changed:
+        raise AssemblyError("已安装资产摘要/mode 变化：" + "、".join(changed[:20]))
+    return len(by_path)
 
 
 def install_assets(archive, root, node_modules=None):
@@ -554,6 +734,9 @@ def install_assets(archive, root, node_modules=None):
     if package.get("version") != manifest.get("packageVersion"):
         raise AssemblyError(
             f"资产附包版本 {manifest.get('packageVersion')} 与当前包 {package.get('version')} 不匹配")
+    package_commit = (package.get("source") or {}).get("commit")
+    if manifest.get("adapterSourceCommit") != package_commit:
+        raise AssemblyError("资产附包适配器来源与当前包源码 commit 不一致")
     destination = root / "original-web-assets"
     if destination.exists() and any(destination.iterdir()):
         raise AssemblyError(f"资产目录已存在且非空：{destination}")
@@ -582,6 +765,7 @@ def install_assets(archive, root, node_modules=None):
                 target = temporary / name
                 target.write_bytes(stream.read() if stream else b"")
                 os.chmod(target, 0o600)
+        asset_files = _verify_asset_tree(temporary)
         if node_modules:
             external = Path(node_modules).resolve()
             if not (external / "tsx").exists():
@@ -601,7 +785,8 @@ def install_assets(archive, root, node_modules=None):
         raise
     return {"ok": True, "root": str(root), "assets": str(destination),
             "version": manifest["version"], "packageVersion": manifest["packageVersion"],
-            "sha256": digest, "bytes": archive.stat().st_size, "files": len(manifest["files"])}
+            "sha256": digest, "bytes": archive.stat().st_size,
+            "files": len(manifest["files"]), "assetFiles": asset_files}
 def command_check(args):
     report = _asset_report(args.assets)
     result = {"ok": not report["missing"], **report}

@@ -170,7 +170,73 @@ function messageText(blocks) {
     .join('\n');
 }
 
-function message(m, self, members) {
+/** One same-origin byte URL; the Host checks the signed-in member on every read. */
+function mediaPath(roomId, mediaId, name) {
+  return '/selfhost-web/media/' + encodeURIComponent(roomId) + '/' + encodeURIComponent(mediaId)
+    + '/' + encodeURIComponent(name || 'attachment');
+}
+
+function mediaCategory(mime, name) {
+  const type = typeof mime === 'string' ? mime.toLowerCase() : '';
+  if (type.startsWith('image/')) return 'image';
+  if (type === 'application/pdf' || /\.pdf$/i.test(name || '')) return 'pdf';
+  if (type.startsWith('text/')) return 'text';
+  if (/\.(docx?|xlsx?|pptx?|odt|ods|odp)$/i.test(name || '')) return 'office';
+  return 'file';
+}
+
+/** A message's media blocks as the upstream attachment view; names come from the
+ * media metadata route, never from the sender's filename. */
+function mediaAttachments(blocks, roomId, media = {}) {
+  return (Array.isArray(blocks) ? blocks : [])
+    .filter((block) => isObject(block) && block.type === 'media'
+      && typeof block.mediaId === 'string' && idPattern.test(block.mediaId))
+    .map((block) => {
+      const meta = media[block.mediaId];
+      if (!meta) {
+        return {
+          id: block.mediaId, name: '附件', category: 'file',
+          mimeType: 'application/octet-stream', size: 0, url: null, path: null,
+          state: 'unavailable',
+        };
+      }
+      const name = typeof meta.name === 'string' ? meta.name : '附件';
+      const mimeType = typeof meta.type === 'string' ? meta.type : 'application/octet-stream';
+      const category = mediaCategory(mimeType, name);
+      const url = mediaPath(roomId, block.mediaId, name);
+      return {
+        id: block.mediaId,
+        name,
+        category,
+        mimeType,
+        size: Number.isSafeInteger(meta.size) ? meta.size : 0,
+        url: category === 'image' ? url : null,
+        path: url,
+      };
+    });
+}
+
+/** Fetch the metadata needed to render media blocks; one failed read leaves the
+ * attachment visibly unavailable instead of dropping it or failing the room. */
+async function loadMedia(request, roomId, rows) {
+  const ids = new Set();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    for (const block of Array.isArray(row?.content) ? row.content : []) {
+      if (isObject(block) && block.type === 'media' && typeof block.mediaId === 'string'
+        && idPattern.test(block.mediaId)) ids.add(block.mediaId);
+    }
+  }
+  const media = {};
+  await Promise.all([...ids].map(async (id) => {
+    try {
+      const meta = await request(roomPath(roomId) + '/media/' + id);
+      if (isObject(meta)) media[id] = meta;
+    } catch { /* the attachment stays unavailable */ }
+  }));
+  return media;
+}
+
+function message(m, self, members, roomId, media) {
   const blocks = Array.isArray(m.content) ? m.content : [];
   const planCard = cardWithNamespace(blocks, 'cindy.plan');
   const planData = cardData(planCard);
@@ -197,7 +263,7 @@ function message(m, self, members) {
     noticeCode: null,
     planId: typeof planData?.planId === 'string' ? planData.planId : null,
     files: [],
-    attachments: [],
+    attachments: mediaAttachments(blocks, roomId, media),
     ...(quote ? { quote } : {}),
     ...(task ? { task } : {}),
     ...(process ? { process } : {}),
@@ -291,11 +357,11 @@ function openPlanView(plan) {
   };
 }
 
-function project(snapshot, latest, self, limit, plans = []) {
+function project(snapshot, latest, self, limit, plans = [], media = {}) {
   const room = snapshot.room;
   const members = snapshot.members || [];
   const rows = latest
-    .map((m) => message(m, self, members))
+    .map((m) => message(m, self, members, room.id, media))
     .sort((a, b) => a.sequence - b.sequence);
   const last = rows.at(-1);
   const mainRead = (snapshot.reads || []).find((r) => r.thread_key === 'main');
@@ -358,6 +424,48 @@ function failure(error) {
   return { ok: false, errorCode: code, message: error instanceof Error ? error.message : 'Chat action failed' };
 }
 
+const ATTACHMENT_MAX = 20;
+const ATTACHMENT_MAX_BYTES = 100 * 1024 * 1024;
+
+/** Bytes from the browser bridge's base64 (or a data: URL), never a host path. */
+function attachmentBytes(attachment) {
+  if (!isObject(attachment)) return null;
+  const raw = typeof attachment.base64 === 'string'
+    ? attachment.base64
+    : typeof attachment.url === 'string' && attachment.url.startsWith('data:')
+      ? attachment.url
+      : null;
+  if (!raw) return null;
+  const comma = raw.startsWith('data:') ? raw.indexOf(',') : -1;
+  const encoded = comma >= 0 ? raw.slice(comma + 1) : raw;
+  if (!encoded || encoded.length > Math.ceil(ATTACHMENT_MAX_BYTES * 4 / 3) + 8
+    || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) return null;
+  const bytes = Buffer.from(encoded, 'base64');
+  return bytes.length > 0 && bytes.length <= ATTACHMENT_MAX_BYTES ? bytes : null;
+}
+
+/** Reserve, upload and seal one attachment with the signed-in account's token. */
+async function uploadAttachment(request, roomId, clientId, attachment, index) {
+  const bytes = attachmentBytes(attachment);
+  if (!bytes) throw new Error('ATTACHMENT_BYTES_REQUIRED');
+  const name = typeof attachment.name === 'string' && attachment.name.trim()
+    ? attachment.name.slice(0, 255) : 'attachment';
+  const mime = typeof attachment.mimeType === 'string' && attachment.mimeType
+    ? attachment.mimeType.slice(0, 255) : 'application/octet-stream';
+  const operationId = String(clientId) + ':att:' + index;
+  const reserved = await request(roomPath(roomId) + '/media', 'POST',
+    { operationId, name, type: mime, size: bytes.length });
+  if (!reserved || typeof reserved.id !== 'string' || typeof reserved.uploadUrl !== 'string')
+    throw new Error('ATTACHMENT_RESERVE_FAILED');
+  const put = await fetch(reserved.uploadUrl, {
+    method: 'PUT', headers: { 'content-type': mime }, body: bytes,
+    signal: AbortSignal.timeout(60000),
+  });
+  if (!put.ok) throw new Error('ATTACHMENT_UPLOAD_FAILED');
+  await request(roomPath(roomId) + '/media/' + reserved.id + '/complete', 'POST', { operationId });
+  return { type: 'media', mediaId: reserved.id };
+}
+
 async function plansFor(request, room) {
   try {
     return await request(roomPath(room) + '/plans');
@@ -381,7 +489,8 @@ export async function groupAction(action, args, account, request) {
         for (const room of page) {
           const snap = await request(roomPath(room.id) + '/snapshot');
           const plans = await plansFor(request, room.id);
-          all.push(project(snap, snap.messages, self, limit, plans));
+          const media = await loadMedia(request, room.id, snap.messages);
+          all.push(project(snap, snap.messages, self, limit, plans, media));
         }
         const next = page.at(-1)?.id;
         if (page.length < 100) break;
@@ -404,7 +513,8 @@ export async function groupAction(action, args, account, request) {
               path + '/messages?before=' + before + '&limit=' + limit,
             );
       const plans = await plansFor(request, id);
-      return { ok: true, group: project(snap, rows, self, limit, plans) };
+      const media = await loadMedia(request, id, rows);
+      return { ok: true, group: project(snap, rows, self, limit, plans, media) };
     }
     if (action === 'send') {
       const [input] = args;
@@ -413,16 +523,31 @@ export async function groupAction(action, args, account, request) {
         typeof input.text !== 'string' ||
         !input.clientId ||
         !Array.isArray(input.mentions?.botIds) ||
-        input.attachments?.length ||
+        (input.attachments !== undefined && !Array.isArray(input.attachments)) ||
         input.quote
       )
         return { ok: false, errorCode: 'UNSUPPORTED_CAPABILITY' };
       const mentions = input.mentions.botIds;
       const all = input.mentions.all === true;
       const allBots = input.mentions.allBots === true;
+      const attachments = input.attachments || [];
+      if (attachments.length > ATTACHMENT_MAX) return { ok: false, errorCode: 'INVALID_PARAMS' };
+      const mediaBlocks = [];
+      try {
+        for (const [index, attachment] of attachments.entries()) {
+          mediaBlocks.push(await uploadAttachment(request, input.groupId, input.clientId, attachment, index));
+        }
+      } catch {
+        return { ok: false, errorCode: 'ATTACHMENT_UPLOAD_FAILED' };
+      }
+      const content = [
+        ...(input.text ? [{ type: 'text', text: input.text }] : []),
+        ...mediaBlocks,
+      ];
+      if (content.length === 0) return { ok: false, errorCode: 'INVALID_PARAMS' };
       const body = {
         operationId: input.clientId,
-        content: [{ type: 'text', text: input.text }],
+        content,
         mentions,
         ...(all || allBots
           ? { mentionsAll: true, mentionAudience: all && allBots ? 'everyone' : allBots ? 'bots' : 'humans' }
@@ -730,8 +855,11 @@ export async function groupAction(action, args, account, request) {
       if (input.before !== undefined) query.set('before', String(input.before));
       const snap = await request(roomPath(input.groupId) + '/snapshot');
       const replies = await request(roomPath(input.groupId) + '/messages?' + query);
-      const projected = replies.map((m) => message(m, self, snap.members || []));
-      const root = (snap.messages || []).map((m) => message(m, self, snap.members || [])).find((m) => m.id === input.rootId);
+      const media = await loadMedia(request, input.groupId, [...replies, ...(snap.messages || [])]);
+      const projected = replies.map((m) => message(m, self, snap.members || [], input.groupId, media));
+      const root = (snap.messages || [])
+        .map((m) => message(m, self, snap.members || [], input.groupId, media))
+        .find((m) => m.id === input.rootId);
       return { ok: true, root, replies: projected, hasMore: replies.length >= (input.limit ?? 50) };
     }
     if (action === 'followThread') {

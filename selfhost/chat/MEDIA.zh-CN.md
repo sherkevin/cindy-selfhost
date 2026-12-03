@@ -41,3 +41,42 @@ python selfhost/tests/upstream_media.py --upstream . --scratch /path/to/test-dir
 ```sh
 python selfhost/tests/upstream_media.py --cross-account --upstream /path/to/pinned-source --scratch /path/to/test-dir --weed /path/to/weed --esbuild /path/to/esbuild
 ```
+
+## 2026-12-03 原版 Web 群附件与历史包
+
+原版 v0.1.150 Web 渲染器通过自托管 Host 使用同一媒体服务：拖入的文件在浏览器桥接为
+一次性合成路径，发送时由 Host 以当前账号令牌预留、上传并封存对象；消息媒体块由 Host
+投影到原版附件视图。图片、文本和 PDF 均从 `/selfhost-web/media/{room}/{media}/{name}`
+读取，该同源地址每次请求都以当前账号向群服务重新获取媒体元数据和字节，群服务在下载
+路径上重新检查成员资格，因此移除成员后旧地址也返回 403。
+
+历史搜索、导出和导入继续使用 `cindy.web-task/1`；新增可选
+`messages[].attachments[] = {mediaId,name,mimeType,category,size,data}`，`data` 是 base64
+原件。导出从已授权媒体读取字节；导入在写 SQLite 事务之前上传并调用
+`POST /v1/conversations/{room}/media/{id}/link` 关联媒体，再把 media 块写入导入消息，
+因此另一名群成员能读取导入的附件。
+
+复跑依赖：`selfhost/chat/requirements-media.txt`（aiohttp、boto3/botocore）、OpenSSL、
+SeaweedFS 4.56 的 `weed` 可执行文件、Node 24 与 Playwright/Chromium。私有测试存储仍以
+`OPEN_CINDY_S3_ENDPOINT/BUCKET/ACCESS_KEY/SECRET_KEY/CA_FILE` 交给群服务；
+`selfhost/deploy/original-web.py` 只把这些变量传给群服务，把群服务与对象存储的 CA
+合并后交给 Host，不写入 profile 或日志。浏览器验收入口是
+`selfhost/tests/task_media_browser.mjs`，历史附件导入/导出的 Host 单元回归是
+`apps/host/src/selfhost-web-history.test.mjs`。
+
+## 2026-12-03 安全边界与导入一致性
+
+Web 同源媒体代理不采用上传者声明的 `type` 生成响应头：仅 `image/png`、`jpeg`、`gif`、
+`webp`、`avif` 可作为 inline 图片；其余类型（包括 HTML、SVG、PDF、文本）一律
+`application/octet-stream`、`Content-Disposition: attachment`、
+`Content-Security-Policy: sandbox; default-src 'none'`、`X-Content-Type-Options: nosniff`。
+合成 HTML/SVG 上传反例已验证不会在 Host 源执行，直接导航触发下载。
+
+导入时媒体先预留并上传（不关联），只有计划创建成功、目标成员资格复核通过后才调用
+`/media/{id}/link`；该路由核对上传时 reservation 的 `operationId`，Host 从同一 SQLite
+媒体记录读取该值。中断、计划失败、导入中撤权、同包并发或 link 故障都不会留下
+`linked=1` 但无消息引用的媒体；link 故障后同一包重试会修复已提交消息的关联。
+
+关联完成后、返回任何成功或旧 taskId 之前会再次复核目标成员资格；最后一次 link 返回后发生的撤权
+返回 `TARGET_REVOKED`，不会把旧任务视为成功。合成反例通过真实群成员移除和 SQLite/SeaweedFS 导入运行，
+并断言已关联媒体都有消息引用。

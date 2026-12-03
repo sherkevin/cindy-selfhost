@@ -64,10 +64,12 @@ export function deleteImportMessages(database, room, ids) {
  * @param {object} input.package validated by validateImportPackage
  * @param {{room:string,botId:string,name:string}} input.target
  * @param {(body:object)=>Promise<object>} input.createPlan sends the documented plan POST
+ * @param {(attachment:object,messageIndex:number,attachmentIndex:number)=>Promise<string>} [input.uploadAttachment]
  * @param {NodeJS.ProcessEnv} [input.env]
  */
 export async function runImport({ databasePath, accountId, actorName, package: value,
-  target, createPlan, env = process.env }) {
+  target, createPlan, uploadAttachment, linkAttachment, afterLink, beforeCompensation,
+  env = process.env }) {
   const invalid = validateImportPackage(value);
   if (invalid) return { ok: false, errorCode: invalid };
   const canonical = canonicalImportPackage(value);
@@ -87,6 +89,40 @@ export async function runImport({ databasePath, accountId, actorName, package: v
   const leaseMs = Number(env.CINDY_HOST_IMPORT_LEASE_MS || 120000);
   const owner = crypto.randomUUID();
   const lease = () => Date.now() + leaseMs;
+  /** Link only media referenced by already committed import messages. The callback is
+   * idempotent on the media route; a failure leaves the media unlinked for a retry. */
+  const linkMessageMedia = async (messageIds) => {
+    let ids = [];
+    try { ids = JSON.parse(messageIds || '[]'); } catch { return false; }
+    if (!Array.isArray(ids) || ids.length === 0) return true;
+    const placeholders = ids.map(() => '?').join(',');
+    const rows = database.prepare(`SELECT body FROM messages WHERE room=? AND id IN (${placeholders})`)
+      .all(room, ...ids);
+    const mediaIds = new Set();
+    for (const row of rows) {
+      let body;
+      try { body = JSON.parse(row.body); } catch { continue; }
+      for (const block of Array.isArray(body?.content) ? body.content : []) {
+        if (block?.type === 'media' && typeof block.mediaId === 'string') mediaIds.add(block.mediaId);
+      }
+    }
+    if (mediaIds.size === 0) return true;
+    if (typeof linkAttachment !== 'function') return false;
+    for (const mediaId of mediaIds) {
+      try { await linkAttachment(mediaId); }
+      catch { return false; }
+    }
+    return true;
+  };
+  const linkMedia = async (ids) => {
+    if (!ids.length) return true;
+    if (typeof linkAttachment !== 'function') return false;
+    for (const mediaId of ids) {
+      try { await linkAttachment(mediaId); }
+      catch { return false; }
+    }
+    return true;
+  };
   const targetAuthorized = () => {
     const memberOf = database.prepare('SELECT 1 FROM members WHERE room=? AND actor=?');
     if (!memberOf.get(room, accountId) || !memberOf.get(room, botId)) return false;
@@ -133,6 +169,10 @@ export async function runImport({ databasePath, accountId, actorName, package: v
         ? importPlanForSource(database, room, existing.source_id) : null;
       if (plan) {
         if (!targetAuthorized()) return { ok: false, errorCode: 'TARGET_REVOKED' };
+        if (!(await linkMessageMedia(existing.message_ids)))
+          return { ok: false, errorCode: 'IMPORT_LINK_FAILED', operationId: existing.op_id };
+        if (typeof afterLink === 'function') await afterLink();
+        if (!targetAuthorized()) return { ok: false, errorCode: 'TARGET_REVOKED' };
         if (existing.state !== 'done') {
           const adopt = database.prepare("UPDATE web_task_imports SET state='done', plan_id=?, error=NULL, lease_until=0, updated=? WHERE account=? AND op_id=? AND owner=?")
             .run(plan.id, nowIso(), accountId, existing.op_id, existing.owner);
@@ -163,6 +203,21 @@ export async function runImport({ databasePath, accountId, actorName, package: v
     }
     const inserted = [];
     let sourceId = null;
+    // Upload before the write transaction: the Chat Server media routes write the same
+    // SQLite database, so a reservation inside this transaction would deadlock.
+    const preuploaded = [];
+    for (const [messageIndex, message] of pack.messages.entries()) {
+      const media = [];
+      const attachments = Array.isArray(message.attachments) ? message.attachments : [];
+      for (const [attachmentIndex, attachment] of attachments.entries()) {
+        if (typeof uploadAttachment !== 'function')
+          return { ok: false, errorCode: 'IMPORT_ATTACHMENTS_UNSUPPORTED' };
+        const mediaId = await uploadAttachment(attachment, messageIndex, attachmentIndex);
+        if (typeof mediaId !== 'string') return { ok: false, errorCode: 'IMPORT_ATTACHMENT_FAILED' };
+        media.push({ type: 'media', mediaId });
+      }
+      preuploaded.push(media);
+    }
     database.exec('BEGIN IMMEDIATE');
     try {
       const raced = database.prepare('SELECT * FROM web_task_imports WHERE account=? AND target_room=? AND content_hash=?')
@@ -188,9 +243,10 @@ export async function runImport({ databasePath, accountId, actorName, package: v
       }
       const maxSeq = database.prepare('SELECT COALESCE(MAX(seq),0) AS s FROM messages WHERE room=?').get(room).s;
       const insert = database.prepare('INSERT INTO messages(room,id,seq,root,body) VALUES(?,?,?,NULL,?)');
-      const body = (id, seq, kind, name, text, extra = {}) => JSON.stringify({
+      const body = (id, seq, kind, name, text, extra = {}, media = []) => JSON.stringify({
         author: { kind, name }, authorId: accountId,
-        content: [{ type: 'text', text }], createdAt: nowIso(), deleted: false, id,
+        content: [...(text ? [{ type: 'text', text }] : []), ...media],
+        createdAt: nowIso(), deleted: false, id,
         mentions: [], reactions: [], replyCount: 0, revision: 1, seq: String(seq),
         threadRootId: null, imported: true, ...extra,
       });
@@ -200,14 +256,15 @@ export async function runImport({ databasePath, accountId, actorName, package: v
           { importedPackage: hash, importedSource: true }));
       inserted.push(sourceId);
       let seq = maxSeq + 1;
-      for (const message of pack.messages) {
+      for (const [messageIndex, message] of pack.messages.entries()) {
+        const media = preuploaded[messageIndex] || [];
         const id = crypto.randomUUID();
         seq += 1;
         const label = '[导入的历史 · 原作者: ' + String(message.authorName || '未知')
           + ' · ' + String(message.authorKind) + '] ';
         insert.run(room, id, seq, body(id, seq, 'system', 'Imported history',
           label + message.text, { importedAuthorName: message.authorName,
-            importedAuthorKind: message.authorKind }));
+            importedAuthorKind: message.authorKind }, media));
         inserted.push(id);
       }
       database.prepare(`INSERT INTO web_task_imports
@@ -224,6 +281,10 @@ export async function runImport({ databasePath, accountId, actorName, package: v
       if (raced) {
         const plan = raced.source_id ? importPlanForSource(database, room, raced.source_id) : null;
         if (plan) {
+          if (!targetAuthorized()) return { ok: false, errorCode: 'TARGET_REVOKED' };
+          if (!(await linkMessageMedia(raced.message_ids)))
+            return { ok: false, errorCode: 'IMPORT_LINK_FAILED', operationId: raced.op_id };
+          if (typeof afterLink === 'function') await afterLink();
           if (!targetAuthorized()) return { ok: false, errorCode: 'TARGET_REVOKED' };
           return { ok: true, taskId: taskIdFor(room, plan.id), duplicate: true,
                    operationId: raced.op_id };
@@ -260,15 +321,22 @@ export async function runImport({ databasePath, accountId, actorName, package: v
           .run(nowIso(), accountId, operationId, owner);
         return { ok: false, errorCode: 'IMPORT_RESPONSE_LOST', operationId, retry: true };
       }
+      // The plan may have been committed before a revocation that happened while the
+      // plan response was pending. Preserve it, but never link or return its task id.
+      if (!targetAuthorized()) return { ok: false, errorCode: 'TARGET_REVOKED' };
+      if (!(await linkMedia(preuploaded.flat().map((block) => block.mediaId))))
+        return { ok: false, errorCode: 'IMPORT_LINK_FAILED', operationId };
+      if (typeof afterLink === 'function') await afterLink();
+      // Re-check the target after the last asynchronous link: a revocation that
+      // landed while the final link was in flight must not return the old task id.
+      if (!targetAuthorized()) return { ok: false, errorCode: 'TARGET_REVOKED' };
       const done = database.prepare("UPDATE web_task_imports SET state='done', plan_id=?, error=NULL, lease_until=0, updated=? WHERE account=? AND op_id=? AND owner=?")
         .run(plan.id, nowIso(), accountId, operationId, owner);
       if (done.changes === 0) return { ok: false, errorCode: 'IMPORT_FENCED', operationId };
-      // The plan may have been committed before a revocation that happened while the
-      // plan response was pending. Preserve it, but never return its task id.
-      if (!targetAuthorized()) return { ok: false, errorCode: 'TARGET_REVOKED' };
       return { ok: true, taskId: taskIdFor(room, plan.id), operationId, duplicate: false };
     }
     // No plan references the source: compensate exactly the messages written above.
+    if (typeof beforeCompensation === 'function') await beforeCompensation();
     try {
       if (env.CINDY_HOST_IMPORT_FAIL_CLEANUP === '1') throw new Error('injected cleanup failure');
       database.exec('BEGIN IMMEDIATE');
@@ -284,6 +352,10 @@ export async function runImport({ databasePath, accountId, actorName, package: v
           .run(latePlan.id, nowIso(), accountId, operationId, owner);
         database.exec('COMMIT');
         if (adopted.changes === 0) return { ok: false, errorCode: 'IMPORT_FENCED', operationId };
+        if (!targetAuthorized()) return { ok: false, errorCode: 'TARGET_REVOKED' };
+        if (!(await linkMessageMedia(JSON.stringify(inserted))))
+          return { ok: false, errorCode: 'IMPORT_LINK_FAILED', operationId };
+        if (typeof afterLink === 'function') await afterLink();
         if (!targetAuthorized()) return { ok: false, errorCode: 'TARGET_REVOKED' };
         return { ok: true, taskId: taskIdFor(room, latePlan.id), operationId, duplicate: true };
       }
@@ -301,6 +373,7 @@ export async function runImport({ databasePath, accountId, actorName, package: v
       return { ok: false, errorCode: 'IMPORT_CLEANUP_FAILED', operationId };
     }
   } catch (error) {
+    console.error('runImport failed', error);
     return { ok: false, errorCode: 'IMPORT_FAILED', operationId };
   } finally {
     database.close();

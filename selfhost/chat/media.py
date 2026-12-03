@@ -239,10 +239,29 @@ def install_media(app, store, objects=None):
         finally:
             body.close()
 
+    async def link(request):
+        room, media_id = request.match_info["room"],request.match_info["media"]
+        check(request.content_type == "application/json","INVALID_CONTENT_TYPE",415)
+        try:
+            body = await request.json()
+        except (ValueError,UnicodeError,RecursionError):
+            raise ApiError(400,"INVALID_JSON") from None
+        check(isinstance(body,dict) and set(body) == {"operationId"})
+        string(body["operationId"],200)
+        with store.transaction(True):
+            actor = auth(request,room)
+            store.require_active_room(room)
+            row = store.media.get(room,media_id)
+            check(row["actor"] == actor,"FORBIDDEN",403)
+            check(row["op"] == body["operationId"],"OPERATION_CONFLICT",409)
+            store.media.attach(room,actor,{"type":"media","mediaId":media_id})
+        return web.json_response({"id":media_id},headers={"Cache-Control":"no-store"})
+
     path = "/v1/conversations/{room}/media"
     app.router.add_post(path,metadata)
     app.router.add_get(path+"/{media}",metadata,allow_head=False)
     app.router.add_post(path+"/{media}/complete",metadata)
+    app.router.add_post(path+"/{media}/link",link)
     app.router.add_get("/selfhost/media/{room}/{media}",download)
 
 

@@ -87,3 +87,74 @@ loopback 回环和合成账号；不做物理双机或生产发布。真实/合�
 ## 集成版本资产一致性
 
 新运行文件清单版本（v2）同时携带所有 Host 自托管适配器。装配和启动前必须核对外置 checkout 与当前安装包中的适配器字节一致、源码提交和链接来源一致、所有指定文件摘要完整。旧装配缺少新增摘要时需要重新装配；源码或资产发生变化必须重新验证。资产变化不会阻止已运行实例的状态查询和停止。此清单核验的是列出的文件和 renderer assets，不是对整个外置依赖树的签名或可信执行证明。
+
+## 6. 离线资产附包（preview.6）
+
+为进一步减少对外部 renderer/Host 构建目录的依赖，可从已存在的 task-ui 资产构建一个
+独立的、可校验的资产附包。它包含 renderer 构建产物、Host/desktop 运行源码、
+desktop resources、packages 源码和许可证；不包含 node_modules、Claude 闭源二进制、
+profile、凭据或测试证据。
+
+```sh
+python selfhost/deploy/preview_original_web.py bundle-build \
+  --assets /path/to/original-web-checkout \
+  --adapter-source /path/on/data3/preview4/current \
+  --source-commit <assets-commit> \
+  --package-version 0.1.0-preview.6 \
+  --version 0.1.0-preview.6+web-assets \
+  --output /path/on/data3/jobs/release/<candidate>/aindy-original-web-assets-0.1.0-preview.6+web-assets.tar.gz \
+  --json
+```
+
+`--adapter-source` 把安装包中的 Host 适配器字节写入附包；当外部资产 checkout 的
+适配器已经变化时，仍能生成与当前 preview.6 包严格匹配的资产附包。附包 manifest
+记录 packageVersion、完整 40 位 assets source commit、适配器来源 commit、文件
+SHA-256/mode 和许可证。构建会排除 `node_modules`、测试目录/文件、`.env`、密钥、
+数据库、日志及其他私有文件。相同输入重复构建必须得到相同归档 SHA-256；本轮修正
+候选为 155,570,591 字节、13,243 个文件、SHA-256
+`7cdd74bef58634728c98360e9474c5685b565eb1cee74767b6ce8b37f6c2764f`
+（旧归档保留只读，不覆盖）。
+
+```sh
+python selfhost/deploy/preview_original_web.py bundle-verify --archive ... --json
+python selfhost/deploy/preview_original_web.py install-assets \
+  --archive ... --root /path/on/data3/preview4 \
+  --node-modules /path/to/existing/node_modules --json
+python selfhost/deploy/preview_original_web.py assemble \
+  --root /path/on/data3/preview4 --assets /path/on/data3/preview4/original-web-assets \
+  --node-modules /path/to/existing/node_modules \
+  --harness /path/to/external/claude --json
+```
+
+`bundle-verify` 是对归档的完整校验，不只逐条读取 manifest：它要求顶层目录与版本
+精确匹配，成员集合恰好等于顶层目录、manifest、SHA256SUMS 和 manifest 记录的
+文件（额外成员、缺失成员、重复 tar 成员均拒绝）；拒绝重复/绝对/反斜杠/`..`
+路径；要求每个 tar 成员是普通文件且 mode 与 manifest 一致；要求 manifest 和
+SHA256SUMS 本身为 0644；校验每个文件 SHA-256、manifest 哈希和 SHA256SUMS
+的精确键集合（无重复、无多余、无遗漏）；并要求 `sourceCommit`、
+`adapterSourceCommit` 为真实 commit。`install-assets` 还要求适配器 commit 与当前
+安装包 manifest 的 `source.commit` 一致，版本一致后才开始原子解包；任何失败会
+清理临时目录，旧 `current`、profile 和已有资产不变。安装完成、`assemble` 和
+`verify` 还会对已安装资产树逐文件核对大小、SHA-256 和 mode（本候选 13,243 个
+文件），不只核对 19 项适配器。
+
+可复跑反例（额外无害成员、重复 manifest 记录、篡改 mode、错误 SHA256SUMS、
+非法路径、缺失成员、commit 篡改、版本/适配器不匹配和安装失败清理）：
+
+```sh
+python selfhost/tests/preview_original_web_bundle_test.py
+```
+
+对于 bundle 模式，`assemble` 直接使用已安装资产目录作为 `--repo`（不另建
+symlink 森林），只把外部 `node_modules` 和 Claude harness 链接进来；这减少对
+外部 renderer/Host checkout 的运行依赖，但 Node 运行时依赖和原生 Claude 仍需
+操作员提供，不能称为独立二进制包。旧 preview.6 附包（更短的 source commit、
+未记录适配器 commit）不再通过新的严格校验；它作为已发布归档保持不变，需重新
+构建/安装修正版附包。
+
+## 7. 真实模式边界补充
+
+资产附包的真实 Chromium 验收仍使用合成 profile、回环 SMTP 和已授权
+`tencent-cloud/deepseek-v4.1-flash-1017[1m]`；真实任务通过原版页面点名真实伙伴并
+读取 DeepSeek 回复，刷新后仍可见。未验证原版 renderer 重建、物理双机、完整
+安装包联网行为或生产发布。配对码和 SMTP 验证码不出现在证据文件中。

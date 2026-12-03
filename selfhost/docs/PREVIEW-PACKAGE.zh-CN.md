@@ -204,6 +204,8 @@ Host 适配器等必要文件。缺失文件可用同版本可信归档修复；
 Host/Web 适配器和 SQLite 数据格式保持不变。包内只增加版本/哈希清单和来源
 元数据，不改变服务 API 或登录协议。
 
+离线资产附包的构建、校验、安装和独立启动见[原版 Web 装配指南](PREVIEW-ORIGINAL-WEB.zh-CN.md)。
+
 原版 Web renderer 的现成资产装配、摘要核对和独立启动见[原版 Web 装配指南](PREVIEW-ORIGINAL-WEB.zh-CN.md)。
 
 后续 history/import 模块的打包依赖检查见[依赖检查方案](PREVIEW-DEPENDENCIES.zh-CN.md)。

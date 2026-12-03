@@ -76,3 +76,7 @@ Web 同源媒体代理不采用上传者声明的 `type` 生成响应头：仅 `
 `/media/{id}/link`；该路由核对上传时 reservation 的 `operationId`，Host 从同一 SQLite
 媒体记录读取该值。中断、计划失败、导入中撤权、同包并发或 link 故障都不会留下
 `linked=1` 但无消息引用的媒体；link 故障后同一包重试会修复已提交消息的关联。
+
+关联完成后、返回任何成功或旧 taskId 之前会再次复核目标成员资格；最后一次 link 返回后发生的撤权
+返回 `TARGET_REVOKED`，不会把旧任务视为成功。合成反例通过真实群成员移除和 SQLite/SeaweedFS 导入运行，
+并断言已关联媒体都有消息引用。

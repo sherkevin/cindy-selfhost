@@ -68,7 +68,7 @@ export function deleteImportMessages(database, room, ids) {
  * @param {NodeJS.ProcessEnv} [input.env]
  */
 export async function runImport({ databasePath, accountId, actorName, package: value,
-  target, createPlan, uploadAttachment, linkAttachment, env = process.env }) {
+  target, createPlan, uploadAttachment, linkAttachment, afterLink, env = process.env }) {
   const invalid = validateImportPackage(value);
   if (invalid) return { ok: false, errorCode: invalid };
   const canonical = canonicalImportPackage(value);
@@ -170,6 +170,8 @@ export async function runImport({ databasePath, accountId, actorName, package: v
         if (!targetAuthorized()) return { ok: false, errorCode: 'TARGET_REVOKED' };
         if (!(await linkMessageMedia(existing.message_ids)))
           return { ok: false, errorCode: 'IMPORT_LINK_FAILED', operationId: existing.op_id };
+        if (typeof afterLink === 'function') await afterLink();
+        if (!targetAuthorized()) return { ok: false, errorCode: 'TARGET_REVOKED' };
         if (existing.state !== 'done') {
           const adopt = database.prepare("UPDATE web_task_imports SET state='done', plan_id=?, error=NULL, lease_until=0, updated=? WHERE account=? AND op_id=? AND owner=?")
             .run(plan.id, nowIso(), accountId, existing.op_id, existing.owner);
@@ -281,6 +283,8 @@ export async function runImport({ databasePath, accountId, actorName, package: v
           if (!targetAuthorized()) return { ok: false, errorCode: 'TARGET_REVOKED' };
           if (!(await linkMessageMedia(raced.message_ids)))
             return { ok: false, errorCode: 'IMPORT_LINK_FAILED', operationId: raced.op_id };
+          if (typeof afterLink === 'function') await afterLink();
+          if (!targetAuthorized()) return { ok: false, errorCode: 'TARGET_REVOKED' };
           return { ok: true, taskId: taskIdFor(room, plan.id), duplicate: true,
                    operationId: raced.op_id };
         }
@@ -321,6 +325,10 @@ export async function runImport({ databasePath, accountId, actorName, package: v
       if (!targetAuthorized()) return { ok: false, errorCode: 'TARGET_REVOKED' };
       if (!(await linkMedia(preuploaded.flat().map((block) => block.mediaId))))
         return { ok: false, errorCode: 'IMPORT_LINK_FAILED', operationId };
+      if (typeof afterLink === 'function') await afterLink();
+      // Re-check the target after the last asynchronous link: a revocation that
+      // landed while the final link was in flight must not return the old task id.
+      if (!targetAuthorized()) return { ok: false, errorCode: 'TARGET_REVOKED' };
       const done = database.prepare("UPDATE web_task_imports SET state='done', plan_id=?, error=NULL, lease_until=0, updated=? WHERE account=? AND op_id=? AND owner=?")
         .run(plan.id, nowIso(), accountId, operationId, owner);
       if (done.changes === 0) return { ok: false, errorCode: 'IMPORT_FENCED', operationId };
@@ -345,6 +353,8 @@ export async function runImport({ databasePath, accountId, actorName, package: v
         if (!targetAuthorized()) return { ok: false, errorCode: 'TARGET_REVOKED' };
         if (!(await linkMessageMedia(JSON.stringify(inserted))))
           return { ok: false, errorCode: 'IMPORT_LINK_FAILED', operationId };
+        if (typeof afterLink === 'function') await afterLink();
+        if (!targetAuthorized()) return { ok: false, errorCode: 'TARGET_REVOKED' };
         return { ok: true, taskId: taskIdFor(room, latePlan.id), operationId, duplicate: true };
       }
       deleteImportMessages(database, room, inserted);

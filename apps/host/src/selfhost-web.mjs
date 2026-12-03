@@ -342,6 +342,14 @@ export function createSelfhostWeb(
               await request('/v1/conversations/' + encodeURIComponent(target.id) + '/media/'
                 + mediaId + '/link', 'POST', { operationId });
             },
+            // Synthetic race used by the import acceptance: the last link has just
+            // returned, then the target bot membership disappears before final recheck.
+            afterLink: async () => {
+              if (process.env.CINDY_HOST_IMPORT_REVOKE_AFTER_LINK !== '1') return;
+              await request('/v1/conversations/' + encodeURIComponent(target.id) + '/members',
+                'POST', { operationId: 'import-race:' + randomUUID(),
+                  actorId: bot.actorId, action: 'remove' });
+            },
             env: process.env,
           });
         } catch (error) {

@@ -190,3 +190,29 @@ test('revocation before the plan commits leaves media unlinked', async () => {
   assert.equal(linkedCount(file), 0);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('revocation after the last link cannot return the old task id', async () => {
+  const { dir, file, pack } = importFixture();
+  const result = await runImport({
+    databasePath: file, accountId: 'owner', actorName: 'Owner', package: pack,
+    target: { room: 'room-1', botId: 'bot', name: 'Attachments' },
+    createPlan: async () => ({ id: 'created-plan' }),
+    uploadAttachment: async () => mediaId,
+    linkAttachment: async (id) => { await setLinked(file, id); },
+    afterLink: async () => {
+      const database = new DatabaseSync(file);
+      database.prepare('DELETE FROM members WHERE room=? AND actor=?').run('room-1', 'bot');
+      database.close();
+    },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.errorCode, 'TARGET_REVOKED');
+  assert.equal(result.taskId, undefined);
+  const check = new DatabaseSync(file, { readOnly: true });
+  const bodies = check.prepare('SELECT body FROM messages WHERE room=?').all('room-1').map((row) => row.body);
+  const linked = check.prepare('SELECT id FROM chat_media WHERE linked=1').all();
+  check.close();
+  assert.equal(linked.length, 1);
+  assert.ok(bodies.some((body) => body.includes(mediaId)));
+  fs.rmSync(dir, { recursive: true, force: true });
+});

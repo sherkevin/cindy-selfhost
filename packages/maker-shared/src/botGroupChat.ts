@@ -591,7 +591,7 @@ export type BotGroupPlanStatus =
   | 'stopped'
   | 'dismissed'
   | 'superseded';
-export type BotGroupPlanStepStatus = 'pending' | 'running' | 'done' | 'failed' | 'skipped';
+export type BotGroupPlanStepStatus = 'pending' | 'running' | 'done' | 'failed' | 'skipped' | 'cancelled';
 
 export interface BotGroupPlanStepView {
   /** Owner-scoped control, independent of the group's management role. */

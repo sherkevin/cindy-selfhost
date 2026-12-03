@@ -1,0 +1,77 @@
+{
+  "date": "2026-12-03",
+  "package": "S03 normal task-list entry and product Host browser acceptance",
+  "baseline": "44b81b5b23ea225689f91365d2a2c8f17b3715bf",
+  "previousCandidate": "8d66cfdf514078d36771d2f7beef038f20a4df32",
+  "controllerFinding": "the task-button page had to be reached from the normal original Web/Host task list or task detail; a hand-typed /runtime-control URL was not accepted",
+  "changes": [
+    "removed the dedicated /runtime-control page and route",
+    "added inline pause/resume/stop/interject/reopen controls to each task row in the real preview Host task list; only tasks owned by the account's partners show them",
+    "interject posts a planComment on the task's plan; reopen sends a normal mention message; no dedicated control API was added",
+    "the product test logs in from the normal root page, clicks the visible group row and task-row controls, submits seven interjections, resumes, reopens, pauses and stops",
+    "screenshots are captured at paused, completed and stopped states"
+  ],
+  "tests": {
+    "productTaskList": {
+      "module": "test_runtime_control_product",
+      "tests": 1,
+      "passed": 1,
+      "seconds": 63.292,
+      "exitCode": 0
+    },
+    "convergence": {
+      "module": "test_runtime_partner_convergence",
+      "tests": 8,
+      "passed": 8,
+      "seconds": 208.465,
+      "exitCode": 0
+    },
+    "executor": {
+      "module": "test_runtime_executor_control",
+      "tests": 1,
+      "passed": 1,
+      "seconds": 69.047,
+      "exitCode": 0
+    },
+    "queueRunner": {
+      "modules": ["test_runner_api", "test_work_control", "test_plans"],
+      "tests": 33,
+      "passed": 33,
+      "seconds": 406.596,
+      "exitCode": 0
+    }
+  },
+  "acceptance": {
+    "G1": {
+      "entry": "normal root / -> pairing-code login -> visible group row -> task row controls; no runtime-control URL",
+      "binding": "controls render only for tasks whose bot is in the account's partners",
+      "sevenInterjections": "the browser submits seven plan interjections in one running turn; the server batches/delivers them and the answer contains INTERJECTION_SEEN",
+      "status": "running (paused) -> completed -> running -> cancelled"
+    },
+    "G2": {
+      "browser": "real headless Chromium against the real preview Host and chat service",
+      "reuse": "existing executionControl/planComment/send group-adapter actions; no new dedicated control API",
+      "isolation": "task-ui media/history logic and worktree untouched; public preview UI change is a separate commit"
+    },
+    "G3": {
+      "artifacts": "three non-empty screenshots under data3; Node 24 syntax checks pass; no package/requirements dependency changes",
+      "t02": "existing T02 test retained and not re-run in bulk",
+      "clean": "commits remain local, no push, no matrix change, no official service restart"
+    }
+  },
+  "evidence": {
+    "productLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t25-product.log",
+    "pausedScreenshot": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t25-product-evidence/shots/paused.png",
+    "completedScreenshot": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t25-product-evidence/shots/completed.png",
+    "stoppedScreenshot": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t25-product-evidence/shots/stopped.png",
+    "convergenceLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t24-convergence.log",
+    "executorLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t24-executor.log",
+    "queueLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t24-queue.log"
+  },
+  "notRun": [
+    "original task-ui Desktop/Mobile renderer; the preview Host is the product entry for this seat",
+    "C07 two engines on independent machines and T09 second machine/phone",
+    "the controller-owned two-hour endurance run (endurance-r2 untouched)"
+  ],
+  "boundary": "Synthetic accounts, repository and SQLite under data3. The product Host and Chromium are real; the native CLI is a synthetic sleeping program, no model/provider quota is used. task-ui media/history logic is untouched. The preview UI public change is separate from the S03 core commit."
+}

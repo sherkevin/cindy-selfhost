@@ -691,7 +691,8 @@ const server = createServer(async (request, response) => {
       const body = await jsonBody(request);
       const action = body.action;
       const args = body.args ?? [];
-      if (!['groups', 'group', 'send', 'read'].includes(action) || !Array.isArray(args) || args.length > 3) {
+      if (!['groups', 'group', 'send', 'read', 'executionControl', 'planComment'].includes(action)
+        || !Array.isArray(args) || args.length > 3) {
         send(response, 400, { ok: false, error: { code: 'UNSUPPORTED_ACTION' } });
         return;
       }

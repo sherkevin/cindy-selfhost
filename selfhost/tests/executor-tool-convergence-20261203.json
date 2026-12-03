@@ -1,0 +1,97 @@
+{
+  "date": "2026-12-03",
+  "package": "S03 executor control closure on official baseline 44b81b5b (preview.6 plus durable-reply fix)",
+  "baseline": "44b81b5b23ea225689f91365d2a2c8f17b3715bf",
+  "previousAgentCommit": "412ffc83d2e458f1150e6ef3b13788812703fd7c",
+  "integration": "normal git merge of 44b81b5b into codex/aindy-agent-13-2ddd; 412ffc83 content retained; no other worktree touched",
+  "controllerFinding": "work_queue reclaim cleared paused; the executor test expected an answer before resume; prior=ready bypassed pause and complete had no server paused guard; heartbeat took every later room message and advanced marker/handled before delivery",
+  "changes": [
+    "lease reclaim (GroupWork.start) preserves paused=1; only an explicit resume clears it",
+    "server rejects complete with 409 EXECUTION_PAUSED while paused; stop/stopping remains priority",
+    "text_runner waits while a claimed/reclaimed work is paused before prior-ready or model work; complete retries only after resume; paused answers never post without resume",
+    "interjections are scoped: plan notes of this plan/position only; normal turns require the same lane, the same requester and a mention of this companion",
+    "delivery no longer advances interjection_seq or marks plan notes handled; the runner acknowledges handled ids and the server then advances the cursor",
+    "runner jobs persist acknowledged interjection ids; duplicate delivery is acknowledged without another native call; batches are capped at five and unacknowledged notes remain deliverable",
+    "new tests: pause/commit race, scoped/acked/batched interjection, revoke while paused; executor restart now asserts no output before resume",
+    "T02 work remains as committed in 412ffc83 and was not re-run in bulk"
+  ],
+  "tests": {
+    "executor": {
+      "module": "test_runtime_executor_control",
+      "tests": 1,
+      "passed": 1,
+      "seconds": 40.12
+    },
+    "convergence": {
+      "module": "test_runtime_partner_convergence",
+      "tests": 6,
+      "passed": 6,
+      "seconds": 55.798
+    },
+    "queueRunner": {
+      "modules": [
+        "test_runner_api",
+        "test_work_control",
+        "test_plans",
+        "test_work_queue",
+        "test_owned_running_stop",
+        "test_owned_queue_skip"
+      ],
+      "tests": 76,
+      "passed": 76,
+      "seconds": 761.473
+    },
+    "runnerText": {
+      "module": "test_runner_text",
+      "tests": 8,
+      "passed": 8,
+      "seconds": 0.006
+    },
+    "contractGroup": {
+      "modules": [
+        "test_contract",
+        "test_group_management"
+      ],
+      "tests": 13,
+      "passed": 13,
+      "seconds": 104.797
+    }
+  },
+  "acceptance": {
+    "G1": {
+      "pause": "a running turn holds the paid answer; the execution view shows status running and paused true; no message is posted",
+      "leaseReclaim": "after killing the paused runner and expiring its lease, the same work id is reclaimed with paused=1; the new runner makes no native call and posts nothing until resume; resume then posts the stored answer",
+      "explicitResume": "only POST action=resume clears paused and allows the held answer to be published",
+      "serverRace": "complete while paused returns 409 EXECUTION_PAUSED; resume then completes",
+      "stop": "stop while paused cancels and posts nothing; a new requirement reopens work",
+      "revoke": "setting group access none while paused cancels the execution; a late complete is refused and no answer appears"
+    },
+    "G2": {
+      "scope": "a message naming another companion is not injected into this plan step; only the plan/position notes are delivered",
+      "authorization": "another account cannot add a note to the plan (403)",
+      "ack": "the same note is delivered again until acknowledged; acknowledgement then stops redelivery",
+      "batch": "six notes yield five, then one after acknowledgement; unacknowledged notes are not marked handled",
+      "status": "execution view exposes paused and status consistently for the control UI; the desktop/mobile button surface remains task-ui"
+    },
+    "G3": {
+      "regressions": "queue/runner 76/76, runner text 8/8, contract/group 13/13, convergence 6/6, executor 1/1",
+      "t02": "the 412ffc83 T02 test is preserved; commit still contains it; not rerun as a bulk suite",
+      "clean": "candidate committed locally, no push, no matrix change"
+    }
+  },
+  "evidence": {
+    "executorLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t22-g1-executor.log",
+    "executorState": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t22-executor-final2",
+    "convergenceLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t22-g2-convergence.log",
+    "queueLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t22-queue-regression.log",
+    "runnerTextLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t22-g3-runner-text.log",
+    "groupLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t22-g3-group.log"
+  },
+  "notRun": [
+    "original desktop/mobile task-control buttons (task-ui owns the UI; the service state/control contract is verified)",
+    "C07 two real engines on independent machines",
+    "T09 second execution machine and phone viewing",
+    "the controller-owned two-hour endurance run (endurance-r2 untouched)"
+  ],
+  "boundary": "Synthetic accounts, rooms, repository and SQLite under data3. The executor test uses a real text_runner process, HTTP service, queue, leases and Git, with a synthetic sleeping native CLI; it does not call a real model or consume provider quota. The desktop/mobile button UI, authorization-card UI, second engine, second machine and endurance are external seats/gates and were not modified or restarted."
+}

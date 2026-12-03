@@ -87,7 +87,7 @@ function StepLead({ plan, step, index }: { plan: BotGroupPlanView; step: BotGrou
     // Same running mark as the group speaking row (DESIGN.md §2 Thinking Orange).
     return <Sparkles size={15} aria-hidden className="text-[var(--status-bar-accent)]" />;
   }
-  if (step.status === 'failed') {
+  if (step.status === 'failed' || state === 'cancelled') {
     return <CircleAlert size={16} aria-hidden className="text-[var(--error-fg)]" />;
   }
   return (
@@ -105,6 +105,7 @@ const STEP_STATUS_KEYS: Partial<Record<ReturnType<typeof botGroupPlanStepState>,
   done: 'bots.groupChat.plan.stepDone',
   running: 'bots.groupChat.plan.stepRunning',
   failed: 'bots.groupChat.plan.stepFailed',
+  cancelled: 'bots.groupChat.task.state.cancelled',
 };
 /** A discussion's turns are spoken, not done. */
 const TALK_STATUS_KEYS: Partial<Record<ReturnType<typeof botGroupPlanStepState>, string>> = {
@@ -330,9 +331,10 @@ export function BotGroupPlanCard({
     const current = plan.steps.find(step => step.position === plan.currentStep);
     const progress = finalNote ? t(finalNote)
       : plan.status === 'done' ? t('bots.groupChat.plan.queueEnded')
-      : plan.status === 'waiting' ? t(current?.status === 'failed' ? 'bots.groupChat.plan.stepFailed' : 'bots.groupChat.plan.queueWaiting')
+      : plan.status === 'waiting' ? t(current?.status === 'failed' ? 'bots.groupChat.plan.stepFailed'
+        : current?.status === 'cancelled' ? 'bots.groupChat.task.state.cancelled' : 'bots.groupChat.plan.queueWaiting')
       : current ? `${t(TALK_STATUS_KEYS[botGroupPlanStepState(plan, current)] ?? 'bots.groupChat.plan.talkPending')} · ${current.position + 1} / ${plan.steps.length}` : '';
-    return <div data-testid="bot-group-plan" data-plan-status={plan.status} data-plan-kind="talk"
+    return <div data-testid="bot-group-plan" data-plan-id={plan.id} data-plan-status={plan.status} data-plan-kind="talk"
       className="bot-group-talk-card w-full max-w-[720px] min-w-0 rounded-xl border border-[var(--border-default)] bg-[var(--surface-elevated)] px-3.5 py-2.5">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <Circle size={16} aria-hidden className="shrink-0 text-[var(--text-tertiary)]" />
@@ -372,7 +374,7 @@ export function BotGroupPlanCard({
     </div>;
   }
   return (
-    <div data-testid="bot-group-plan" data-plan-status={plan.status} data-plan-kind={plan.kind} className="flex min-w-0 flex-col">
+    <div data-testid="bot-group-plan" data-plan-id={plan.id} data-plan-status={plan.status} data-plan-kind={plan.kind} className="flex min-w-0 flex-col">
       <p className="min-w-0 text-15 font-normal leading-[1.6] text-[var(--msg-assistant-text)]">
           {t('bots.groupChat.plan.intro', { count: plan.steps.length })}
       </p>

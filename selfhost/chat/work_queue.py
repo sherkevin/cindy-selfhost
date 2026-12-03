@@ -1,4 +1,5 @@
 """Durable, text-only execution delivery. The caller owns the SQLite transaction."""
+import hashlib
 import json
 import time
 
@@ -15,6 +16,8 @@ WORK_TABLE = """CREATE TABLE IF NOT EXISTS group_work (
     mask_owner TEXT REFERENCES actors(id), mask_kind TEXT,
     plan TEXT NOT NULL DEFAULT '', plan_step INTEGER NOT NULL DEFAULT -1,
     round TEXT NOT NULL DEFAULT '', circle INTEGER NOT NULL DEFAULT 0,
+    paused INTEGER NOT NULL DEFAULT 0, interjection_seq INTEGER NOT NULL DEFAULT 0,
+    interjection_delivered TEXT NOT NULL DEFAULT '[]', interjection_scan INTEGER NOT NULL DEFAULT 0,
     UNIQUE (bot,source,plan,plan_step,round,circle)
 );
 """
@@ -71,6 +74,8 @@ def view(row, access=("chat", 1)):
         # A stand-in speaks for its own person, so the group grant of a member never applies to it.
         result.update({"mask_owner_id": row["mask_owner"], "mask_kind": row["mask_kind"],
                        "access_mode": "owner", "access_revision": 1})
+    if "paused" in row.keys():
+        result["paused"] = bool(row["paused"])
     if row["plan"]:
         # A plan step: the runner reads the plan and serves that one step.
         result.update({"plan_id": row["plan"], "plan_step": row["plan_step"]})
@@ -98,6 +103,13 @@ class GroupWork:
             if name not in columns:
                 self.db.execute(f"ALTER TABLE group_work ADD COLUMN {name} {kind}")
         for name, kind in (("plan", "TEXT NOT NULL DEFAULT ''"), ("plan_step", "INTEGER NOT NULL DEFAULT -1")):
+            if name not in columns:
+                self.db.execute(f"ALTER TABLE group_work ADD COLUMN {name} {kind}")
+                columns.add(name)
+        for name, kind in (("paused", "INTEGER NOT NULL DEFAULT 0"),
+                           ("interjection_seq", "INTEGER NOT NULL DEFAULT 0"),
+                           ("interjection_delivered", "TEXT NOT NULL DEFAULT '[]'"),
+                           ("interjection_scan", "INTEGER NOT NULL DEFAULT 0")):
             if name not in columns:
                 self.db.execute(f"ALTER TABLE group_work ADD COLUMN {name} {kind}")
                 columns.add(name)
@@ -530,8 +542,8 @@ class GroupWork:
 
     def requeue(self, work, room, bot):
         """Put a failed plan step's execution back in the queue for a retry."""
-        self.db.execute("""UPDATE group_work SET status='queued',executor=NULL,expires=NULL,updated=?
-            WHERE id=?""", (now(), work))
+        self.db.execute("""UPDATE group_work SET status='queued',executor=NULL,expires=NULL,updated=?,
+            paused=0 WHERE id=?""", (now(), work))
         self.notify(room, bot, work, "queued")
 
     def enqueue_mask(self, room, message, human, bot):
@@ -663,6 +675,7 @@ class GroupWork:
     def start(self, row, executor, device=None):
         if self.milestones:
             self.milestones.charge(row["id"])
+        # Reclaim keeps the pause flag: a lease takeover must not publish a held turn.
         self.db.execute("""UPDATE group_work SET status='running',epoch=epoch+1,executor=?,device=?,
             expires=?,updated=? WHERE id=?""",
             (executor, device, self.clock()+LEASE_SECONDS, now(), row["id"]))
@@ -793,6 +806,97 @@ class GroupWork:
         return [view(r, self.store.access(r["room"], r["bot"])) for r in self.db.execute("""SELECT * FROM group_work WHERE room=?
             ORDER BY (status IN ('running','queued','stopping')) DESC, rowid DESC LIMIT 100""", (room,))]
 
+    def _interjection_item(self, row, message_row):
+        """One message if it belongs to this turn under the current scope."""
+        try:
+            message = json.loads(message_row["body"])
+        except (ValueError, TypeError):
+            return None
+        if message.get("deleted"):
+            return None
+        if row["plan"] == "":
+            # Only the person who opened this turn may interject, in this lane, by
+            # naming this companion. Another task's message never enters this turn.
+            if (message.get("authorId") != row["requested_by"]
+                    or row["bot"] not in (message.get("mentions") or [])
+                    or (message.get("threadRootId") or "") != row["lane"]):
+                return None
+        text = "\n".join(
+            part["text"] for part in message.get("content", [])
+            if part.get("type") == "text" and isinstance(part.get("text"), str))
+        if not text.strip():
+            return None
+        return {"id": message_row["id"], "seq": int(message_row["seq"]), "text": text[:4000]}
+
+    def interjections(self, row, limit=5):
+        """Authorized operator words for this turn, with bounded scan and persisted delivery.
+
+        Delivered ids stay in interjection_delivered until acknowledged; the scan cursor lets
+        an unrelated run of messages be paged past (up to 500 per heartbeat) without ever
+        starving a later authorized note. The scan cursor never passes an unprocessed message.
+        """
+        try:
+            delivered_ids = [str(item) for item in json.loads(row["interjection_delivered"] or "[]")][:200]
+        except (ValueError, TypeError):
+            delivered_ids = []
+        items, known = [], set()
+        if delivered_ids:
+            marks = ",".join("?" for _ in delivered_ids)
+            for message_row in self.db.execute(
+                f"SELECT id,seq,body FROM messages WHERE room=? AND id IN ({marks}) ORDER BY seq",
+                (row["room"], *delivered_ids),
+            ).fetchall():
+                item = self._interjection_item(row, message_row)
+                if item is not None:
+                    items.append(item)
+                    known.add(item["id"])
+        scan = max(int(row["interjection_scan"]), int(row["interjection_seq"]), int(row["seq"]))
+        if len(items) < limit:
+            if row["plan"]:
+                rows = self.db.execute(
+                    """SELECT m.id,m.seq,m.body FROM group_plan_notes n
+                       JOIN messages m ON m.id=n.message
+                       WHERE n.plan=? AND n.position=? AND n.during_turn=1 AND n.handled=0
+                       ORDER BY m.seq LIMIT 50""",
+                    (row["plan"], row["plan_step"]),
+                ).fetchall()
+                for message_row in rows:
+                    item = self._interjection_item(row, message_row)
+                    if item is None or item["id"] in known:
+                        continue
+                    items.append(item)
+                    known.add(item["id"])
+                    if len(items) >= limit:
+                        break
+            else:
+                scanned = 0
+                while len(items) < limit and scanned < 500:
+                    page = self.db.execute(
+                        """SELECT id,seq,body FROM messages WHERE room=? AND seq>?
+                           ORDER BY seq LIMIT 50""",
+                        (row["room"], scan),
+                    ).fetchall()
+                    if not page:
+                        break
+                    for message_row in page:
+                        scanned += 1
+                        scan = int(message_row["seq"])
+                        item = self._interjection_item(row, message_row)
+                        if item is None or item["id"] in known:
+                            continue
+                        items.append(item)
+                        known.add(item["id"])
+                        if len(items) >= limit:
+                            break
+                    if len(page) < 50:
+                        break
+        # All delivered but unacknowledged ids remain; acknowledged ids are removed by ack.
+        self.db.execute(
+            "UPDATE group_work SET interjection_delivered=?,interjection_scan=? WHERE id=?",
+            (json.dumps(sorted(known)), scan, row["id"]),
+        )
+        return items[:limit]
+
     def stop(self, room, user, actor, work, body, run_epoch):
         """A person ends one run of a companion in this group.
 
@@ -806,7 +910,9 @@ class GroupWork:
         """
         check(actor == user, "ROLE_REQUIRED", 403)
         self.store.role(room, user)
-        check(isinstance(body, dict) and body.get("action") == "stop", "UNSUPPORTED_ACTION")
+        check(isinstance(body, dict) and body.get("action") in ("stop", "pause", "resume"),
+              "UNSUPPORTED_ACTION")
+        action = body["action"]
         row = self.db.execute("SELECT * FROM group_work WHERE id=? AND room=?", (work, room)).fetchone()
         check(row, "EXECUTION_NOT_FOUND", 404)
         bot = self.store.actor(row["bot"])
@@ -817,6 +923,18 @@ class GroupWork:
         check(allowed, "ROLE_REQUIRED", 403)
         self.settle_stopping(work)
         row = self.db.execute("SELECT * FROM group_work WHERE id=?", (work,)).fetchone()
+        if action in ("pause", "resume"):
+            check(row["status"] == "running", "INVALID_STATE", 409)
+            expected = row["epoch"]
+            if run_epoch is not None:
+                check(run_epoch == expected, "RUN_EPOCH_CONFLICT", 409, {"runEpoch": expected})
+            wanted = 1 if action == "pause" else 0
+            if bool(row["paused"]) != bool(wanted):
+                self.db.execute("UPDATE group_work SET paused=?,updated=? WHERE id=?",
+                                (wanted, now(), work))
+                self.notify(room, row["bot"], work, "running")
+            row = self.db.execute("SELECT * FROM group_work WHERE id=?", (work,)).fetchone()
+            return {"execution": view(row, self.store.access(room, row["bot"]))}
         if row["status"] in ("stopping", "succeeded", "failed", "cancelled"):
             # Already asked for, or already settled: stopping again changes nothing.
             return {"execution": view(row, self.store.access(room, row["bot"]))}
@@ -884,9 +1002,67 @@ class GroupWork:
         if action == "heartbeat":
             self.db.execute("UPDATE group_work SET expires=?,updated=? WHERE id=?",
                             (self.clock()+LEASE_SECONDS, now(), work))
-            return {}
+            capabilities = body.get("capabilities", [])
+            check(isinstance(capabilities, list)
+                  and all(c in ("pause", "interject") for c in capabilities),
+                  "INVALID_CAPABILITY", 400)
+            acknowledged = body.get("acknowledged", [])
+            check(isinstance(acknowledged, list) and len(acknowledged) <= 50
+                  and all(isinstance(item, str) and 0 < len(item) <= 100 for item in acknowledged)
+                  and (not acknowledged or "interject" in capabilities),
+                  "INVALID_INTERJECTION_ACK", 400)
+            result = {"paused": bool(row["paused"])}
+            if "interject" in capabilities and row["status"] == "running":
+                if acknowledged:
+                    # Only ids actually delivered for this turn may be acknowledged. An
+                    # arbitrary room message, another lane/task or an undelivered id is
+                    # refused without moving any cursor.
+                    try:
+                        delivered_ids = set(json.loads(row["interjection_delivered"] or "[]"))
+                    except (ValueError, TypeError):
+                        delivered_ids = set()
+                    check(set(acknowledged) <= delivered_ids, "INVALID_INTERJECTION_ACK", 400)
+                    marks = ",".join("?" for _ in acknowledged)
+                    seen = self.db.execute(
+                        f"SELECT id,seq FROM messages WHERE room=? AND id IN ({marks})",
+                        (room, *acknowledged),
+                    ).fetchall()
+                    acked = {item["id"]: int(item["seq"]) for item in seen}
+                    remaining = delivered_ids - set(acknowledged)
+                    remaining_seqs = []
+                    if remaining:
+                        marks = ",".join("?" for _ in remaining)
+                        remaining_seqs = [int(item["seq"]) for item in self.db.execute(
+                            f"SELECT seq FROM messages WHERE room=? AND id IN ({marks})",
+                            (room, *remaining),
+                        ).fetchall()]
+                    if remaining_seqs:
+                        # Do not move past an unacknowledged delivered item.
+                        marker = max(int(row["interjection_seq"]), min(remaining_seqs) - 1)
+                    else:
+                        marker = max([int(row["interjection_seq"]), *acked.values()])
+                    self.db.execute(
+                        "UPDATE group_work SET interjection_seq=?,interjection_delivered=?,"
+                        "interjection_scan=MAX(interjection_scan,?) WHERE id=?",
+                        (marker, json.dumps(sorted(remaining)), marker, work))
+                    if row["plan"]:
+                        for message_id in acknowledged:
+                            self.db.execute(
+                                "UPDATE group_plan_notes SET handled=1 WHERE plan=? AND "
+                                "position=? AND message=?",
+                                (row["plan"], row["plan_step"], message_id))
+                    row = self.db.execute(
+                        "SELECT * FROM group_work WHERE id=?", (work,)).fetchone()
+                delivered = self.interjections(row)
+                if delivered:
+                    result["interjections"] = delivered
+            return result
         endings = {"complete":"completed", "fail":"failed", "cancel":"cancelled"}
         check(isinstance(action,str) and action in endings, "UNSUPPORTED_ACTION")
+        if action == "complete":
+            # A pause that raced the final heartbeat still wins: the held answer may not
+            # be published until an explicit resume.
+            check(not row["paused"], "EXECUTION_PAUSED", 409)
         posted_id = None
         if action == "complete" and body.get("content") and self._round_has_room(row):
             message = {"content":body["content"], "mentions":body.get("mentions",[])}

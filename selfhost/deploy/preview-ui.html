@@ -253,17 +253,37 @@
     const bots = (state.group?.members || []).filter((m) => m.actorKind === 'bot');
     $('composeMentions').innerHTML = bots.map((m) => `<label><input type="checkbox" data-mention="${esc(m.actorId)}" ${state.recipients.has(m.actorId) ? 'checked' : ''}> @${esc(m.name)}</label>`).join('') || '<span class="muted">这个群没有伙伴</span>';
   }
+  function taskControls(t) {
+    const owned = (state.partners || []).some((partner) => partner.id === t.bot_id);
+    if (!owned) return '';
+    const buttons = [];
+    if (t.status === 'running' && !t.paused) {
+      buttons.push(`<button data-pause="${esc(t.id)}" data-epoch="${t.epoch}">暂停</button>`);
+    }
+    if (t.paused) {
+      buttons.push(`<button data-resume="${esc(t.id)}" data-epoch="${t.epoch}">恢复</button>`);
+    }
+    if (t.status === 'running' || t.status === 'stopping') {
+      buttons.push(`<button data-stop="${esc(t.id)}" data-epoch="${t.epoch}">停止</button>`);
+    }
+    if (t.plan_id) {
+      buttons.push(`<input data-interject-input="${esc(t.id)}" placeholder="插话"><button data-interject="${esc(t.plan_id)}" data-execution="${esc(t.id)}">发送插话</button>`);
+    }
+    if (t.status === 'cancelled' || t.status === 'completed') {
+      buttons.push(`<button data-reopen="${esc(t.bot_id)}">重开</button>`);
+    }
+    return buttons.length ? `<div class="row">${buttons.join('')}</div>` : '';
+  }
   function renderTasks() {
     const byId = new Map((state.group?.members || []).map((m) => [m.actorId, m.name]));
     $('tasks').innerHTML = state.tasks.length
       ? state.tasks.map((t) => {
           const name = byId.get(t.bot_id) || t.bot_id;
-          if (state.real) {
-            return `<div class="task"><b>${esc(name)}</b> <span class="muted">${esc(t.status)}${t.execution_id ? ' · execution' : ''}</span><div class="muted">来源 ${esc(t.source_message_id)}</div><div class="muted">真实 runner 自动领取；无手动完成。</div></div>`;
-          }
-          const canClaim = t.status === 'queued' || t.status === 'needs_input';
-          const canComplete = t.status === 'running' || t.status === 'stopping';
-          return `<div class="task"><b>${esc(name)}</b> <span class="muted">${esc(t.status)} · epoch ${t.epoch}</span><div class="muted">来源 ${esc(t.source_message_id)}</div><div class="row">${canClaim ? `<button data-claim="${esc(t.bot_id)}" data-execution="${esc(t.id)}">领取</button>` : ''}${canComplete ? `<button data-complete="${esc(t.id)}" data-bot="${esc(t.bot_id)}" data-epoch="${t.epoch}">完成</button>` : ''}</div></div>`;
+          const status = `${esc(t.status)}${t.paused ? ' (paused)' : ''}${t.execution_id ? ' · execution' : ''}`;
+          const canClaim = !state.real && (t.status === 'queued' || t.status === 'needs_input');
+          const canComplete = !state.real && (t.status === 'running' || t.status === 'stopping');
+          const manual = `${canClaim ? `<button data-claim="${esc(t.bot_id)}" data-execution="${esc(t.id)}">领取</button>` : ''}${canComplete ? `<button data-complete="${esc(t.id)}" data-bot="${esc(t.bot_id)}" data-epoch="${t.epoch}">完成</button>` : ''}`;
+          return `<div class="task" data-task="${esc(t.id)}"><b>${esc(name)}</b> <span class="muted" data-task-state="${esc(t.id)}">${status}</span><div class="muted">来源 ${esc(t.source_message_id)}</div>${taskControls(t)}<div class="row">${manual}</div></div>`;
         }).join('')
       : '<div class="muted">这个群没有任务。</div>';
     renderOnboarding();
@@ -403,6 +423,37 @@
       }
       error('');
     } catch (err) { error('任务操作失败：' + err.message); }
+  });
+
+  $('tasks').addEventListener('click', async (e) => {
+    const pause = e.target.closest('[data-pause]');
+    const resume = e.target.closest('[data-resume]');
+    const stop = e.target.closest('[data-stop]');
+    const interject = e.target.closest('[data-interject]');
+    const reopen = e.target.closest('[data-reopen]');
+    try {
+      if (pause || resume || stop) {
+        const node = pause || resume || stop;
+        const action = pause ? 'pause' : resume ? 'resume' : 'stop';
+        await rpc('executionControl', [{
+          groupId: state.room, executionId: node.dataset.pause || node.dataset.resume || node.dataset.stop,
+          runEpoch: Number(node.dataset.epoch), action,
+        }]);
+      } else if (interject) {
+        const input = document.querySelector(`[data-interject-input="${interject.dataset.execution}"]`);
+        const text = input?.value.trim();
+        if (!text) return;
+        await rpc('planComment', [{ groupId: state.room, planId: interject.dataset.interject, text }]);
+      } else if (reopen) {
+        await rpc('send', [{
+          groupId: state.room, clientId: crypto.randomUUID(), text: 'Reopen from the task list',
+          mentions: { botIds: [reopen.dataset.reopen] },
+        }]);
+      } else {
+        return;
+      }
+      await refreshTasks(); await refreshGroup(); error('');
+    } catch (err) { error('任务控制失败：' + err.message); }
   });
   boot().catch((e) => { showLogin(); $('loginError').textContent = '无法连接本地预览：' + e.message; });
 })();

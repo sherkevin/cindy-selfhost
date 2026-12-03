@@ -30,6 +30,7 @@ function browser(respond = () => ({}), script = source, openEvents = (_url, { si
     window, EventSource, navigator: { onLine: true, language: 'en', platform: 'test', clipboard: { writeText() {} } },
     document: { createElement: () => ({ dataset: {} }), head: { appendChild() {} } },
     location: { href: 'http://127.0.0.1:1234/#/cc-agent/old', replace(url) { redirects.push(url); } }, console, TextDecoder, AbortController, URL, URLSearchParams, setTimeout, clearTimeout,
+    setInterval: () => 0, clearInterval() {},
     fetch: async (url, options) => {
       // Keep the background event subscription pending, without timers/handles.
       if (url.startsWith('/events')) return openEvents(url, options);

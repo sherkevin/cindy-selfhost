@@ -495,6 +495,7 @@ export function currentBotGroupPlanStep(plan: BotGroupPlanView): BotGroupPlanSte
 
 /** Assignment and device admission are different states; stopped plans override stale step state. */
 export function botGroupPlanStepState(plan: BotGroupPlanView, step: BotGroupPlanStepView) {
+  if (step.executionStatus === 'cancelled') return 'cancelled';
   if (plan.kind === 'talk' && step.status === 'running' && plan.status === 'stopped') return 'stopped';
   if (plan.kind === 'talk' && step.status === 'running' && step.executionStatus === 'queued') return 'queued';
   // A discussion turn that finished without publishing a message answered `NO_REPLY`, so the group

@@ -13,6 +13,7 @@ import { startHostEventStream } from '@cindy/maker-shared/host-event-stream';
 import { TAPDB_EVENT_URL_BY_REGION } from '../desktop/src/shared/endpoints.ts';
 import { observeSelfhostConnection } from './selfhost-connection.js';
 import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
+import { installSelfhostRuntimeControl } from './selfhost-runtime-control.js';
 
 (function installCindyHostShim() {
   // Polyfill Web Crypto randomUUID in insecure contexts (e.g. plain HTTP over LAN IP).
@@ -1542,6 +1543,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       if (event.key !== 'cindy-selfhost-sidebar-refresh:' + boot.auth?.ownerId) return;
       void call('state').then(receiveSelfhostAuth).catch(() => {});
     });
+    installSelfhostRuntimeControl({ call });
     const pendingWebImports = new Map();
     const cacheKey = owner => 'cindy-selfhost-inbox-cache:' + owner;
     const pendingPrefix = owner => 'cindy-selfhost-inbox-pending:' + owner + ':';

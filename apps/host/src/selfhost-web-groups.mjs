@@ -425,9 +425,12 @@ function planStep(step, members) {
     botId: step.botId,
     botName: step.botName || memberName(members, step.botId),
     task: step.task,
-    status: step.status,
+    status: step.lastExecution?.status === 'cancelled' ? 'cancelled' : step.status,
     resultMessageId: step.resultMessageId ?? null,
-    ...(step.activeExecution ? { executionId: step.activeExecution.id, executionStatus: step.activeExecution.status } : {}),
+    ...(step.activeExecution ? { executionId: step.activeExecution.id, executionStatus: step.activeExecution.status,
+      executionPaused: step.activeExecution.paused === true }
+      : step.lastExecution ? { executionId: step.lastExecution.id, executionStatus: step.lastExecution.status,
+        executionPaused: step.lastExecution.paused === true } : {}),
   };
 }
 
@@ -462,8 +465,8 @@ function planView(plan, self, members, roomRole, messages = []) {
     organizerName: memberName(members, plan.organizer_id),
     // The server reports one current attempt at plan level; the renderer reads it on the step.
     steps: (plan.steps || []).map((step) => planStep(
-      step.position === plan.current_step && plan.activeExecution
-        ? { ...step, activeExecution: plan.activeExecution }
+      step.position === plan.current_step
+        ? { ...step, activeExecution: plan.activeExecution, lastExecution: plan.lastExecution }
         : step,
       members,
     )),

@@ -1,0 +1,141 @@
+{
+  "date": "2026-12-03",
+  "package": "S03 task-detail controls in the original renderer (028/029 revision)",
+  "reviewedCommit": "1a0f4f0929b54bf69b6cb1c11f5402a25622c49c",
+  "previousCandidate": "3056a5082a94dbfa86fa0f8bd8dde475c4c1cdcc",
+  "candidate": "7dddbcb021a327a2781a13577000596163833ddb",
+  "shaBinding": {
+    "2472ed4": "first two-card code commit",
+    "dbf23587": "receipt-only child of 2472ed4",
+    "80c5cd74": "same-runner paused-interjection code commit",
+    "b542303c": "receipt/documentation child of 80c5cd74",
+    "7352d8e6": "reclaim paused-interjection code commit",
+    "2b6c418a": "reviewed packaging child of 7352d8e6",
+    "376c7f84": "completion-window UI evidence code commit",
+    "032ba92d": "reviewed packaging child of 376c7f84",
+    "3056a508": "late completion-window code commit",
+    "1a0f4f09": "reviewed packaging child of 3056a508",
+    "7dddbcb0": "mentions/recruit preservation code commit; final executor/control evidence records it"
+  },
+  "originalWebBaseline": "controller-review-03/turn08-final-web run.py/browser.mjs",
+  "changes": [
+    "real text_runner preserves actor-id mentions from the held answer when rebuilding",
+    "only a fresh native turn maps role names through allowed; rebuild keeps stored mentions",
+    "preserve prior recruit/release decision when no new template selection arrives",
+    "fake CLI mention fixture and regression test for reclaim with nonempty mentions",
+    "controller test isolation patch retained; UI evidence unaffected"
+  ],
+  "tests": {
+    "realRunnerPausedInterjection": {
+      "command": "CINDY_TEST_ROOT=<data3 tmp> python -m unittest -v test_runtime_executor_control test_runtime_control_product",
+      "tests": 7,
+      "passed": 7,
+      "seconds": 170.841,
+      "exitCode": 0,
+      "sameRunner": "2 native calls, BASE 0, INTERJECTION_SEEN 1, note handled, plan done",
+      "reclaimRestart": "reclaim note before resume: 2 native calls, BASE 0, INTERJECTION_SEEN 1, note handled, plan done",
+      "secondPauseCompletion": "active second pause: 3 native calls, BASE 0, final INTERJECTION_SEEN 1, both notes handled",
+      "reclaimThenLatePause": "reclaim -> resume -> completion-window pause + later note: 2 native calls, BASE 0, INTERJECTION_SEEN 1, note handled; no RuntimeError",
+      "mentionsReclaim": "held answer with mentions [\"peer\"] -> reclaim -> resume: BASE 1, job mentions preserved as peer actor-id, plan done, 1 native call",
+      "evidence": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t33-executor-bound.log"
+    },
+    "originalTwoCard": {
+      "command": "python selfhost/tests/harness/s03_original_web_run.py --dir /media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t31-s03-two-card --email s03-owner@example.test",
+      "candidate": "376c7f845e2a62f15105a7f1346209839233a8e3",
+      "note": "UI/renderer code unchanged since 376c7f84; original browser evidence reused",
+      "browserExit": 0,
+      "initExit": 0,
+      "startExit": 0,
+      "cards": 2,
+      "pausedState": {
+        "header": "running",
+        "label": "running (paused)",
+        "pause": "hidden",
+        "resume": "shown"
+      },
+      "interjections": {
+        "firstBatch": 5,
+        "secondBatch": 2,
+        "total": 7
+      },
+      "stop": "native step 已取消; panel cancelled; execution cancelled",
+      "reopen": "new plan running; old plan cancelled",
+      "reload": "C cancelled / D running",
+      "hostAndBrowserRestart": "launcher stop/start exit 0; fresh browser pairing login; C cancelled, D actual running",
+      "screenshots": 7
+    },
+    "twoCardUnitAudit": {
+      "command": "node selfhost/tests/harness/two_card_control_audit.mjs",
+      "exitCode": 0,
+      "result": "each panel bound to its plan; B-only execution call; two rapid notes queued; A reopen uses A bot"
+    },
+    "convergence": {
+      "tests": 21,
+      "passed": 21,
+      "seconds": 177.841,
+      "exitCode": 0,
+      "note": "reused unaffected log; includes prior 8 RuntimeControlConvergence cases"
+    },
+    "queuePlansRunner": {
+      "tests": 76,
+      "passed": 76,
+      "seconds": 693.556,
+      "exitCode": 0,
+      "note": "reused unaffected log; includes prior 33 queue/plan/runner cases"
+    },
+    "realDeepSeekOriginalUI": {
+      "run": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t27-run/run-2jcd4mdf",
+      "browserExit": 0,
+      "passed": true,
+      "realReply": "LINK-MX7CDZVC — confirmed, this task reached me.",
+      "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]"
+    },
+    "rendererBuild": {
+      "command": "apps/desktop: vite build --config vite.renderer.config.ts",
+      "exitCode": 0,
+      "log": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t28-renderer-build4.log"
+    },
+    "testControlUi": {
+      "command": "CINDY_TEST_ROOT=<data3 tmp> python -m unittest -v test_control_ui",
+      "tests": 1,
+      "passed": 1,
+      "seconds": 26.974,
+      "exitCode": 0,
+      "evidence": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t33-controlui-bound.log",
+      "patch": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/controller-receipts/batch-ccc1b6fe/D02-tests-combined.patch"
+    }
+  },
+  "acceptance": {
+    "G1": "per-card plan/execution binding, queue and seven-note 5+2 confirmation pass; real runner handles paused notes on same-runner, reclaim/restart, completion window, reclaim-then-late-pause, and reclaim of answers with actor-id mentions without KeyError or loss",
+    "G2": "normal pairing/email login; two real plan cards; pause header/buttons consistent; stop shows 已取消/cancelled; reopen creates a new plan; reload and Host/browser restart preserve actual states; controlled executor labeled and real DeepSeek baseline retained",
+    "G3": "original regressions (21/21 and 76/76 reused unaffected logs), controller test-isolation patch applied, control UI 1/1, executor/product 7/7, original screenshots/commands/exits/health, candidate SHA bound to 7dddbcb0 with reviewed 1a0f4f09 and prior chain"
+  },
+  "evidence": {
+    "s03RunResult": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t31-s03-two-card/result.json",
+    "s03Receipt": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t31-s03-two-card/s03-evidence/s03.json",
+    "s03Restart": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t31-s03-two-card/s03-evidence/restart.json",
+    "s03Start": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t31-s03-two-card/start.json",
+    "s03Stop": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t31-s03-two-card/stop.json",
+    "s03BrowserLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t31-s03-two-card/browser.log",
+    "twoCardsShot": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t31-s03-two-card/s03-evidence/01-two-cards.png",
+    "pausedShot": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t31-s03-two-card/s03-evidence/02-paused-b.png",
+    "completedShot": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t31-s03-two-card/s03-evidence/03-two-completed.png",
+    "stoppedShot": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t31-s03-two-card/s03-evidence/04-stopped-c.png",
+    "reopenedShot": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t31-s03-two-card/s03-evidence/05-reopened-d.png",
+    "reloadShot": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t31-s03-two-card/s03-evidence/06-after-reload.png",
+    "restartShot": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t31-s03-two-card/s03-evidence/07-after-restart.png",
+    "twoCardAuditLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t32-two-card-audit.log",
+    "executorBoundLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t33-executor-bound.log",
+    "controlUiBoundLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t33-controlui-bound.log",
+    "convergenceLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t31-convergence-bound.log",
+    "queueLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t31-queue-bound.log",
+    "realDeepSeekReceipt": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t27-run/run-2jcd4mdf/evidence/partner-link.json"
+  },
+  "notRun": [
+    "two-hour endurance",
+    "physical two-host/mobile gates",
+    "task-ui media/history changes",
+    "D07/D05"
+  ],
+  "boundary": "Synthetic profile, room, plans and HTTP executor. Original Host/renderer and Chromium interaction are real. The original browser S03 phase uses the controlled executor; the real text_runner regressions use the synthetic sleeping CLI (including the mention fixture). The separate real DeepSeek original-UI baseline remains t27-run/run-2jcd4mdf."
+}

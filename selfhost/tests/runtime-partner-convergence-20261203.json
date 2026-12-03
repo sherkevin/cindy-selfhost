@@ -4,8 +4,21 @@
   "baseline": "f16077110b49b3e5b34c22d69ab14ff332de0188",
   "releaseTag": "selfhost-v0.1.0-preview.5",
   "scope": {
-    "included": ["S03 chat-side runtime control", "B01 partner identity and retire/restore", "B03 project grant review lifecycle", "C10 group/partner permissions and attribution"],
-    "excluded": ["apps/host and apps/web", "other seats", "official services", "real accounts or credentials", "new unstarted features", "80-item matrix changes", "publication"]
+    "included": [
+      "S03 chat-side runtime control",
+      "B01 partner identity and retire/restore",
+      "B03 project grant review lifecycle",
+      "C10 group/partner permissions and attribution"
+    ],
+    "excluded": [
+      "apps/host and apps/web",
+      "other seats",
+      "official services",
+      "real accounts or credentials",
+      "new unstarted features",
+      "80-item matrix changes",
+      "publication"
+    ]
   },
   "changes": [
     "retiring a companion now cancels its queued/running/stopping/needs_input work in every room in the same transaction; restoring reuses the same actor, membership, profile and history",
@@ -16,20 +29,32 @@
   "tests": {
     "convergence": {
       "module": "test_runtime_partner_convergence",
-      "tests": 4,
-      "passed": 4,
+      "tests": 6,
+      "passed": 6,
       "failed": 0,
-      "seconds": 22.236
+      "seconds": 55.798
     },
     "regressionA": {
-      "modules": ["test_companion_home", "test_work_control", "test_plans", "test_bot_access", "test_member_cards", "test_personal_mask"],
+      "modules": [
+        "test_companion_home",
+        "test_work_control",
+        "test_plans",
+        "test_bot_access",
+        "test_member_cards",
+        "test_personal_mask"
+      ],
       "tests": 64,
       "passed": 64,
       "failed": 0,
       "seconds": 282.508
     },
     "regressionB": {
-      "modules": ["test_supervisor", "test_group_management", "test_group_members", "test_contract"],
+      "modules": [
+        "test_supervisor",
+        "test_group_management",
+        "test_group_members",
+        "test_contract"
+      ],
       "tests": 23,
       "passed": 23,
       "failed": 0,
@@ -38,7 +63,7 @@
   },
   "acceptance": {
     "S03": {
-      "pause": "chat control returns 400 UNSUPPORTED_ACTION; pause/resume is the upstream desktop-local runtime, not this service",
+      "pause": "chat control and the real text runner support pause/resume: pause takes effect at the turn boundary, the paid answer is held in the runner job row and posted only after resume; stop discards it; restart recovers the same task",
       "interjection": "a plan note during a running turn re-runs the same group_work id at epoch+1 after the first answer; first answer and note_message_ids retained",
       "stop": "queued and running stop, heartbeat stopping, late complete 409, wrong runEpoch 409",
       "reopen": "a new requirement after plan stop creates a new execution; plan is stopped and cannot be restarted",
@@ -66,7 +91,7 @@
     }
   },
   "evidence": {
-    "convergenceLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t20-convergence-final.log",
+    "convergenceLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t22-g2-convergence.log",
     "regressionALog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t20-regression-01.log",
     "regressionBLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t20-regression-02.log",
     "earlierConvergenceRuns": [
@@ -79,5 +104,5 @@
     "physical two-host, phone, real provider quota, two-hour autonomy (controller-owned C07/T09)",
     "real accounts, real projects or official deployment"
   ],
-  "boundary": "Synthetic accounts, rooms and SQLite under data3 only. The chat service implements the group-side stop/interjection/plan/review/access/mask protocol; the upstream desktop-local runtime pause/resume and the authorization/plugin card UI are not part of this service and are left to the seats that own apps/host and apps/web. No 80-matrix entry was upgraded and nothing was published."
+  "boundary": "Synthetic accounts, rooms and SQLite under data3 only. The chat service implements the group-side stop/interjection/plan/review/access/mask protocol; the upstream desktop/mobile pause/resume buttons and the authorization/plugin card UI are not part of this service and are left to the seats that own apps/host and apps/web. No 80-matrix entry was upgraded and nothing was published."
 }

@@ -270,7 +270,7 @@ class RunnerAPI:
                 "message":self.store.message(room,row["source"],bot), "history":history}
 
     def update(self, grant, work, body):
-        check(not set(body) - {"operationId","executorId","epoch","action","content","mentions","failure"})
+        check(not set(body) - {"operationId","executorId","epoch","action","content","mentions","failure","capabilities","acknowledged"})
         executor = string(body.get("executorId"), 256)
         operation = string(body.get("operationId"), 200)
         epoch, action = body.get("epoch"), body.get("action")
@@ -278,13 +278,23 @@ class RunnerAPI:
         check(body.get("failure") is None
               or (action == "fail" and body["failure"] in ("usage_limit","disconnected","error")),
               "INVALID_FAILURE")
+        check(body.get("capabilities") is None
+              or (action == "heartbeat" and isinstance(body["capabilities"], list)
+                  and all(item in ("pause", "interject") for item in body["capabilities"])),
+              "INVALID_CAPABILITY")
+        check(body.get("acknowledged") is None
+              or (action == "heartbeat" and isinstance(body["acknowledged"], list)
+                  and len(body["acknowledged"]) <= 50
+                  and all(isinstance(item, str) and 0 < len(item) <= 100
+                          for item in body["acknowledged"])),
+              "INVALID_INTERJECTION_ACK")
         if action != "complete":
             check("content" not in body and "mentions" not in body)
         elif "content" in body or "mentions" in body:
             check(isinstance(body.get("content"),list) and body["content"])
         fingerprint = digest(encode(["update", work, body]))
         prior = self.receipt(grant, operation, fingerprint)
-        row = self.lease(grant, work, executor, epoch, live=not prior or action == "heartbeat")
+        row = self.lease(grant, work, executor, epoch, live=(action == "heartbeat"))
         if prior:
             return {}
         mentions = body.get("mentions", [])
@@ -294,9 +304,10 @@ class RunnerAPI:
             if actor["kind"] == "bot":
                 check(self.db.execute("SELECT 1 FROM control_bots WHERE project=? AND bot=?",
                       (grant["project"], target)).fetchone(), "BOT_NOT_APPROVED", 403)
-        self.store.work.update(row["room"], grant["bot"], work, {**body, "executorId":row["nonce"]})
+        result = self.store.work.update(
+            row["room"], grant["bot"], work, {**body, "executorId": row["nonce"]})
         self.remember(grant, operation, fingerprint, work, epoch)
-        return {}
+        return result or {}
 
 
 def install_runner(app, store):

@@ -76,13 +76,21 @@ class Plans:
     def _active(self, plan, position):
         if position is None:
             return None
-        return self.db.execute("""SELECT id,status FROM group_work
+        return self.db.execute("""SELECT id,status,paused FROM group_work
             WHERE plan=? AND plan_step=? AND status IN ('queued','running','stopping')
             ORDER BY rowid DESC LIMIT 1""", (plan, position)).fetchone()
+
+    def _last(self, plan, position):
+        if position is None:
+            return None
+        return self.db.execute("""SELECT id,status,paused FROM group_work
+            WHERE plan=? AND plan_step=? ORDER BY rowid DESC LIMIT 1""",
+            (plan, position)).fetchone()
 
     def view(self, row):
         steps = self._steps(row["id"])
         active = self._active(row["id"], row["current"])
+        last = self._last(row["id"], row["current"])
         result = {"id": row["id"], "revision": row["revision"],
                   "source_message_id": row["source"], "request_text": row["request"],
                   "organizer_id": row["organizer"], "creator_id": row["creator"],
@@ -92,7 +100,11 @@ class Plans:
         if row["kind"] == "talk":
             result["supportsPendingSkip"] = True
         if active is not None:
-            result["activeExecution"] = {"id": active["id"], "status": active["status"]}
+            result["activeExecution"] = {"id": active["id"], "status": active["status"],
+                                         "paused": bool(active["paused"])}
+        if last is not None:
+            result["lastExecution"] = {"id": last["id"], "status": last["status"],
+                                       "paused": bool(last["paused"])}
         result["note_message_ids"] = [note[0] for note in self.db.execute(
             "SELECT message FROM group_plan_notes WHERE plan=? ORDER BY created,rowid",
             (row["id"],))]

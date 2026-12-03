@@ -101,7 +101,8 @@ class Worker:
             CREATE TABLE IF NOT EXISTS sessions(lane TEXT PRIMARY KEY, native TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS lane_storage(id INTEGER PRIMARY KEY, lane TEXT NOT NULL UNIQUE);
             CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, lane TEXT NOT NULL, status TEXT NOT NULL,
-                native TEXT, result TEXT, mentions TEXT, failure TEXT);
+                native TEXT, result TEXT, mentions TEXT, failure TEXT,
+                interjections TEXT NOT NULL DEFAULT '[]');
         """)
         if "recruit" not in {r["name"] for r in self.db.execute("PRAGMA table_info(jobs)")}:
             self.db.execute("ALTER TABLE jobs ADD COLUMN recruit TEXT")
@@ -109,6 +110,8 @@ class Worker:
             self.db.execute("ALTER TABLE jobs ADD COLUMN native_seconds REAL")
         if "failure" not in {r["name"] for r in self.db.execute("PRAGMA table_info(jobs)")}:
             self.db.execute("ALTER TABLE jobs ADD COLUMN failure TEXT")
+        if "interjections" not in {r["name"] for r in self.db.execute("PRAGMA table_info(jobs)")}:
+            self.db.execute("ALTER TABLE jobs ADD COLUMN interjections TEXT NOT NULL DEFAULT '[]'")
 
     def report(self, **event):
         print(json.dumps({**event, "role":self.config["role"]}, ensure_ascii=False), flush=True)
@@ -135,10 +138,15 @@ class Worker:
         if prior and prior["lane"] != lane:
             raise ValueError("Job previously bound to a different lane")
         beats = 0
-        def heartbeat():
+        def heartbeat(capabilities=True, acknowledged=None):
             nonlocal beats
+            fields = {"capabilities": ["pause", "interject"]} if capabilities else {}
+            if acknowledged:
+                fields["acknowledged"] = acknowledged
             try:
-                update("heartbeat")
+                result = update("heartbeat", **fields)
+                beats += 1
+                return result
             except ApiError as error:
                 if error.status != 409:
                     raise
@@ -152,7 +160,69 @@ class Worker:
                 self.report(status="cancelled", jobId=job_id, roomId=room,
                             reason=error.code or "lease_lost")
                 raise _Stopped()
-            beats += 1
+        def pulse():
+            return heartbeat(False)
+        pre_notes = {}
+        def wait_initial():
+            state = heartbeat()
+            while state.get("paused"):
+                for note in state.get("interjections") or []:
+                    pre_notes[note["id"]] = note
+                self.report(status="paused", jobId=job_id, roomId=room)
+                time.sleep(2)
+                state = heartbeat()
+            for note in state.get("interjections") or []:
+                pre_notes[note["id"]] = note
+            return state
+        def wait_resume():
+            state = heartbeat(False)
+            while state.get("paused"):
+                self.report(status="paused", jobId=job_id, roomId=room)
+                time.sleep(2)
+                state = heartbeat(False)
+            return state
+        absorb = None
+        paused_notes = {}
+        def complete_job(content, mentions):
+            while True:
+                state = heartbeat()
+                while state.get("paused"):
+                    for note in state.get("interjections") or []:
+                        paused_notes[note["id"]] = note
+                    self.report(status="paused", jobId=job_id, roomId=room)
+                    time.sleep(2)
+                    state = heartbeat()
+                    if state.get("stopping"):
+                        cancelled_by_operator()
+                for note_id in list(paused_notes):
+                    if note_id in handled:
+                        paused_notes.pop(note_id, None)
+                pending = bool(paused_notes) or any(
+                    note["id"] not in handled for note in (state.get("interjections") or []))
+                if pending:
+                    if absorb is None:
+                        raise RuntimeError("Interjection arrived without a native turn")
+                    state = absorb(state)
+                    row = self.db.execute("SELECT result,mentions FROM jobs WHERE id=?", (job_id,)).fetchone()
+                    content = [{"type": "text", "text": row["result"]}]
+                    mentions = json.loads(row["mentions"] or "[]")
+                    continue
+                try:
+                    return update("complete", content=content, mentions=mentions)
+                except ApiError as error:
+                    if error.status == 409 and error.code == "EXECUTION_PAUSED":
+                        continue
+                    raise
+        def cancelled_by_operator():
+            with suppress(ApiError, OSError):
+                update("cancel")
+            with self.db:
+                self.db.execute("DELETE FROM sessions WHERE lane=?", (lane,))
+                self.db.execute("UPDATE jobs SET status='cancelled',failure=NULL WHERE id=?", (job_id,))
+            self.report(status="cancelled", jobId=job_id, roomId=room, reason="operator_control")
+            raise _Stopped()
+        if job.get("paused"):
+            wait_initial()
         retryable = bool(
             prior
             and prior["status"] == "failed"
@@ -166,7 +236,10 @@ class Worker:
             update("fail")
             self.report(status="failed",jobId=job_id, reason="ambiguous previous model turn")
             return True
-        if not prior or retryable:
+        # Any ready held answer needs the native context even if no note arrived at claim:
+        # a later pause can add one before complete, and it must not leave absorb undefined.
+        rebuild = bool(prior and prior["status"] == "ready")
+        if not prior or retryable or rebuild:
             history, used = [], 0
             for record in reversed(context["history"]):
                 if record["id"] == source["id"]:
@@ -195,7 +268,7 @@ class Worker:
                     (job_id, lane),
                 )
             try:
-                heartbeat()
+                pulse()
                 if os.name == "nt":
                     # Windows native transcript names alone use ~80 characters.
                     # An immutable integer directory keeps them inside MAX_PATH.
@@ -233,22 +306,102 @@ class Worker:
                     if endpoint:
                         field="_project_mcp" if (scoped.get("project_files") is True or scoped.get("workspace_tools") is True) else "codex_base_url"
                         scoped = {**scoped, field:endpoint}
-                    native_started = time.monotonic()
-                    native, obj = native_turn(scoped, lane_dir, previous["native"] if previous else None, prompt, heartbeat)
-                    native_seconds = round(time.monotonic()-native_started,3)
-                mentions = list(dict.fromkeys(allowed[name] for name in obj["mentions"]))
-                recruits=obj.get("recruitTemplates")
-                if recruits is not None and not all(name in choices for name in recruits):
-                    raise ValueError("Template not offered for this group and local policy")
-                releases=obj.get("releaseTemplates")
-                if releases is not None and not all(name in removable for name in releases):
-                    raise ValueError("Role cannot be removed by the local policy")
-                decision = {"action":"recruit","keys":recruits} if recruits else (
-                    {"action":"release-roles","keys":releases} if releases else None)
+                    if rebuild:
+                        # The held answer is already paid; only the paused notes need a new
+                        # native turn, on the same session, before it is published.
+                        native = prior["native"] or (previous["native"] if previous else None)
+                        obj = {"text": prior["result"],
+                               "mentions": json.loads(prior["mentions"] or "[]")}
+                        native_seconds = prior["native_seconds"] or 0
+                    else:
+                        native_started = time.monotonic()
+                        native, obj = native_turn(scoped, lane_dir, previous["native"] if previous else None, prompt, pulse)
+                        native_seconds = round(time.monotonic()-native_started,3)
+                    handled = set(json.loads(prior["interjections"]) if prior
+                                  and "interjections" in prior.keys() else [])
+                    paused_notes = dict(pre_notes)
+                    fresh = not rebuild
+                    def resolved_mentions():
+                        # A rebuild starts from actor ids already stored in the job row;
+                        # only a newly run native turn reports role names to map.
+                        if fresh:
+                            return list(dict.fromkeys(allowed[name] for name in (obj.get("mentions") or [])))
+                        return list(dict.fromkeys(json.loads(prior["mentions"] or "[]")))
+                    def resolved_decision():
+                        recruits = obj.get("recruitTemplates")
+                        releases = obj.get("releaseTemplates")
+                        if recruits is None and releases is None and prior and prior["recruit"]:
+                            # A rebuild/interjection turn has no template selection of its own;
+                            # keep the held answer's already-approved structured decision.
+                            return json.loads(prior["recruit"])
+                        if recruits is not None and not all(name in choices for name in recruits):
+                            raise ValueError("Template not offered for this group and local policy")
+                        if releases is not None and not all(name in removable for name in releases):
+                            raise ValueError("Role cannot be removed by the local policy")
+                        return ({"action":"recruit","keys":recruits} if recruits else
+                                {"action":"release-roles","keys":releases} if releases else None)
+                    def absorb(state):
+                        nonlocal native, obj, native_seconds, fresh
+                        for _ in range(3):
+                            if state.get("stopping"):
+                                cancelled_by_operator()
+                            notes = {note["id"]: note for note in
+                                     list(paused_notes.values()) + (state.get("interjections") or [])
+                                     if note["id"] not in handled}
+                            if not notes:
+                                stale = [note["id"] for note in (state.get("interjections") or [])
+                                         if note["id"] in handled]
+                                if stale:
+                                    state = heartbeat(acknowledged=stale)
+                                for note_id in list(paused_notes):
+                                    if note_id in handled:
+                                        paused_notes.pop(note_id, None)
+                                return state
+                            extra = ("\nOPERATOR_INTERJECTION (arrived while this turn was paused; "
+                                     "return the complete updated answer and address it):\n"
+                                     + "\n".join("- " + note["text"] for note in notes.values()))
+                            extra_started = time.monotonic()
+                            native, obj = native_turn(scoped, lane_dir, native, extra, pulse)
+                            fresh = True
+                            native_seconds += round(time.monotonic()-extra_started, 3)
+                            handled.update(notes)
+                            with self.db:
+                                self.db.execute("UPDATE jobs SET interjections=?,native=?,result=?,mentions=?,native_seconds=? WHERE id=?",
+                                                (json.dumps(sorted(handled)), native,
+                                                 obj["text"].strip(), json.dumps(resolved_mentions()),
+                                                 native_seconds, job_id))
+                            state = heartbeat(acknowledged=list(notes))
+                            paused_notes.clear()
+                        return state
+                    state = absorb(heartbeat())
+                mentions = resolved_mentions()
+                decision = resolved_decision()
                 with self.db:
                     self.db.execute("INSERT OR REPLACE INTO sessions VALUES(?,?)", (lane,native))
                     self.db.execute("UPDATE jobs SET status='ready',failure=NULL,native=?,result=?,mentions=?,recruit=?,native_seconds=? WHERE id=?",
                                     (native,obj["text"].strip(),json.dumps(mentions),json.dumps(decision) if decision else None,native_seconds,job_id))
+                # A pause takes effect at this turn boundary: the paid answer is held in the
+                # local job row and is only posted after the owner resumes; a stop while
+                # paused cancels it and leaves nothing in the group.
+                if state.get("stopping"):
+                    cancelled_by_operator()
+                while state.get("paused"):
+                    for note in state.get("interjections") or []:
+                        paused_notes[note["id"]] = note
+                    self.report(status="paused", jobId=job_id, roomId=room)
+                    time.sleep(2)
+                    state = heartbeat()
+                    if state.get("stopping"):
+                        cancelled_by_operator()
+                state = absorb(state)
+                # Paused notes are separate native turns; persist their updated answer before
+                # the held job is published so the group sees the addressed result once.
+                mentions = resolved_mentions()
+                decision = resolved_decision()
+                with self.db:
+                    self.db.execute("UPDATE jobs SET native=?,result=?,mentions=?,recruit=?,native_seconds=? WHERE id=?",
+                                    (native, obj["text"].strip(), json.dumps(mentions),
+                                     json.dumps(decision) if decision else None, native_seconds, job_id))
             except _Stopped:
                 return True
             except ApiError:
@@ -303,7 +456,7 @@ class Worker:
                 return True
             mentions = [r["actorId"] for r in recruited.get("roles",[])]
         else:
-            update("complete", content=[{"type":"text","text":row["result"]}], mentions=mentions)
+            complete_job([{"type":"text","text":row["result"]}], mentions)
         self.report(status="completed", jobId=job_id, roomId=room, nativeSessionId=row["native"],
                     mentions=mentions, harness=self.config["harness"],model=self.config["model"],heartbeatCount=beats,
                     nativeElapsedSeconds=row["native_seconds"])

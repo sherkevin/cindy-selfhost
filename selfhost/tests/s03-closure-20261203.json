@@ -1,0 +1,75 @@
+{
+  "date": "2026-12-03",
+  "package": "S03 interjection pagination/ack closure and browser-operated control buttons",
+  "baseline": "44b81b5b23ea225689f91365d2a2c8f17b3715bf",
+  "previousCandidate": "46d08cf19336131f8b5e08cf6fc5a7ba392ae130",
+  "controllerFinding": "non-plan interjections scanned only the first 50 messages after the cursor, so later authorized notes could starve; acknowledgement accepted any room message id and advanced the cursor past undelivered content",
+  "changes": [
+    "interjection scan is paged (50 per page, at most 500 messages per heartbeat); the scan cursor only passes messages actually processed",
+    "delivered ids are persisted in interjection_delivered; acknowledged ids must be a subset of what was actually delivered for this turn, otherwise 400 INVALID_INTERJECTION_ACK and no cursor movement",
+    "the cursor advances only to just before the lowest unacknowledged delivered item; plan notes become handled only after acknowledgement",
+    "unacknowledged deliveries survive heartbeat retries and service restarts; the runner keeps handled ids in jobs.interjections so a re-delivery is acknowledged without another native call",
+    "added a feature-specific browser adapter (control-ui.html + control_ui_drive.mjs) with Pause, Send interjection, Resume, Reopen and Stop, driven by real headless Chromium over DevTools without npm packages"
+  ],
+  "tests": {
+    "executor": {
+      "module": "test_runtime_executor_control",
+      "tests": 1,
+      "passed": 1,
+      "seconds": 53.381,
+      "exitCode": 0
+    },
+    "convergence": {
+      "module": "test_runtime_partner_convergence",
+      "tests": 7,
+      "passed": 7,
+      "seconds": 232.794,
+      "exitCode": 0
+    },
+    "queueRunner": {
+      "modules": ["test_runner_api", "test_work_control", "test_plans"],
+      "tests": 33,
+      "passed": 33,
+      "seconds": 475.472,
+      "exitCode": 0
+    },
+    "browser": {
+      "module": "test_control_ui",
+      "tests": 1,
+      "passed": 1,
+      "seconds": 30.675,
+      "exitCode": 0
+    }
+  },
+  "acceptance": {
+    "G1": {
+      "pagination": "60 unrelated messages followed by an authorized note are handled in one heartbeat; the scan cursor stops at the last processed message",
+      "ackAuthorization": "an arbitrary room id, a message from another lane and a message for another task are refused with 400 INVALID_INTERJECTION_ACK and do not move the cursor",
+      "restart": "a delivered but unacknowledged note is still delivered after rebuilding the service, then acknowledgement stops redelivery",
+      "batch": "six delivered notes give five then one; nothing is marked handled before acknowledgement"
+    },
+    "G2": {
+      "browser": "headless Chromium clicks Pause, sends an interjection, clicks Resume, Reopen, Pause and Stop on the feature-specific adapter; status is running(paused), completed with INTERJECTION_SEEN, running and cancelled",
+      "isolation": "the adapter is a new module; task-ui attachment/history files and worktree were not modified",
+      "originalUI": "the original Desktop/Mobile task-button surface remains task-ui's; this seat verifies the service protocol and a browser-operated equivalent for the same buttons"
+    },
+    "G3": {
+      "dependencies": "no package.json, package-lock.json or requirements changes since 44b81b5b; the driver uses Node 24's built-in WebSocket and an existing Chromium",
+      "t02": "the T02 test remains in the candidate and was not re-run in bulk",
+      "clean": "candidate committed locally, no push, no matrix change, no other worktree touched"
+    }
+  },
+  "evidence": {
+    "executorLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t23-executor.log",
+    "convergenceLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t23-convergence.log",
+    "queueLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t23-queue.log",
+    "browserLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t23-ui-exit.log",
+    "finalCheck": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t23-final-check.txt"
+  },
+  "notRun": [
+    "the original desktop/mobile task-button UI (task-ui owns it; the feature-specific browser adapter is the permitted equivalent here)",
+    "C07 two engines on independent machines and T09 second machine/phone",
+    "the controller-owned two-hour endurance run (endurance-r2 untouched)"
+  ],
+  "boundary": "Synthetic accounts, repository and SQLite under data3. The executor uses a real text_runner, HTTP service, queue and leases with a synthetic sleeping native CLI; the browser uses real Chromium against the real service. No real model, provider quota, credential, official service or other worktree is used. The adapter is feature-specific and does not replace task-ui's attachment/history logic."
+}

@@ -11,7 +11,7 @@
 | M03 | 自配 API、订阅池、登录验证与配额；添加/刷新/单独禁用/限额/避免禁用账号 | 实际 BYOK profile `list/show/resolve/launch/restart` 通过，精确模型和 `0600` profile；`model_preview_config.py` 34/34，`model_preview_operator.py` 18/18。没有授权测试订阅或账户池。 | BYOK/profile/真实 launch+restart 通过；订阅池、账户刷新、独立禁用/限额界面仍缺外部订阅。 |
 | M04 | 本地模型发现/选择/健康；可用与不可用各一；调用并具体重选 | `model_preview_local_models.py` 38/38：合成 loopback 发现、精确选择、stale/partial refresh、错误分类、不可用重选；没有真实本地 model runtime。 | 受控 discovery/错误重选通过；真实本地模型推理仍缺。 |
 | M05 | 两台设备、可控网关；授权远端调用、归属计量、撤销断开并阻止新请求 | 实际 Chat 登录成员 + execution ticket + owner-local DeepSeek 短任务通过（`t19-evidence.json`）；原子 claim、重复/并发/撤权/迟到回执、transport-free remote frame contract 4/4；`provider_sharing.py` 35/35（含 Chat/remote）。物理双机由总控验证。 | 本地 owner 执行/撤权/计量/远端帧契约通过；物理双机、device-link/WebRTC、正式外部账号仍缺。 |
-| M08 | 同名模型、两个规格来源；覆盖优先级、上下文限制、辅助失败回退/适配 | `model_preview_metadata.py` 38/38：目录/用户覆盖优先级、同名身份、context/maxOutput/price 来源、健康分类、停用/retired；辅助模型链未实现。 | 元数据/健康/价格投影通过；辅助模型失败回退/适配仍缺，不能把目录测试当辅助链通过。 |
+| M08 | 同名模型、两个规格来源；覆盖优先级、上下文限制、辅助失败回退/适配 | `model_preview_metadata.py` 38/38：目录/用户覆盖优先级、同名身份、context/maxOutput/price 来源、健康分类、停用/retired；新增 `auxiliary_models.py` + `model_cli auxiliary` 显式链回退 4/4：停用/不可用候选跳过、全失败拒绝默认模型、CLI 入口。 | 元数据/健康/价格、显式辅助链回退通过；真实辅助模型 one-shot、插件最低强度退回和提示 UI 仍未验。 |
 | S08 | 固定用量模型；逐轮跨设备/多引擎归属、币种、重复回调 | `model_preview_usage_ledger.py` 20/20：两用户/两引擎/两任务/两轮、币种分组、价格历史、重复回执、脱敏；`t19-real-run-output.json` 为一次真实 Claude usage 回执。 | 回执账本/币种/重复通过；真实跨设备/多引擎端到端归属仍缺，现有跨引擎是合成固定用量。 |
 | N09 | 成员预算管理员；不同成员累积、阈值拒绝、记录 | 已由总控独立验收；本席保留 `provider_sharing.py` 预算/撤权回归，不重复宣称原始 N09 通过。 | 总控已通过，本席不重开。 |
 

@@ -38,6 +38,7 @@ from typing import Any, Sequence
 
 if __package__ in (None, ""):  # direct script execution
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from selfhost.models.auxiliary_models import AuxiliaryError, resolve_auxiliary_chain
     from selfhost.models.local_models import (
         LOCAL_INTERFACE_VERSION,
         LOCAL_SCHEMA_VERSION,
@@ -71,6 +72,7 @@ if __package__ in (None, ""):  # direct script execution
         engine_error_payload,
     )
 else:  # package import
+    from .auxiliary_models import AuxiliaryError, resolve_auxiliary_chain
     from .local_models import (
         LOCAL_INTERFACE_VERSION,
         LOCAL_SCHEMA_VERSION,
@@ -256,6 +258,20 @@ def _parser() -> argparse.ArgumentParser:
     catalog.add_argument("--provider", default=None)
     catalog.add_argument("--engine", default="claude-code")
 
+    auxiliary = subparsers.add_parser(
+        "auxiliary",
+        help="resolve an explicit auxiliary-model fallback chain against catalog rows",
+    )
+    auxiliary.add_argument("--chain", type=Path, required=True)
+    auxiliary.add_argument("--requested-effort", default=None)
+    auxiliary.add_argument("--catalog", type=Path, default=None)
+    auxiliary.add_argument("--provider-models", type=Path, default=None)
+    auxiliary.add_argument("--overrides", type=Path, default=None)
+    auxiliary.add_argument("--health", type=Path, default=None)
+    auxiliary.add_argument("--disabled", type=Path, default=None)
+    auxiliary.add_argument("--prices", type=Path, default=None)
+    auxiliary.add_argument("--engine", default="claude-code")
+
     local = subparsers.add_parser(
         "local",
         help="explicit loopback local model discovery/selection/probe (read-only)",
@@ -348,6 +364,30 @@ def main(argv: Sequence[str] | None = None) -> int:
                     provider_filter=args.provider,
                 )
             )
+            return 0
+        if args.command == "auxiliary":
+            try:
+                document = json.loads(args.chain.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, json.JSONDecodeError):
+                raise AuxiliaryError("AUXILIARY_CHAIN_INVALID", "auxiliary chain file is unreadable") from None
+            chain = document.get("models") if isinstance(document, dict) else document
+            if not isinstance(chain, list):
+                raise AuxiliaryError("AUXILIARY_CHAIN_INVALID", "auxiliary chain must be a model array")
+            catalog = build_selector_catalog(
+                providers_path=args.catalog,
+                provider_models_path=args.provider_models,
+                overrides=load_user_overrides(args.overrides) if args.overrides else None,
+                health=load_health(args.health) if args.health else None,
+                disabled=load_disabled(args.disabled) if args.disabled else None,
+                prices=load_prices(args.prices) if args.prices else None,
+                engine=args.engine,
+            )
+            try:
+                route = resolve_auxiliary_chain(chain, catalog["models"], requested_effort=args.requested_effort)
+            except AuxiliaryError as exc:
+                _emit_error({"schemaVersion": SCHEMA_VERSION, "interfaceVersion": INTERFACE_VERSION, "ok": False, "error": exc.as_dict()})
+                return 2
+            _emit({**route, "schemaVersion": SCHEMA_VERSION, "interfaceVersion": INTERFACE_VERSION})
             return 0
         service = _service(args)
         if args.command == "list":

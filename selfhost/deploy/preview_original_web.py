@@ -424,7 +424,7 @@ def _bundle_manifest(assets, version, package_version, files, contents, adapter_
         "version": version,
         "packageVersion": package_version,
         "sourceCommit": source_commit or _git_commit(assets),
-        "adapterSource": str(adapter_source.resolve()) if adapter_source else str(assets),
+        "adapterSource": "preview-package" if adapter_source else "assets",
         "adapterSourceCommit": _git_commit(adapter_source) if adapter_source else _git_commit(assets),
         "files": [{"path": relative, "size": len(contents[relative]),
                    "sha256": _sha256(contents[relative]),

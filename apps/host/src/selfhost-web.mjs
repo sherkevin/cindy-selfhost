@@ -257,6 +257,24 @@ export function createSelfhostWeb(
         const group = task ? groups.find((item) => item.id === task.roomId) : null;
         const pack = task && group ? buildExportPackage({ task, group }) : null;
         if (!pack) return { ok: false, errorCode: 'NOT_FOUND' };
+        // A package carries the exact bytes its media blocks reference, so an import
+        // elsewhere reproduces the same attachments instead of dangling ids.
+        try {
+          for (const message of pack.messages) {
+            for (const attachment of message.attachments || []) {
+              const meta = await request('/v1/conversations/' + group.id + '/media/'
+                + attachment.mediaId);
+              if (!meta || typeof meta.url !== 'string') return { ok: false, errorCode: 'EXPORT_ATTACHMENT_FAILED' };
+              const bytes = await fetchImpl(meta.url, { redirect: 'error',
+                signal: AbortSignal.timeout(30000) });
+              if (!bytes.ok) return { ok: false, errorCode: 'EXPORT_ATTACHMENT_FAILED' };
+              attachment.data = Buffer.from(await bytes.arrayBuffer()).toString('base64');
+              attachment.size = Buffer.from(attachment.data, 'base64').length;
+            }
+          }
+        } catch {
+          return { ok: false, errorCode: 'EXPORT_ATTACHMENT_FAILED' };
+        }
         return { ok: true, package: pack, filename: 'cindy-web-task-' + String(input.taskId).split(':').at(-1) + '.json' };
       }
       // Import delegates to the journaled core; target authorization is checked here
@@ -286,6 +304,25 @@ export function createSelfhostWeb(
             target: { room: target.id, botId: bot.actorId, name: target.name },
             createPlan: (body) => request('/v1/conversations/' + encodeURIComponent(target.id) + '/plans',
               'POST', body),
+            uploadAttachment: async (attachment) => {
+              const bytes = Buffer.from(String(attachment.data || ''), 'base64');
+              if (!bytes.length || bytes.length > 100 * 1024 * 1024) throw new Error('INVALID_ATTACHMENT');
+              const operationId = 'import-media:' + randomUUID();
+              const reserved = await request('/v1/conversations/' + encodeURIComponent(target.id) + '/media',
+                'POST', { operationId, name: String(attachment.name || 'attachment').slice(0, 255),
+                  type: String(attachment.mimeType || 'application/octet-stream').slice(0, 255),
+                  size: bytes.length });
+              if (!reserved || typeof reserved.uploadUrl !== 'string') throw new Error('ATTACHMENT_RESERVE_FAILED');
+              const put = await fetchImpl(reserved.uploadUrl, { method: 'PUT',
+                headers: { 'content-type': String(attachment.mimeType || 'application/octet-stream') },
+                body: bytes, signal: AbortSignal.timeout(60000) });
+              if (!put.ok) throw new Error('ATTACHMENT_UPLOAD_FAILED');
+              await request('/v1/conversations/' + encodeURIComponent(target.id) + '/media/'
+                + reserved.id + '/complete', 'POST', { operationId });
+              await request('/v1/conversations/' + encodeURIComponent(target.id) + '/media/'
+                + reserved.id + '/link', 'POST', { operationId });
+              return reserved.id;
+            },
             env: process.env,
           });
         } catch (error) {
@@ -528,6 +565,62 @@ export function createSelfhostWeb(
         finish();
       });
       return close;
+    },
+    /** Same-origin media bytes for the signed-in caller; the Chat Server re-checks
+     * the caller's current membership on every metadata and byte request. */
+    async mediaRead(caller, room, mediaId, range) {
+      const s = sessions.get(caller);
+      if (!s?.pair) throw Object.assign(new Error('Sign in required'), { status: 401 });
+      if (!/^[0-9a-f-]{36}$/i.test(room) || !/^[0-9a-f-]{36}$/i.test(mediaId))
+        throw Object.assign(new Error('Invalid media address'), { status: 400 });
+      const metadata = async () => {
+        let res = await fetchImpl(new URL('/v1/conversations/' + room + '/media/' + mediaId, base), {
+          headers: { authorization: 'Bearer ' + s.pair.accessToken },
+          redirect: 'error', signal: AbortSignal.timeout(12000),
+        });
+        if (res.status === 401) {
+          try { s.pair = await s.client.refresh(s.pair.refreshToken); }
+          catch (error) {
+            if (error?.statusCode === 401) clearAccount(s);
+            throw error;
+          }
+          res = await fetchImpl(new URL('/v1/conversations/' + room + '/media/' + mediaId, base), {
+            headers: { authorization: 'Bearer ' + s.pair.accessToken },
+            redirect: 'error', signal: AbortSignal.timeout(12000),
+          });
+        }
+        if (!res.ok) {
+          const body = await res.json().catch(() => null);
+          throw Object.assign(new Error('media metadata failed'), {
+            status: res.status,
+            code: typeof body?.error?.code === 'string' ? body.error.code : null,
+          });
+        }
+        return res.json();
+      };
+      const meta = await metadata();
+      if (!meta || typeof meta.url !== 'string')
+        throw Object.assign(new Error('Invalid media metadata'), { status: 502 });
+      const bytes = await fetchImpl(meta.url, {
+        headers: range ? { range } : {}, redirect: 'error',
+        signal: AbortSignal.timeout(30000),
+      });
+      if (!bytes.ok && bytes.status !== 206)
+        throw Object.assign(new Error('media bytes failed'), { status: bytes.status || 502 });
+      return {
+        status: bytes.status,
+        body: bytes.body,
+        headers: {
+          'content-type': typeof meta.type === 'string' ? meta.type : 'application/octet-stream',
+          'content-length': bytes.headers.get('content-length') || '',
+          'content-range': bytes.headers.get('content-range') || '',
+          'accept-ranges': 'bytes',
+          'content-disposition': 'inline; filename="' + String(meta.name || 'attachment').replace(/["\r\n]/g, '_') + '"',
+          'cache-control': 'private, no-store',
+          'x-content-type-options': 'nosniff',
+        },
+        name: meta.name,
+      };
     },
     forget(caller) {
       const session = sessions.get(caller);

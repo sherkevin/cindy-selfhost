@@ -288,12 +288,142 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     };
   }
 
+  // Browser Files have no privileged host path; a synthetic path keeps the
+  // original composer's attachment flow and maps back to the File's bytes.
+  const attachmentFiles = new Map();
+  const attachmentPaths = new WeakMap();
+  let attachmentSequence = 0;
+  function attachmentPathOf(file) {
+    if (!file || typeof file.arrayBuffer !== 'function') return '';
+    let found = attachmentPaths.get(file);
+    if (!found) {
+      attachmentSequence += 1;
+      found = 'browser-file:' + attachmentSequence;
+      attachmentPaths.set(file, found);
+      attachmentFiles.set(found, file);
+    }
+    return found;
+  }
+  async function attachmentBase64(file) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = '';
+    for (let index = 0; index < bytes.length; index += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+    }
+    return btoa(binary);
+  }
+  function attachmentFile(path) {
+    if (typeof path !== 'string') return null;
+    return attachmentFiles.get(path) || null;
+  }
+  async function attachmentBlob(path) {
+    const file = attachmentFile(path);
+    if (file) return file;
+    if (typeof path === 'string' && (path.startsWith('/selfhost-web/media/') || /^https?:/i.test(path))) {
+      const response = await fetch(path, { credentials: 'same-origin' });
+      if (!response.ok) throw new Error('HTTP_' + response.status);
+      return await response.blob();
+    }
+    return null;
+  }
+
   // Channel table: electronAPI paths the host actually implements.
   const routes = {
-    // Browser Files have no privileged host path. Keep the synchronous preload
-    // shape so the composer reports its existing unsupported-upload message,
-    // rather than sending a Promise as a filesystem path.
-    'getFilePath': () => '',
+    'getFilePath': (args) => attachmentPathOf(args?.[0]),
+    'peekFileHeader': async (args) => {
+      const { filePath, bytes } = args?.[0] || {};
+      const file = attachmentFile(filePath);
+      if (!file) return { success: false, actualBytes: 0 };
+      const slice = file.slice(0, Number.isInteger(bytes) ? bytes : 64 * 1024);
+      return { success: true, actualBytes: slice.size, data: await attachmentBase64(slice) };
+    },
+    'readFileForAttachment': async (args) => {
+      const { filePath, encoding } = args?.[0] || {};
+      try {
+        const file = attachmentFile(filePath);
+        if (file) {
+          if (encoding === 'base64') return { success: true, data: await attachmentBase64(file) };
+          return { success: true, data: await file.text() };
+        }
+        if (typeof filePath === 'string' && /^(\/selfhost-web\/media\/|https?:)/i.test(filePath)) {
+          const response = await fetch(filePath, { credentials: 'same-origin' });
+          if (!response.ok) return { success: false, error: 'HTTP_' + response.status };
+          if (encoding === 'base64') {
+            const blob = await response.blob();
+            const data = await attachmentBase64(blob);
+            return { success: true, data };
+          }
+          return { success: true, data: await response.text() };
+        }
+        return { success: false, error: 'not_found' };
+      } catch (error) {
+        return { success: false, error: String(error?.message || error) };
+      }
+    },
+    'readTextFilePreview': async (args) => {
+      const { filePath } = args?.[0] || {};
+      try {
+        const file = attachmentFile(filePath);
+        if (file) return { success: true, data: await file.text(), size: file.size };
+        if (typeof filePath === 'string' && /^(\/selfhost-web\/media\/|https?:)/i.test(filePath)) {
+          const response = await fetch(filePath, { credentials: 'same-origin' });
+          if (!response.ok) return { success: false, reason: 'read_failed', size: 0 };
+          const text = await response.text();
+          return { success: true, data: text, size: text.length };
+        }
+        return { success: false, reason: 'not_found', size: 0 };
+      } catch {
+        return { success: false, reason: 'read_failed', size: 0 };
+      }
+    },
+    'cacheImageFromPath': async (args) => {
+      const { sourcePath } = args?.[0] || {};
+      const file = attachmentFile(sourcePath);
+      if (!file) throw new Error('not_found');
+      return { url: 'data:' + (file.type || 'image/png') + ';base64,' + await attachmentBase64(file) };
+    },
+    'cacheImageFromBuffer': async (args) => {
+      const { buffer, mimeType } = args?.[0] || {};
+      const blob = new Blob([buffer], { type: mimeType || 'image/png' });
+      return { url: 'data:' + (mimeType || 'image/png') + ';base64,' + await attachmentBase64(blob) };
+    },
+    'stageChatAttachment': async (args) => {
+      const { sourcePath } = args?.[0] || {};
+      return attachmentFile(sourcePath)
+        ? { success: true, path: sourcePath }
+        : { success: false, code: 'not_found' };
+    },
+    'cleanupStagedChatAttachments': () => undefined,
+    'cleanupCachedImages': () => undefined,
+    'saveChatAttachmentAs': async (args) => {
+      const { sourcePath, suggestedName } = args?.[0] || {};
+      try {
+        const blob = await attachmentBlob(sourcePath);
+        if (!blob) return { status: 'error', code: 'not_found' };
+        const href = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = href;
+        anchor.download = String(suggestedName || 'attachment');
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(href), 30000);
+        return { status: 'saved', savedPath: anchor.download };
+      } catch (error) {
+        return { status: 'error', code: String(error?.message || 'copy_failed') };
+      }
+    },
+    'openPath': async (args) => {
+      const target = args?.[0];
+      if (typeof target !== 'string') return;
+      if (target.startsWith('/selfhost-web/media/') || /^https?:/i.test(target)) {
+        window.open(target, '_blank', 'noopener,noreferrer');
+        return;
+      }
+      const file = attachmentFile(target);
+      if (file) window.open(URL.createObjectURL(file), '_blank', 'noopener,noreferrer');
+    },
+    'showItemInFolder': () => undefined,
     'maker.openSessionInNewWindow': ([sessionId, deviceId]) => {
       if (typeof sessionId !== 'string' || !sessionId || deviceId) {
         return unsupported('maker.openSessionInNewWindow');
@@ -1223,7 +1353,8 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       if (!handler) return unsupported(path);
       const sync = SYNC_CHANNEL.test(path) || SYNC_CHANNELS[path] === true
         || path === 'maker.claimLegacyModelVisibilityOwner';
-      const cacheKey = sync ? `${path}\u0000${JSON.stringify(args)}` : null;
+      // File objects all serialize to {}; a cached path would alias every dropped file.
+      const cacheKey = sync && path !== 'getFilePath' ? `${path}\u0000${JSON.stringify(args)}` : null;
       if (cacheKey !== null && syncSnapshots.has(cacheKey)) return syncSnapshots.get(cacheKey);
       let value;
       try {
@@ -1692,7 +1823,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       select.addEventListener('change', () => void load(select.value));
       await load(select.value);
     }
-    setInterval(() => { void refreshWorktreeEntry(); }, 1800);
+    if (typeof setInterval === 'function') setInterval(() => { void refreshWorktreeEntry(); }, 1800);
     window.addEventListener('hashchange', () => { void refreshWorktreeEntry(); });
     Object.assign(routes,{
       authGetLoginState:()=>call('loginState'),
@@ -1716,8 +1847,22 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
         return result;
       },
       'maker.sendBotGroupMessage':async args=>{
-        const result=await call('send',args);
-        if(result.ok) emit('maker.onBotGroupChanged',{groupId:args[0].groupId,change:'message'});
+        const input=args?.[0];
+        let prepared=args;
+        if(input&&Array.isArray(input.attachments)&&input.attachments.length){
+          const attachments=[];
+          for(const attachment of input.attachments){
+            const file=attachmentFile(attachment?.path);
+            attachments.push(file
+              ? {...attachment,base64:await attachmentBase64(file),
+                  size:Number.isInteger(attachment.size)?attachment.size:file.size,
+                  mimeType:attachment.mimeType||file.type||'application/octet-stream'}
+              : attachment);
+          }
+          prepared=[{...input,attachments},...args.slice(1)];
+        }
+        const result=await call('send',prepared);
+        if(result.ok) emit('maker.onBotGroupChanged',{groupId:input.groupId,change:'message'});
         return result;
       },
       // Task inbox: one row per selfhost group plan, with per-account pin/snooze/archive

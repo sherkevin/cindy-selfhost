@@ -1,0 +1,33 @@
+{
+  "schema": "cindy.test-dependencies/1",
+  "module": "S09/S10 original Web attachments",
+  "runtime": {
+    "node": "24.23.0",
+    "browser": "Google Chrome for Testing 153.0.8010.12 (headless shell)",
+    "python": "3.12",
+    "openssl": "system"
+  },
+  "python_packages": {
+    "aiohttp": "3.14.5",
+    "boto3": "1.44.15",
+    "botocore": "1.44.15"
+  },
+  "object_store": {
+    "name": "SeaweedFS",
+    "version": "4.56",
+    "license": "Apache-2.0",
+    "executable": "weed",
+    "notes": "Private loopback HTTPS S3, dedicated synthetic bucket, versioning enabled; no production endpoint or credentials."
+  },
+  "reuse": {
+    "renderer": "prebuilt apps/desktop/.vite/renderer/main_window",
+    "playwright": "workspace node_modules/playwright-core",
+    "python_environment": "existing verify/venv plus media-01 dependency directory",
+    "no_downloads": true
+  },
+  "commands": {
+    "host_units": "node --import tsx --test apps/host/src/web-shim.test.mjs apps/host/src/server.test.mjs apps/host/src/selfhost-web-history.test.mjs",
+    "media_link": "PYTHONPATH=<media deps> <python> selfhost/tests/media_link.py",
+    "browser": "HOST_ORIGIN=... STORAGE_STATE=... GROUP_ID=... OUT=... CHROME_BIN=... WT=... node selfhost/tests/task_media_browser.mjs"
+  }
+}

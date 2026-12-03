@@ -271,6 +271,29 @@ export function createHostServer(input) {
         response.write(': connected\n\n');
         response.on('close',stop);return;
       }
+      if (selfhost && (request.method === 'GET' || request.method === 'HEAD')
+        && url.pathname.startsWith('/selfhost-web/media/')) {
+        const caller = deps.webAuth.caller(request.headers.cookie);
+        if (!caller) { send(response, 403, { error: 'paired_session_required' }); return; }
+        const parts = url.pathname.split('/').filter(Boolean);
+        if (parts.length < 4 || parts[0] !== 'selfhost-web' || parts[1] !== 'media') {
+          send(response, 400, { error: 'invalid_media_path' }); return;
+        }
+        try {
+          const result = await selfhost.mediaRead(caller, decodeURIComponent(parts[2]),
+            decodeURIComponent(parts[3]), request.headers.range);
+          const headers = Object.fromEntries(Object.entries(result.headers)
+            .filter(([, value]) => value !== ''));
+          response.writeHead(result.status, headers);
+          if (request.method === 'HEAD') { response.end(); return; }
+          for await (const chunk of result.body) response.write(chunk);
+          response.end();
+        } catch (error) {
+          send(response, Number.isInteger(error?.status) && error.status >= 400 && error.status < 600
+            ? error.status : 502, { error: error?.code || 'media_read_failed' });
+        }
+        return;
+      }
       if (selfhost && request.method === 'POST' && url.pathname === '/selfhost-web/rpc') {
         const caller = deps.webAuth.caller(request.headers.cookie);
         if (!caller || !request.headers.origin || request.headers.origin !== 'http://' + request.headers.host) {

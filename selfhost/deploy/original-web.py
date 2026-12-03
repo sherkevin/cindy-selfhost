@@ -63,8 +63,11 @@ RUNNER_STATUS_FILE = "runner-status.json"
 SMTP_KEYS = ("OPEN_CINDY_SMTP_HOST", "OPEN_CINDY_SMTP_PORT", "OPEN_CINDY_SMTP_FROM",
              "OPEN_CINDY_SMTP_MODE", "OPEN_CINDY_SMTP_USER", "OPEN_CINDY_SMTP_PASSWORD")
 MODEL_KEYS = ("ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY")
+MEDIA_KEYS = ("OPEN_CINDY_S3_ENDPOINT", "OPEN_CINDY_S3_BUCKET", "OPEN_CINDY_S3_ACCESS_KEY",
+              "OPEN_CINDY_S3_SECRET_KEY", "OPEN_CINDY_S3_REGION", "OPEN_CINDY_S3_CA_FILE",
+              "OPEN_CINDY_MEDIA_QUOTA_BYTES", "OPEN_CINDY_MEDIA_BASE")
 BASE_ENV_KEYS = ("PATH", "HOME", "LANG", "LC_ALL", "TZ", "TMPDIR", "SYSTEMROOT", "COMSPEC",
-                 "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME")
+                 "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "PYTHONPATH")
 
 
 LOCK_TIMEOUT = float(os.environ.get("CINDY_ORIGINAL_WEB_LOCK_TIMEOUT") or "120")
@@ -565,7 +568,10 @@ def _command_start_locked(args):
         return entry
 
     try:
-        chat_env = {**base_env(), **smtp, "OPEN_CINDY_AUTH_REGION": config.get("region", "global"),
+        media = {key: os.environ[key] for key in MEDIA_KEYS if os.environ.get(key)}
+        if media.get("OPEN_CINDY_S3_ENDPOINT") and "OPEN_CINDY_MEDIA_BASE" not in media:
+            media["OPEN_CINDY_MEDIA_BASE"] = f"https://127.0.0.1:{tls_port}"
+        chat_env = {**base_env(), **smtp, **media, "OPEN_CINDY_AUTH_REGION": config.get("region", "global"),
                     "PYTHONUNBUFFERED": "1", "PYTHONDONTWRITEBYTECODE": "1"}
         chat = spawn_detached([python, str(chat_server), "--db", str(config["database"]),
                                "serve", "--port", str(config["port"])],
@@ -628,6 +634,11 @@ def _command_start_locked(args):
                                "providerName": os.environ.get("CINDY_WEB_PREVIEW_PROVIDER_NAME") or
                                                     os.environ.get("CINDY_WEB_PREVIEW_PROVIDER") or "operator",
                                "model": catalog_model}])
+        host_ca = ca_pem
+        if media.get("OPEN_CINDY_S3_CA_FILE"):
+            host_ca = state / "host-ca.pem"
+            host_ca.write_bytes(ca_pem.read_bytes() + b"\n" + Path(media["OPEN_CINDY_S3_CA_FILE"]).read_bytes())
+            host_ca.chmod(0o600)
         host_env = {**base_env(), "PATH": f"{Path(node).parent}{os.pathsep}{os.environ.get('PATH','')}",
                     "CINDY_HOST_DATA_DIR": str(host_profile),
                     "CINDY_HOST_APP_DATA_DIR": str(state / "host-app-data"),
@@ -649,7 +660,7 @@ def _command_start_locked(args):
                        if os.environ.get("CINDY_HOST_IMPORT_FAIL_PLAN") == "1" else {}),
                     **({"CINDY_WORKTREE_TEST_PAUSE_MS": os.environ["CINDY_WORKTREE_TEST_PAUSE_MS"]}
                        if os.environ.get("CINDY_WORKTREE_TEST_PAUSE_MS") else {}),
-                    "NODE_EXTRA_CA_CERTS": str(ca_pem)}
+                    "NODE_EXTRA_CA_CERTS": str(host_ca)}
         host = spawn_detached([node, "--import", "tsx",
                                "--import", "./apps/host/src/loaders/register-raw.mjs",
                                "apps/host/src/main.ts", "serve"],

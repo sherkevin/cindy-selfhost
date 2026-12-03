@@ -64,10 +64,11 @@ export function deleteImportMessages(database, room, ids) {
  * @param {object} input.package validated by validateImportPackage
  * @param {{room:string,botId:string,name:string}} input.target
  * @param {(body:object)=>Promise<object>} input.createPlan sends the documented plan POST
+ * @param {(attachment:object,messageIndex:number,attachmentIndex:number)=>Promise<string>} [input.uploadAttachment]
  * @param {NodeJS.ProcessEnv} [input.env]
  */
 export async function runImport({ databasePath, accountId, actorName, package: value,
-  target, createPlan, env = process.env }) {
+  target, createPlan, uploadAttachment, env = process.env }) {
   const invalid = validateImportPackage(value);
   if (invalid) return { ok: false, errorCode: invalid };
   const canonical = canonicalImportPackage(value);
@@ -163,6 +164,21 @@ export async function runImport({ databasePath, accountId, actorName, package: v
     }
     const inserted = [];
     let sourceId = null;
+    // Upload before the write transaction: the Chat Server media routes write the same
+    // SQLite database, so a reservation inside this transaction would deadlock.
+    const preuploaded = [];
+    for (const [messageIndex, message] of pack.messages.entries()) {
+      const media = [];
+      const attachments = Array.isArray(message.attachments) ? message.attachments : [];
+      for (const [attachmentIndex, attachment] of attachments.entries()) {
+        if (typeof uploadAttachment !== 'function')
+          return { ok: false, errorCode: 'IMPORT_ATTACHMENTS_UNSUPPORTED' };
+        const mediaId = await uploadAttachment(attachment, messageIndex, attachmentIndex);
+        if (typeof mediaId !== 'string') return { ok: false, errorCode: 'IMPORT_ATTACHMENT_FAILED' };
+        media.push({ type: 'media', mediaId });
+      }
+      preuploaded.push(media);
+    }
     database.exec('BEGIN IMMEDIATE');
     try {
       const raced = database.prepare('SELECT * FROM web_task_imports WHERE account=? AND target_room=? AND content_hash=?')
@@ -188,9 +204,10 @@ export async function runImport({ databasePath, accountId, actorName, package: v
       }
       const maxSeq = database.prepare('SELECT COALESCE(MAX(seq),0) AS s FROM messages WHERE room=?').get(room).s;
       const insert = database.prepare('INSERT INTO messages(room,id,seq,root,body) VALUES(?,?,?,NULL,?)');
-      const body = (id, seq, kind, name, text, extra = {}) => JSON.stringify({
+      const body = (id, seq, kind, name, text, extra = {}, media = []) => JSON.stringify({
         author: { kind, name }, authorId: accountId,
-        content: [{ type: 'text', text }], createdAt: nowIso(), deleted: false, id,
+        content: [...(text ? [{ type: 'text', text }] : []), ...media],
+        createdAt: nowIso(), deleted: false, id,
         mentions: [], reactions: [], replyCount: 0, revision: 1, seq: String(seq),
         threadRootId: null, imported: true, ...extra,
       });
@@ -200,14 +217,15 @@ export async function runImport({ databasePath, accountId, actorName, package: v
           { importedPackage: hash, importedSource: true }));
       inserted.push(sourceId);
       let seq = maxSeq + 1;
-      for (const message of pack.messages) {
+      for (const [messageIndex, message] of pack.messages.entries()) {
+        const media = preuploaded[messageIndex] || [];
         const id = crypto.randomUUID();
         seq += 1;
         const label = '[导入的历史 · 原作者: ' + String(message.authorName || '未知')
           + ' · ' + String(message.authorKind) + '] ';
         insert.run(room, id, seq, body(id, seq, 'system', 'Imported history',
           label + message.text, { importedAuthorName: message.authorName,
-            importedAuthorKind: message.authorKind }));
+            importedAuthorKind: message.authorKind }, media));
         inserted.push(id);
       }
       database.prepare(`INSERT INTO web_task_imports
@@ -301,6 +319,7 @@ export async function runImport({ databasePath, accountId, actorName, package: v
       return { ok: false, errorCode: 'IMPORT_CLEANUP_FAILED', operationId };
     }
   } catch (error) {
+    console.error('runImport failed', error);
     return { ok: false, errorCode: 'IMPORT_FAILED', operationId };
   } finally {
     database.close();

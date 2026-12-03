@@ -440,7 +440,11 @@ def build_assets(assets, output, version, package_version, adapter_source=None,
         raise AssemblyError(f"资产目录不存在：{assets}")
     files = _bundle_files(assets)
     required = {"apps/desktop/.vite/renderer/main_window/index.html",
-                "apps/host/src/main.ts", "LICENSE", "NOTICE"}
+                "apps/host/src/main.ts", "apps/host/src/loaders/register-raw.mjs",
+                "apps/host/package.json", "apps/desktop/package.json",
+                "apps/web/shim.js", "packages/lizi-mcps/src/index.ts",
+                "apps/desktop/src/main/provider-import/local/sourceEnvironment.ts",
+                "LICENSE", "NOTICE"}
     missing = sorted(required - set(files))
     if missing:
         raise AssemblyError("离线资产附包缺件：" + "、".join(missing))

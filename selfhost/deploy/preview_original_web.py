@@ -120,7 +120,7 @@ def _asset_links(assets):
 def _check_adapter_versions(root, assets, package):
     # New packages carry the exact Host adapter source set. The external build
     # must use these same bytes rather than silently enabling an unreviewed branch.
-    if (package.get("runtime") or {}).get("requiredFilesVersion") != 2:
+    if (package.get("runtime") or {}).get("requiredFilesVersion") not in (2, 3):
         return
     changed = []
     for relative in ADAPTER_FILES:

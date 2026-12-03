@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import signal
 import socket
 import subprocess
 import sys
@@ -244,6 +245,7 @@ class Journey:
         return subprocess.Popen(
             command, stdout=log, stderr=subprocess.STDOUT,
             env={**os.environ, "PYTHONUNBUFFERED": "1"},
+            start_new_session=True,
         )
 
     def start_workers(self):
@@ -254,6 +256,28 @@ class Journey:
             worker.kill()
             worker.wait(timeout=10)
         self.workers = []
+
+    def kill_worker(self, role):
+        worker = self.workers[0 if role == "dev" else 1]
+        os.killpg(os.getpgid(worker.pid), signal.SIGKILL)
+        worker.wait(timeout=10)
+
+    def wait_model_started(self, job_id, timeout=60):
+        log = self.folder / "dev-worker.log"
+
+        def checker():
+            if not log.is_file():
+                return None
+            for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+                try:
+                    item = json.loads(line)
+                except ValueError:
+                    continue
+                if item.get("event") == "model_started" and item.get("jobId") == job_id:
+                    return item
+            return None
+
+        return wait_for(checker, timeout, "dev model turn start")
 
     # ---- queue tasks ---------------------------------------------------------------
     def dispatch(self, role, task):
@@ -332,32 +356,51 @@ class Journey:
 
         return wait_for(checker, timeout, "review " + decision)
 
-    def task(self, index, model_first=False):
+    def task(self, index, model_first=True):
         task_id = "task-" + str(index)
+        clock = {"startedAt": time.time()}
         delivery = self.create_delivery()
         base = delivery["baseCommit"]
         worktree = delivery["worktree"]
         file = "feature.txt" if index == 0 else f"feature-{index + 1}.txt"
         brief = (
-            "Write the short operator guide for the synthetic project; mention setup, "
-            "review and recovery."
+            f"ROUND_{index + 1}_REQUIREMENT: write the short operator guide for the "
+            "synthetic project; cover setup, review and recovery."
             if index == 0
-            else f"TASK{index + 1}_OK write a short note for synthetic feature {index + 1}."
+            else f"ROUND_{index + 1}_REQUIREMENT: add a short note for synthetic "
+            f"delivery round {index + 1}."
         )
         dev_one = self.dispatch(
             "dev",
             {
                 "role": "dev", "delivery": delivery["delivery"], "worktree": worktree,
                 "file": file, "brief": brief, "model": bool(model_first),
-                "message": "Initial",
+                "message": "Initial requirement round " + str(index + 1),
             })
         assert dev_one["executionId"], dev_one
+        if index == 0:
+            # Controlled executor restart during a real model turn: kill the Dev
+            # runner after it logs model_started, then recover the SAME queued
+            # work id and let the restarted runner finish this requirement.
+            job_id = dev_one["executionId"]
+            self.wait_model_started(job_id)
+            killed_at = time.time()
+            self.kill_worker("dev")
+            self.store.work.requeue(job_id, self.room, self.dev)
+            self.workers[0] = self.start_worker("dev")
+            clock["executorRestart"] = {
+                "killedAt": killed_at,
+                "jobId": job_id,
+                "requeuedAt": time.time(),
+                "sameTask": True,
+            }
         commit1 = wait_for(
             lambda: (
                 self.head(delivery["delivery"])
                 if self.head(delivery["delivery"]) != base else None
             ),
-            120, "initial developer commit")
+            150, "initial developer commit")
+        clock["devCommittedAt"] = time.time()
         first = self.wt.show(delivery["delivery"])
         assert first["state"] == "open" and first["headCommit"] == commit1
         review_one = self.dispatch(
@@ -369,6 +412,15 @@ class Journey:
             })
         assert review_one["executionId"], review_one
         rejected = self.wait_review(delivery["delivery"], "needs_changes", commit1)
+        clock["rejectedAt"] = time.time()
+        review_log = [
+            {
+                "decision": rejected["decision"],
+                "commit": rejected["commit"],
+                "reviewId": rejected["reviewId"],
+                "at": clock["rejectedAt"],
+            }
+        ]
         assert rejected["reviewerId"] == self.reviewer_grant or rejected["reviewerId"]
         self.save(
             {
@@ -419,6 +471,7 @@ class Journey:
                 if self.head(delivery["delivery"]) not in (base, commit1) else None
             ),
             120, "rework commit")
+        clock["reworkCommittedAt"] = time.time()
         assert commit2 != commit1
         review_two = self.dispatch(
             "review",
@@ -428,7 +481,16 @@ class Journey:
                 "note": "Independent re-review passed after the requested fix.",
             })
         assert review_two["executionId"], review_two
-        self.wait_review(delivery["delivery"], "accepted", commit2)
+        accepted = self.wait_review(delivery["delivery"], "accepted", commit2)
+        clock["acceptedAt"] = time.time()
+        review_log.append(
+            {
+                "decision": accepted["decision"],
+                "commit": accepted["commit"],
+                "reviewId": accepted["reviewId"],
+                "at": clock["acceptedAt"],
+            }
+        )
         self.save(
             {
                 "nextTask": index, "step": "accepted", "delivery": delivery["delivery"],
@@ -470,8 +532,10 @@ class Journey:
         commit_after_replay = git(self.repo, "rev-parse", "main").stdout.strip()
         assert commit_after_replay == commit2, (commit_after_replay, commit2)
         content = git(self.repo, "show", "main:" + file).stdout
-        assert (MODEL_MARKER in content) or index > 0, content
+        assert MODEL_MARKER in content, content
         assert REVIEW_MARKER in content, content
+        clock["mergedAt"] = time.time()
+        clock["seconds"] = round(clock["mergedAt"] - clock["startedAt"], 3)
         markers = {"file": file, "model": MODEL_MARKER in content, "review": REVIEW_MARKER in content}
         self.evidence["checks"].setdefault("mergedMarkers", []).append(markers)
         if index == 0:
@@ -530,12 +594,15 @@ class Journey:
         return {
             "task": task_id,
             "delivery": delivery["delivery"],
+            "workId": dev_one["executionId"],
             "base": base,
             "commit1": commit1,
             "commit2": commit2,
             "reviews": len(self.reviews(delivery["delivery"])),
+            "reviewLog": review_log,
+            "clock": clock,
             "main": commit2,
-            "modelFirst": bool(model_first),
+            "model": bool(model_first),
         }
 
     # ---- persisted state and receipt ------------------------------------------------
@@ -562,6 +629,8 @@ class Journey:
             self.save({"setup": self.setup_data, "nextTask": 0, "step": "start"})
             start = 0
         started = time.monotonic()
+        dev_log = self.folder / "dev-worker.log"
+        self.log_offset = dev_log.stat().st_size if dev_log.is_file() else 0
         self.start_server()
         self.start_workers()
         leader = self.dispatch(
@@ -569,7 +638,7 @@ class Journey:
             {
                 "role": "leader",
                 "objective": "Coordinate the autonomous delivery of synthetic feature files.",
-                "tasks": min(int(self.args.tasks), 2),
+                "tasks": int(self.args.tasks),
             },
         )
         assert leader["executionId"], leader
@@ -579,7 +648,7 @@ class Journey:
             for index in range(start, int(self.args.tasks)):
                 if time.monotonic() - started >= float(self.args.minutes) * 60:
                     break
-                completed.append(self.task(index, model_first=(index == 0)))
+                completed.append(self.task(index))
                 self.save({"nextTask": index + 1, "step": "merged", "completed": completed})
                 if time.monotonic() - started >= float(self.args.minutes) * 60:
                     break
@@ -621,8 +690,26 @@ class Journey:
             "requestedMinutes": float(self.args.minutes),
             "actualSeconds": elapsed,
             "resumedFrom": start if resumed else None,
+            "completion": {
+                "condition": "every requested round has a model marker, two independent reviews, an accepted merge and a next requirement",
+                "taskBudget": int(self.args.tasks),
+                "minutesBudget": float(self.args.minutes),
+                "startedAtRound": start,
+                "roundsCompleted": len(completed),
+                "completedThrough": start + len(completed),
+                "satisfied": start + len(completed) >= int(self.args.tasks),
+            },
             "model": self.args.model,
             "modelCalls": calls,
+            "modelSeconds": round(sum(item.get("seconds") or 0 for item in calls), 3),
+            "midTurnRestart": next(
+                (
+                    item["clock"]["executorRestart"]
+                    for item in completed
+                    if item.get("clock", {}).get("executorRestart")
+                ),
+                None,
+            ),
             "leader": {"taskId": leader["taskId"], "executionId": leader["executionId"]},
             "tasks": completed,
             "tasksQueued": queued,
@@ -630,8 +717,18 @@ class Journey:
             "mainFiles": main_files,
             "mainCommit": git(self.repo, "rev-parse", "main").stdout.strip(),
             "localNotesPreserved": (self.repo / "local-notes.txt").is_file(),
+            "checkpoint": {
+                "path": str(self.state_path),
+                "nextTask": self.load().get("nextTask") if self.load() else None,
+                "resumeCommand": (
+                    "autonomous_delivery_journey.py --dir "
+                    + str(self.folder)
+                    + " --resume --tasks N --minutes M"
+                ),
+            },
             "remainingGates": [
-                "two-hour run not performed; the durable entry is --minutes 120 --tasks 1000",
+                "two hours were not run; this is a bounded batch, not two-hour durability proof",
+                "the durable 120-minute entry and the resumable checkpoint are provided, not executed to 2 hours",
                 "this journey uses a synthetic repository and project only",
             ],
         }
@@ -643,20 +740,23 @@ class Journey:
 
     def worker_model_events(self):
         events = []
-        for log in self.folder.glob("dev-worker.log"):
-            for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
-                try:
-                    item = json.loads(line)
-                except ValueError:
-                    continue
-                if item.get("event") == "dev_done":
-                    events.append(
-                        {
-                            key: item.get(key)
-                            for key in ("delivery", "commit", "model", "session", "seconds")
-                            if key in item
-                        }
-                    )
+        log = self.folder / "dev-worker.log"
+        if not log.is_file():
+            return events
+        text = log.read_bytes()[self.log_offset:].decode("utf-8", errors="replace")
+        for line in text.splitlines():
+            try:
+                item = json.loads(line)
+            except ValueError:
+                continue
+            if item.get("event") == "dev_done" and item.get("model"):
+                events.append(
+                    {
+                        key: item.get(key)
+                        for key in ("delivery", "commit", "model", "session", "seconds")
+                        if key in item
+                    }
+                )
         return events
 
 def main():

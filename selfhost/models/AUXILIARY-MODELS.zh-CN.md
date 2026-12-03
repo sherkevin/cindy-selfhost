@@ -1,6 +1,6 @@
 # 辅助模型链回退（M08 收口）
 
-`auxiliary_models.py` 只处理**用户显式配置的辅助模型链**，使用已经由
+`auxiliary_models.py` 处理**用户显式配置的辅助模型链**，使用已经由
 `model_metadata.build_selector_catalog()` 投影出的目录行和健康状态：
 
 ```json
@@ -11,15 +11,27 @@
 ```
 
 ```sh
+# 只解析路由/模型信息/健康
 python selfhost/models/model_cli.py auxiliary --chain /data3/.../aux-chain.json \
   [--requested-effort low] [--health ...] [--disabled ...] [--prices ...]
+
+# 通过显式 profile 真实 one-shot；第一个显式候选失败后继续下一个
+python selfhost/models/model_cli.py auxiliary --execute --profile ID --state-dir DIR \
+  --prompt-file FILE --chain /data3/.../aux-chain.json [--timeout 120] [--max-budget-usd 0.2]
 ```
 
 - 严格按链顺序选择第一个存在、未停用/未阻塞、健康不是 `unavailable` 的候选；
 - 缺失目录行、停用、健康不可用分别以 `missing`/`disabled`/`unavailable` 记录，继续下一个；
 - 全部不可用返回 `AUXILIARY_CHAIN_UNAVAILABLE`，**不回退到默认模型或目录外模型**；
-- 不读取凭证、不发起模型请求；实际 one-shot 调用仍由上层执行。
-- 未验证：真实辅助模型 one-shot 调用、插件任务退回最低思考强度、Desktop 提示/冷却 UI。
-  这些仍需要真实的已授权辅助模型/UI；本模块不伪造调用。
+- 候选 schema、provider/model、effort 类型和值严格校验；非法输入返回稳定 JSON/异常码，
+  不会把 `effort=[]` 漏成 TypeError，也不会接受 `invalid` 档位；
+- 上下文窗口、最大输出、可用档位和健康状态随路由返回；同名模型按 provider:model 精确区分；
+- 正常请求按声明的档位向下适配；one-shot 失败后的显式候选使用最低可用档位 `low`/`medium`，
+  不发明 `minimal`，也不回退到未配置的默认付费模型；
+- `model_cli auxiliary` 是原有模型 CLI 入口；`catalog/show` 提供模型信息与健康，`--execute`
+  通过显式 profile 真正发起 one-shot，执行结果和尝试链可核对；
+- 实际 gateway 证据：`t22-aux-live-final.log`，第一个候选在批准回环网关上返回
+  `MODEL_UNAVAILABLE`，第二个显式 DeepSeek 候选成功（T22_AUX_OK，cost USD 0.00576，effort low）。
+- 仍未验证：Desktop 设置页提示/冷却 UI、插件专属 UI、桌面交互；这些是 UI 缺口，不是本 CLI 链的合成替代。
 
-测试：`selfhost/tests/model_preview_auxiliary.py`（4 项，合成目录行/CLI）。
+测试：`selfhost/tests/model_preview_auxiliary.py`（10 项，合成目录/CLI/执行器）。

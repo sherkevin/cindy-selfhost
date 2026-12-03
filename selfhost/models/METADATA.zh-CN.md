@@ -224,7 +224,7 @@ CINDY_MODEL_PREVIEW_TMP=<data3-tmp> python selfhost/tests/model_preview_metadata
 覆盖：层优先级、force 原因、用户 base/patch/perAgent、显式空值和 false、无效 override/价格/健康隔离、同名 provider 身份、provider filter、目录缺失/回退、固定 deepseek 目录值、价格来源、停用/健康/未知、CLI 显式输入与无凭证输出。
 
 未覆盖/刻意不做：
-- 辅助模型链的回退与适配动作（M08 标题中的 auxiliary health）不在本次选择器元数据投影内；
+- 辅助模型链的回退与适配动作由 `auxiliary_models.py` 在投影后的目录行上执行（见 `AUXILIARY-MODELS.zh-CN.md`）；选择器投影本身仍只提供字段、健康与停用状态；
 - 不新增/删除目录成员，不把用户 patch 当成成员资格；
 - 不做真实 billing、余额、账号或网络探测；
 - 不读取 `~/.config/cindy/models` 或其它私有配置；所有输入由调用方显式提供。

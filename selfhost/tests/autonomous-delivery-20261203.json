@@ -1,0 +1,78 @@
+{
+  "date": "2026-12-03",
+  "package": "resumable autonomous development delivery journey on preview.3",
+  "baseline": "d3350affeab73267b0b2f971b811f24937046b2f",
+  "releaseTag": "selfhost-v0.1.0-preview.3",
+  "entry": "selfhost/tests/harness/autonomous_delivery_journey.py --dir DIR --model tencent-cloud/deepseek-v4.1-flash-1017[1m] --binary /home/dengkw/.local/bin/claude --minutes 120 --tasks 1000",
+  "roles": {
+    "leader": "leader runner grant claims the queued Leader task; manager grant creates and merges the delivery",
+    "developer": "developer runner grant claims Dev tasks and calls fixed worktree write/commit",
+    "reviewer": "reviewer runner grant claims Review tasks; independent reviewer project grant records the decision"
+  },
+  "durableRun": {
+    "dir": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/p05-journey-durable-01",
+    "requestedMinutes": 2.0,
+    "actualSeconds": 127.262,
+    "tasksCompleted": 15,
+    "queuedTasks": 61,
+    "queuedRoles": ["Leader", "Developer", "Reviewer"],
+    "queuedStatuses": ["completed"],
+    "mainFiles": 16,
+    "mainCommit": "e296f6d1a7dbc0e26fcffbb6b0a7793f653c9330",
+    "model": {
+      "model": "tencent-cloud/deepseek-v4.1-flash-1017[1m]",
+      "session": "c637ab02-7972-4011-b0f6-fb0d3d44119f",
+      "seconds": 3.524,
+      "modelCommit": "bc93c72e999a2b241874b338533339ea14a750ae",
+      "acceptedMergeCommit": "a22fb8f20c997b3d382d1584283f4d61208fd396",
+      "marker": "JOURNEY_MODEL_V1"
+    },
+    "restart": {
+      "killed": ["dev-runner", "review-runner", "chat-service"],
+      "readbackState": "open",
+      "readbackHead": "bc93c72e999a2b241874b338533339ea14a750ae",
+      "readbackReview": "66b4a064-1530-4d4a-8349-be57bd161002",
+      "queuedReworkTask": "f9ffa1e4-46e0-411b-a930-cf966c42e477"
+    },
+    "checks": {
+      "lateReview": "COMMIT_CHANGED",
+      "reviewerMerge": "NOT_AUTHORIZED",
+      "devMerge": "INVALID_CREDENTIAL",
+      "duplicateMergeSameReceipt": true,
+      "modelMarkerInMergedFile": true,
+      "allReviewMarkersInMergedFiles": true,
+      "draftWorktreeSurvivedMerge": true,
+      "localNotesPreserved": true,
+      "escapeWrite": "INVALID_FILENAME"
+    }
+  },
+  "resumeRun": {
+    "dir": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/p05-resume-01",
+    "firstInvocationTasks": 1,
+    "resumedFrom": 1,
+    "resumedTask": "task-1",
+    "mainFiles": ["brief.md", "feature-2.txt", "feature.txt"],
+    "queuedTasks": 10
+  },
+  "regression": {
+    "module": "test_worktree_delivery",
+    "tests": 4,
+    "passed": 4,
+    "seconds": 42.363
+  },
+  "evidence": {
+    "durableLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/p05-journey-durable-01.log",
+    "durableReceipt": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/p05-journey-durable-01/receipt.json",
+    "resumeLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/p05-resume-01-second.log",
+    "resumeReceipt": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/p05-resume-01/receipt.json",
+    "regressionLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/p05-worktree-regression.log"
+  },
+  "notRun": [
+    "the full two-hour run; only 127.262 seconds were run",
+    "a real user repository or real project data",
+    "multi-host concurrent workers",
+    "desktop or Web UI",
+    "real provider quota exhaustion"
+  ],
+  "boundary": "The repository, project, room, bots, grants and tasks are synthetic and live under data3. The only model call is one short turn on the designated tencent-cloud/deepseek-v4.1-flash-1017[1m] model through the inherited operator gateway; no paid default model, public port, real account or credential is used. The journey reuses the existing preview.3 supervisor, runner API, work queue and Git worktree module; no second scheduler, queue or permission system is introduced. A 2-minute run is not evidence of two-hour durability."
+}

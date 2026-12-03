@@ -35,6 +35,7 @@
 | `provider_sharing_chat.py` | 正常 Chat 登录 bridge：验证 Chat access token、从 `/api/me` 取成员身份并签发模型 principal；不接受自报 account。 |
 | `provider_sharing_remote.py` | M05 transport-free 远端执行帧契约：校验 ticket task/model，复用原子 claim/runner/ledger；不含网络传输。 |
 | `PROVIDER-SHARING.zh-CN.md` | 共享授权、预算口径、回执幂等、安全边界与上游复用/未验项。 |
+| `MODEL-CLOSURE-20261203.zh-CN.md` | M01/M02/M03/M04/M05/M08/S08 的完整通过/仍缺边界、真实/合成分类和证据索引。 |
 | `provider-sharing.example.json` | 合成共享供应商配置（只含 credentialEnv 名字）。 |
 | `verify_model.py` | 操作员可直接运行的深度验证工具。默认做健康检查、真实工具动作、同会话续聊、本地错误路径和引擎检查。 |
 | `config.example.json` | 原生 Claude Code settings 模板；凭证只写 `${DEEPSEEK_API_KEY}` 引用，不含任何真实密钥。 |

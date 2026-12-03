@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>设备任务入口</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { margin: 0; padding: 24px; max-width: 980px; margin-inline: auto; }
+  header { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; justify-content: space-between; }
+  h1 { font-size: 1.3rem; margin: 0; }
+  .muted { opacity: .72; font-size: .9rem; }
+  .badge { display: inline-block; border: 1px solid #777; border-radius: 999px; padding: 2px 8px; font-size: .78rem; opacity: .85; }
+  #error { display: none; border: 1px solid #c33; border-radius: 8px; padding: 10px; margin: 14px 0; color: #c33; white-space: pre-wrap; }
+  #login { border: 1px solid #7775; border-radius: 10px; padding: 16px; margin: 20px 0; }
+  label { display: grid; gap: 5px; font-size: .9rem; }
+  input, button { font: inherit; padding: 8px 10px; border: 1px solid #8a8a8a; border-radius: 6px; background: Canvas; color: CanvasText; }
+  button { cursor: pointer; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  #tasks { display: grid; gap: 12px; margin: 20px 0; }
+  .task { border: 1px solid #7775; border-radius: 10px; padding: 14px; display: grid; gap: 8px; }
+  .task h2 { font-size: 1.05rem; margin: 0; }
+  .task .meta { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: .86rem; opacity: .85; }
+  .task button { justify-self: start; }
+  #session { min-height: 1.4em; font-size: .9rem; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>设备任务入口</h1>
+    <div class="muted">最小 Host 桥接；仅列出当前登录账号拥有的合成任务。它不是原版 renderer。</div>
+  </div>
+  <span class="badge">Host 任务入口（最小桥接；非原版 renderer）</span>
+</header>
+<div id="error" role="alert"></div>
+<div id="session" class="muted">检查登录状态…</div>
+
+<section id="login" hidden aria-labelledby="login-title">
+  <h2 id="login-title">使用合成账号登录</h2>
+  <p class="muted">输入由预览栈导出的合成账号令牌。令牌只在本回环进程中校验，不会写入页面或证据。</p>
+  <form id="login-form">
+    <label>合成账号令牌
+      <input id="login-token" type="password" autocomplete="off" spellcheck="false" required>
+    </label>
+    <div class="bar" style="margin-top:10px"><button id="login-button" type="submit">登录</button></div>
+  </form>
+</section>
+
+<section id="task-area" hidden aria-labelledby="tasks-title">
+  <div style="display:flex; justify-content:space-between; align-items:center; gap:10px">
+    <h2 id="tasks-title" style="margin:0;font-size:1.05rem">我的任务</h2>
+    <button id="logout-button" type="button">退出登录</button>
+  </div>
+  <div id="tasks"></div>
+</section>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const state = { session: null };
+  const text = (value) => value === null || value === undefined ? '' : String(value);
+
+  function fail(error) {
+    const payload = error && error.payload ? error.payload : {};
+    $('error').style.display = 'block';
+    $('error').textContent = `[${text(payload.code || error.code || 'REQUEST_FAILED')}] ${text(payload.message || error.message || '请求失败')}`;
+  }
+  function clearError() { $('error').style.display = 'none'; $('error').textContent = ''; }
+
+  async function api(route, options = {}) {
+    const response = await fetch(route, { cache: 'no-store', ...options });
+    const body = await response.json().catch(() => null);
+    if (!response.ok || !body || body.ok === false) {
+      const error = new Error(body?.message || `HTTP ${response.status}`);
+      error.code = body?.code || 'REQUEST_FAILED';
+      error.payload = body;
+      throw error;
+    }
+    return body;
+  }
+
+  function showLogin() {
+    state.session = null;
+    $('login').hidden = false;
+    $('task-area').hidden = true;
+    $('session').textContent = '尚未登录。';
+  }
+
+  function renderTasks(session) {
+    state.session = session;
+    $('login').hidden = true;
+    $('task-area').hidden = false;
+    $('session').textContent = `登录身份：${session.controller}（${session.name || session.controller}）`;
+    // Entry from the normal original task row carries ?task=<id>; open that
+    // task-bound file page only when the session owns it, otherwise list tasks.
+    const requestedTask = new URLSearchParams(location.search).get('task');
+    if (requestedTask && Array.isArray(session.tasks)
+        && session.tasks.some((task) => task.taskId === requestedTask)) {
+      location.href = `/?task=${encodeURIComponent(requestedTask)}`;
+      return;
+    }
+    const container = $('tasks');
+    container.replaceChildren();
+    if (!Array.isArray(session.tasks) || session.tasks.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'muted';
+      empty.textContent = '当前账号没有可浏览的合成任务。';
+      container.append(empty);
+      return;
+    }
+    for (const task of session.tasks) {
+      const card = document.createElement('article');
+      card.className = 'task';
+      card.dataset.taskId = task.taskId;
+      const title = document.createElement('h2');
+      title.textContent = task.title || task.taskId;
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      for (const value of [
+        `任务：${task.taskId}`,
+        task.room ? `房间：${task.room}` : null,
+        `操作者：${task.controller}`,
+        `设备：${task.deviceId}`,
+        `任务目录：${task.dir || '/'}`,
+      ].filter(Boolean)) {
+        const item = document.createElement('span');
+        item.textContent = value;
+        meta.append(item);
+      }
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.textContent = '打开设备文件浏览器';
+      open.addEventListener('click', () => {
+        location.href = `/?task=${encodeURIComponent(task.taskId)}`;
+      });
+      card.append(title, meta, open);
+      container.append(card);
+    }
+  }
+
+  async function boot() {
+    try {
+      const session = await api('/api/session');
+      renderTasks(session);
+    } catch (error) {
+      showLogin();
+      if (error.code !== 'AUTHENTICATION_REQUIRED') fail(error);
+    }
+  }
+
+  $('login-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    clearError();
+    const token = $('login-token').value.trim();
+    if (!token) { fail({ code: 'LOGIN_REQUIRED', message: '请输入合成账号令牌' }); return; }
+    $('login-button').disabled = true;
+    try {
+      const session = await api('/api/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token }),
+      });
+      $('login-token').value = '';
+      renderTasks(session);
+    } catch (error) {
+      fail(error);
+    } finally {
+      $('login-button').disabled = false;
+    }
+  });
+
+  $('logout-button').addEventListener('click', async () => {
+    clearError();
+    try { await api('/api/logout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); } catch (error) { fail(error); return; }
+    showLogin();
+  });
+
+  boot();
+})();
+</script>
+</body>
+</html>

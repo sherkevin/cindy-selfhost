@@ -10,7 +10,25 @@
 - 目标 worker 配置了 `fileService.originalRpc: true`。未显式开启时，目标不会提供原版协议，CLI 会报告目标没有可用文件服务，既有自定义文件服务不受影响。
 - 操作员 CLI 运行期间，不要同时运行同一 deviceId 的长驻 worker：Device Link 同一身份的新连接会顶替旧连接。可以给操作员保留一个专用设备身份，或用完后再启动长驻 worker。
 - 操作员配置的 `fileService.receiveDir` 是**专用接收目录**；下载只写到这里。控制器配置需保留 `tokenFile`（或 `token`）与 `gatewayUrl`，CLI 用它们读取本账号已批准设备目录；目标列表会排除操作员自身和 relay 合成 owner。
-- `preview.mjs build` 会生成 `dist/file-cli.mjs`；`preview.mjs file ...` 直接转发给它。
+- `preview.mjs build` 会生成 `dist/file-cli.mjs` 和 `dist/file-web.mjs`（含 `file-browser.html`）；`preview.mjs file ...` 直接转发给 CLI，`preview.mjs file-web ...` 启动只读 Web 入口。
+
+## 可见 Web 入口（Host/Web 适配层）
+
+`file-web.mjs` 提供最小 Host `/tasks` 任务入口：合成账号令牌登录后只列出该账号任务，从任务进入只读
+文件页，浏览隔离 workdir、预览文本、下载到操作员 `receiveDir` 并显示 SHA-256。会话/任务/设备/目录
+绑定由服务端校验；不能通过请求参数切换 controller/target。它不重写 Device Link/账号授权/原版 file
+RPC，也不修改 task-ui 的 S09/S10、历史附件、主人认证或任务控制。
+
+```bash
+node selfhost/device/preview.mjs file-web \
+  --work "$WORK" \
+  --config operator-a="$WORK/workers/operator-a.json" \
+  --config operator-b="$WORK/workers/operator-b.json" \
+  --task-context "$WORK/task-context.json" \
+  --port 0
+```
+
+详见 `selfhost/device/FILE-WEB.zh-CN.md`。页面与 API 仅回环，只读；两个隔离目录不代表物理双机。
 
 ## 命令
 

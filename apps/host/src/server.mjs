@@ -8,9 +8,11 @@ import { createHostService } from './service.mjs';
  */
 
 import { createSelfhostWeb } from './selfhost-web.mjs';
+import { listDir, readFile, readFileChunk, statEntry } from '@cindy/file-browser-core';
 import { createServer } from 'node:http';
 import { WebSocketServer } from 'ws';
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 
 import { isAuthorized } from './api-token.mjs';
@@ -255,6 +257,101 @@ export function createHostServer(input) {
         return;
       }
 
+      if (selfhost && request.method === 'GET' && url.pathname.startsWith('/selfhost-web/device-files')) {
+        const caller = deps.webAuth.caller(request.headers.cookie);
+        if (!caller) { send(response, 403, { error: 'paired_session_required' }); return; }
+        const taskId = url.searchParams.get('task') || '';
+        const state = await selfhost.run(caller, 'state', []);
+        const listed = await selfhost.run(caller, 'taskInboxList', [{ accountId: state?.dataOwnerId }]);
+        const workDir = url.searchParams.get('workdir') || '';
+        const task = (listed?.tasks || []).find((row) => (row.id === taskId || row.planId === taskId)
+          && !['dismissed', 'superseded'].includes(row.planStatus)
+          && (!workDir || row.workingDir === workDir));
+        let workingDir = task && typeof task.workingDir === 'string' ? task.workingDir : '';
+        if (!workingDir && task?.roomId && task?.planId) {
+          const base = process.env.CINDY_SELFHOST_PROFILE_DIR || process.cwd();
+          workingDir = path.join(base, 'original-web', 'tasks', String(task.roomId), String(task.planId));
+          fs.mkdirSync(workingDir, { recursive: true, mode: 0o700 });
+        }
+        if (!workingDir) { send(response, 404, { error: 'task_file_directory_unavailable' }); return; }
+        const root = fs.realpathSync(workingDir);
+        let rel = url.searchParams.get('path') || '';
+        if (rel.includes('\0') || path.isAbsolute(rel) || rel.split(/[\\/]/).includes('..')) {
+          send(response, 403, { error: 'path_outside_task_directory' }); return;
+        }
+        const target = path.resolve(root, rel);
+        let real;
+        try { real = fs.realpathSync(target); } catch { send(response, 404, { error: 'not_found' }); return; }
+        if (real !== root && !real.startsWith(root + path.sep)) {
+          send(response, 403, { error: 'path_outside_task_directory' }); return;
+        }
+        const kind = url.pathname.endsWith('/list') ? 'list'
+          : url.pathname.endsWith('/preview') ? 'preview'
+            : url.pathname.endsWith('/download') ? 'download' : 'page';
+        if (kind === 'list') {
+          const realRel = path.relative(root, real);
+          const listed = await listDir(root, realRel === '' ? '' : realRel.split(path.sep).join('/'));
+          const entries = [];
+          for (const entry of listed) {
+            let sha256 = null;
+            if (entry.type === 'file' && entry.size <= 16 * 1024 * 1024) {
+              const hash = createHash('sha256');
+              for (let offset = 0; offset < entry.size;) {
+                const chunk = await readFileChunk(root, entry.relPath, offset, Math.min(64 * 1024, entry.size - offset));
+                hash.update(chunk.data); offset += chunk.data.length; if (!chunk.data.length) break;
+              }
+              sha256 = hash.digest('hex');
+            }
+            entries.push({ name: entry.name, relPath: entry.relPath, type: entry.type, size: entry.size, sha256 });
+          }
+          send(response, 200, { ok: true, taskId, path: rel, entries });
+          return;
+        }
+        if (kind === 'preview') {
+          const realRel = path.relative(root, real).split(path.sep).join('/');
+          const file = await readFile(root, realRel);
+          if (file.size > 64 * 1024) { send(response, 413, { error: 'preview_too_large' }); return; }
+          send(response, 200, { ok: true, taskId, path: rel, size: file.size,
+            content: file.content, truncated: file.truncated === true });
+          return;
+        }
+        if (kind === 'download') {
+          const realRel = path.relative(root, real).split(path.sep).join('/');
+          const info = await statEntry(root, realRel);
+          if (info.type !== 'file') { send(response, 400, { error: 'not_a_file' }); return; }
+          response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': String(info.size),
+            'content-disposition': `attachment; filename="${path.basename(real).replace(/[^A-Za-z0-9._-]/g, '_')}"`,
+            'cache-control': 'no-store' });
+          for (let offset = 0; offset < info.size;) {
+            const chunk = await readFileChunk(root, realRel, offset, Math.min(64 * 1024, info.size - offset));
+            const bytes = Buffer.from(chunk.data);
+            response.write(bytes);
+            offset += bytes.length;
+            if (bytes.length === 0) break;
+          }
+          response.end();
+          return;
+        }
+        const page = `<!doctype html><meta charset="utf-8"><title>任务文件</title>
+<style>body{font:14px system-ui;margin:20px}td{padding:4px 10px}pre{white-space:pre-wrap;border:1px solid #8884;padding:8px}</style>
+<h1>任务文件</h1><p>任务：<code id="task"></code></p><p>目录：<code id="root"></code></p>
+<table><thead><tr><th>名称</th><th>类型</th><th>大小</th><th>SHA-256</th><th>操作</th></tr></thead><tbody id="rows"></tbody></table><h2>预览</h2><pre id="preview"></pre>
+<script>const task=${JSON.stringify(taskId)};const root=${JSON.stringify(root)};
+document.getElementById('task').textContent=task;document.getElementById('root').textContent=root;
+const q=(p)=>new URLSearchParams({task,path:p});
+async function load(p){const r=await fetch('/selfhost-web/device-files/list?'+q(p));const j=await r.json();
+ const tb=document.getElementById('rows');tb.textContent='';for(const e of j.entries){const tr=document.createElement('tr');const td=document.createElement('td');
+ const a=document.createElement('a');a.href='#';a.textContent=e.name;if(e.type==='directory')a.onclick=()=>load(e.relPath);else a.onclick=async()=>{
+ const p=await (await fetch('/selfhost-web/device-files/preview?'+q(e.relPath))).json();document.getElementById('preview').textContent=p.content||'';};
+ td.append(a);const t=document.createElement('td');t.textContent=e.type;const s=document.createElement('td');s.textContent=e.size;
+ const h=document.createElement('td');h.textContent=e.sha256||'—';const o=document.createElement('td');
+ if(e.type==='file'){const d=document.createElement('a');d.href='/selfhost-web/device-files/download?'+q(e.relPath);d.textContent='下载';o.append(d);}
+ tr.append(td,t,s,h,o);tb.append(tr);}}
+load('');</script>`;
+        response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+        response.end(page);
+        return;
+      }
       if (selfhost && url.pathname.startsWith('/selfhost-web/')) {
         const boot=typeof deps.bootValues==='function' ? deps.bootValues() : deps.bootValues;
         if (boot?.auth?.user || !process.env.CINDY_HOST_DATA_DIR) {send(response,409,{error:'dedicated_profile_required'});return;}

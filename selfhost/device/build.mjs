@@ -160,6 +160,13 @@ export async function build({ upstream, deps, out, commit = DEFAULT_COMMIT, entr
     outputs.push({ name, file: path.basename(outfile), bytes: (await readFile(outfile)).length, sha256 });
     log(`bundled ${name} -> ${outfile} (${outputs.at(-1).bytes} bytes, sha256 ${sha256})`);
   }
+  for (const page of ['file-browser.html', 'file-host.html']) {
+    try {
+      await copyFile(path.join(here, page), path.join(out, page));
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error;
+    }
+  }
   const metadata = {
     upstreamCommit: commit,
     packages: PACKAGES,
@@ -182,6 +189,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const entries = {
     worker: path.resolve(here, 'worker.mjs'),
     'file-cli': path.resolve(here, 'file-cli.mjs'),
+    'file-web': path.resolve(here, 'file-web.mjs'),
     smoke: path.resolve(here, '..', 'tests', 'device_preview.mjs'),
     discovery: path.resolve(here, '..', 'tests', 'device_preview_discovery.mjs'),
   };

@@ -16,6 +16,7 @@ import { useTranslation } from 'react-i18next';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { DeviceTaskFilesLink } from './DeviceTaskFilesLink';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -339,6 +340,7 @@ export function BotGroupPlanCard({
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <Circle size={16} aria-hidden className="shrink-0 text-[var(--text-tertiary)]" />
         <span className="flex-1 text-15 font-medium leading-6 text-[var(--text-primary)]">{t('bots.groupChat.plan.talkTitle')}</span>
+        {plan.id ? <DeviceTaskFilesLink taskId={plan.id} /> : null}
         <span className="text-12 leading-6 tabular-nums text-[var(--text-tertiary)]">{progress}</span>
       </div>
       <ol className="mt-2 flex flex-col">
@@ -375,9 +377,12 @@ export function BotGroupPlanCard({
   }
   return (
     <div data-testid="bot-group-plan" data-plan-id={plan.id} data-plan-status={plan.status} data-plan-kind={plan.kind} className="flex min-w-0 flex-col">
-      <p className="min-w-0 text-15 font-normal leading-[1.6] text-[var(--msg-assistant-text)]">
+      <div className="flex min-w-0 items-center gap-2">
+        <p className="min-w-0 flex-1 text-15 font-normal leading-[1.6] text-[var(--msg-assistant-text)]">
           {t('bots.groupChat.plan.intro', { count: plan.steps.length })}
-      </p>
+        </p>
+        {plan.id ? <DeviceTaskFilesLink taskId={plan.id} /> : null}
+      </div>
       <div className="mt-2 w-fit min-w-0 max-w-full overflow-hidden rounded-lg bg-[var(--surface)]">
         <ol className="flex flex-col py-1.5">
           {plan.steps.map((step, index) => {

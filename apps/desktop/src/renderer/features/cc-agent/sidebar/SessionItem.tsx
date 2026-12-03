@@ -8,6 +8,7 @@ import {
 } from '@cindy/maker-shared/session-activity';
 import { TaskTagMenuSection, TaskTagEditor, TaskTagDots } from '@/features/task-tags/TaskTags';
 import { Button } from '@/components/ui/button';
+import { DeviceTaskFilesLink } from '@/features/bots/DeviceTaskFilesLink';
 /**
  * SessionItem — 单条 CCS 会话行
  * ---------------------------------------------------------------------------
@@ -1251,6 +1252,11 @@ export const SessionItem = withSidebarNavigation<SessionItemProps>(function Sess
               group-focus-within,选中态(非 hover)时间会被永久隐藏而 action
               buttons 又不显示,右侧变空白。 */}
           <div className="grid h-6 grid-cols-[max-content] items-center justify-items-end">
+            {session.source === 'selfhost' && session.workingDir ? (
+              <span className="col-start-1 row-start-1 mr-1 flex items-center">
+                <DeviceTaskFilesLink taskId={session.id} />
+              </span>
+            ) : null}
             <div
               className={cn(
                 'col-start-1 row-start-1 flex items-center gap-1',

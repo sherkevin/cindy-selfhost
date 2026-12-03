@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>设备文件</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { margin: 0; padding: 20px; max-width: 1100px; margin-inline: auto; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: baseline; justify-content: space-between; }
+  h1 { font-size: 1.35rem; margin: 0; }
+  h2 { font-size: 1.05rem; margin: 18px 0 8px; }
+  .muted { opacity: .72; font-size: .9rem; }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin: 14px 0; }
+  label { display: grid; gap: 4px; font-size: .85rem; }
+  select, input, button { font: inherit; padding: 7px 9px; border: 1px solid #8a8a8a; border-radius: 6px; background: Canvas; color: CanvasText; }
+  button { cursor: pointer; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 42%); gap: 18px; align-items: start; }
+  table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+  th, td { text-align: left; padding: 6px 5px; border-bottom: 1px solid #7773; }
+  td.size { text-align: right; white-space: nowrap; }
+  tr.dir, tr.file { cursor: pointer; }
+  tr.dir:hover, tr.file:hover { background: #8080801a; }
+  .crumb { min-height: 1.4em; font-size: .9rem; word-break: break-all; }
+  .crumb button { border: 0; background: none; padding: 0 2px; color: LinkText; text-decoration: underline; }
+  #preview-box { border: 1px solid #7775; border-radius: 8px; padding: 10px; min-height: 180px; }
+  #preview-content { white-space: pre-wrap; word-break: break-word; font-family: ui-monospace, monospace; font-size: .85rem; max-height: 340px; overflow: auto; margin: 8px 0 0; }
+  #error { display: none; border: 1px solid #c33; border-radius: 8px; padding: 10px; margin: 12px 0; color: #c33; white-space: pre-wrap; }
+  #status { min-height: 1.4em; font-size: .9rem; }
+  .task-banner { border: 1px solid #3b6; border-radius: 8px; padding: 9px 11px; margin: 12px 0; background: #3b6b1a14; font-size: .9rem; }
+  .badge { display: inline-block; border: 1px solid #777; border-radius: 999px; padding: 2px 8px; font-size: .78rem; opacity: .85; }
+  fieldset { border: 1px solid #7775; border-radius: 8px; margin: 18px 0 0; padding: 12px; }
+  legend { padding: 0 5px; }
+  .grid { display: grid; gap: 10px; grid-template-columns: 1fr 1fr; }
+  @media (max-width: 760px) { .layout, .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>设备文件</h1>
+    <div class="muted">只读浏览已批准设备；下载写入操作员专用接收目录。仅回环访问，不提供上传、删除或远程命令。</div>
+  </div>
+  <div class="muted"><a href="/tasks">任务入口</a> · <span id="adapter-state">连接中…</span></div>
+</header>
+
+<div id="error" role="alert"></div>
+<div id="task-banner" class="task-banner" hidden></div>
+
+<div class="bar">
+  <span id="entry-badge" class="badge">独立只读入口（非原版 Web）</span>
+  <label>操作员身份
+    <select id="controller-select" aria-label="操作员身份"></select>
+  </label>
+  <label>目标设备
+    <select id="target-select" aria-label="目标设备"></select>
+  </label>
+  <button id="refresh-button" type="button">刷新目录</button>
+</div>
+<div class="bar">
+  <label style="flex:1">任务内相对路径
+    <input id="path-input" autocomplete="off" spellcheck="false" placeholder="任务目录（如 notes）">
+  </label>
+  <button id="path-button" type="button">打开路径</button>
+</div>
+<div id="target-summary" class="muted">尚未选择目标。</div>
+
+<h2>目录</h2>
+<div id="breadcrumb" class="crumb"></div>
+<table>
+  <thead><tr><th>名称</th><th>类型</th><th class="size">大小</th></tr></thead>
+  <tbody id="file-table"><tr><td colspan="3" class="muted">正在读取…</td></tr></tbody>
+</table>
+
+<div class="layout" style="margin-top:18px">
+  <section aria-labelledby="preview-title">
+    <h2 id="preview-title">文本预览</h2>
+    <div id="preview-box">
+      <div class="muted" id="preview-meta">选择文件后显示预览。</div>
+      <pre id="preview-content"></pre>
+    </div>
+  </section>
+  <section aria-labelledby="download-title">
+    <h2 id="download-title">下载并校验</h2>
+    <div class="grid">
+      <label>接收相对路径
+        <input id="download-dest" autocomplete="off" placeholder="phone/payload.bin">
+      </label>
+      <label>期望 SHA-256（可选）
+        <input id="download-expected" autocomplete="off" spellcheck="false" placeholder="64 位十六进制">
+      </label>
+    </div>
+    <div class="bar">
+      <button id="download-button" type="button">下载</button>
+      <button id="verify-button" type="button" disabled>校验已下载文件</button>
+    </div>
+    <div id="status" class="muted" aria-live="polite"></div>
+  </section>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const state = { session: null, task: null, entry: null, target: null, path: '', preview: null, lastDest: null };
+  const text = (value) => value === null || value === undefined ? '' : String(value);
+
+  function fail(error) {
+    const payload = error && error.payload ? error.payload : {};
+    const code = text(payload.code || error.code || 'REQUEST_FAILED');
+    const message = text(payload.message || error.message || '请求失败');
+    const guidance = text(payload.guidance || '');
+    $('error').style.display = 'block';
+    $('error').textContent = `[${code}] ${message}${guidance ? `\n${guidance}` : ''}${code === 'AUTHENTICATION_REQUIRED' || code === 'TASK_REQUIRED' ? '\n请从 /tasks 任务入口登录并打开任务。' : ''}`;
+  }
+  function clearError() { $('error').style.display = 'none'; $('error').textContent = ''; }
+  function setStatus(value) { $('status').textContent = value; }
+
+  async function api(route, options = {}) {
+    const response = await fetch(route, { cache: 'no-store', ...options });
+    const body = await response.json().catch(() => null);
+    if (!response.ok || !body || body.ok === false) {
+      const error = new Error(body?.message || `HTTP ${response.status}`);
+      error.code = body?.code || 'REQUEST_FAILED';
+      error.payload = body;
+      throw error;
+    }
+    return body;
+  }
+
+  function option(value, label) {
+    const item = document.createElement('option');
+    item.value = value;
+    item.textContent = label;
+    return item;
+  }
+
+  function renderSession() {
+    const select = $('controller-select');
+    select.replaceChildren(option(state.session?.controller || '', state.session?.name || state.session?.controller || '未登录'));
+    select.value = state.session?.controller || '';
+    select.disabled = true;
+  }
+
+  function renderTargets() {
+    const select = $('target-select');
+    select.replaceChildren();
+    const row = state.target || { deviceId: state.task?.deviceId || '', name: state.task?.deviceId || '' };
+    select.append(option(row.deviceId, `${row.deviceId} — ${row.name || '未命名'}`));
+    select.value = row.deviceId;
+    select.disabled = true;
+    $('target-summary').textContent = [
+      `任务归属：${state.task?.taskId || '—'}`,
+      `操作者：${state.session?.controller || '—'}`,
+      `目标设备：${row.deviceId}`,
+      `任务目录：${state.task?.dir || '/'}`,
+    ].join('；');
+  }
+
+  function renderTaskBanner() {
+    const banner = $('task-banner');
+    banner.hidden = false;
+    if (state.task) {
+      banner.textContent = [
+        `任务：${state.task.taskId}`,
+        state.task.room ? `房间：${state.task.room}` : null,
+        `操作者：${state.session?.controller || state.task.controller}`,
+        `设备：${state.task.deviceId}`,
+        `任务目录：${state.task.dir || '/'}`,
+        '独立只读入口（非原版 Web）',
+      ].filter(Boolean).join(' · ');
+      $('adapter-state').textContent = '登录/任务/设备/目录绑定已校验';
+      document.title = `设备文件 · ${state.task.taskId}`;
+    } else {
+      banner.textContent = '需要从 /tasks 任务入口登录并选择任务。';
+    }
+  }
+
+  function crumbButton(label, targetPath) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.addEventListener('click', () => loadDir(targetPath));
+    return button;
+  }
+
+  function renderBreadcrumb() {
+    const crumb = $('breadcrumb');
+    const base = state.task?.dir || '';
+    crumb.replaceChildren(crumbButton(`任务目录 ${base || '/'}`, base));
+    const relative = base && state.path.startsWith(`${base}/`) ? state.path.slice(base.length + 1) : state.path;
+    const parts = relative && relative !== base ? relative.split('/').filter(Boolean) : [];
+    let current = base;
+    for (const part of parts) {
+      current = current ? `${current}/${part}` : part;
+      crumb.append(document.createTextNode(' / '));
+      crumb.append(crumbButton(part, current));
+    }
+  }
+
+  async function loadDir(targetPath) {
+    clearError();
+    if (!state.task) { fail({ code: 'TASK_REQUIRED', message: '需要从任务入口打开文件浏览器' }); return; }
+    state.path = targetPath || state.task.dir || '';
+    $('path-input').value = state.path;
+    renderBreadcrumb();
+    $('file-table').replaceChildren(Object.assign(document.createElement('tr'), { innerHTML: '<td colspan="3" class="muted">正在读取…</td>' }));
+    try {
+      const query = new URLSearchParams({ task: state.task.taskId, path: state.path });
+      const body = await api(`/api/list?${query}`);
+      const rows = Array.isArray(body.entries) ? body.entries.slice() : [];
+      rows.sort((left, right) => (left.type === right.type ? String(left.name).localeCompare(String(right.name)) : left.type === 'directory' ? -1 : 1));
+      const table = $('file-table');
+      table.replaceChildren();
+      if (!rows.length) {
+        table.append(Object.assign(document.createElement('tr'), { innerHTML: '<td colspan="3" class="muted">目录为空。</td>' }));
+        return;
+      }
+      for (const row of rows) {
+        const tr = document.createElement('tr');
+        tr.className = row.type === 'directory' ? 'dir' : 'file';
+        const name = document.createElement('td');
+        name.textContent = row.name;
+        const type = document.createElement('td');
+        type.textContent = row.type === 'directory' ? '目录' : '文件';
+        const size = document.createElement('td');
+        size.className = 'size';
+        size.textContent = row.type === 'directory' ? '—' : String(row.size);
+        tr.append(name, type, size);
+        tr.addEventListener('click', () => {
+          if (row.type === 'directory') loadDir(row.relPath);
+          else openPreview(row.relPath);
+        });
+        table.append(tr);
+      }
+    } catch (error) {
+      fail(error);
+      $('file-table').replaceChildren();
+    }
+  }
+
+  async function openPreview(targetPath) {
+    clearError();
+    if (!state.task) return;
+    $('preview-meta').textContent = '正在读取预览…';
+    $('preview-content').textContent = '';
+    try {
+      const query = new URLSearchParams({ task: state.task.taskId, path: targetPath });
+      const body = await api(`/api/preview?${query}`);
+      state.preview = body;
+      const integrity = body.integrity || {};
+      $('preview-meta').textContent = [
+        `目标：${body.target}`,
+        `任务：${state.task.taskId}`,
+        `路径：${body.path}`,
+        `大小：${body.size} 字节`,
+        body.truncated ? '已按预览上限截断' : '完整文本',
+        `本机 SHA-256：${integrity.localSha256 || '—'}`,
+        integrity.caveat || '',
+      ].filter(Boolean).join('；');
+      $('preview-content').textContent = text(body.content);
+      $('download-dest').value = `${body.target}/${String(body.path).split('/').pop()}`;
+    } catch (error) {
+      $('preview-meta').textContent = '预览失败。';
+      fail(error);
+    }
+  }
+
+  function downloadBody() {
+    const body = {
+      task: state.task?.taskId,
+      path: state.preview?.path,
+      dest: $('download-dest').value.trim(),
+    };
+    const expected = $('download-expected').value.trim().toLowerCase();
+    if (expected) body.expectSha256 = expected;
+    return body;
+  }
+
+  async function download() {
+    clearError();
+    if (!state.preview || !state.task) { fail({ code: 'NO_PREVIEW', message: '请先选择要下载的文件。' }); return; }
+    const body = downloadBody();
+    if (!body.dest) { fail({ code: 'BAD_REQUEST', message: '接收相对路径不能为空。' }); return; }
+    $('download-button').disabled = true;
+    $('verify-button').disabled = true;
+    setStatus('正在通过已验证的 CLI 链下载…');
+    try {
+      const result = await api('/api/download', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const transfer = result.transfer || {};
+      state.lastDest = body.dest;
+      $('verify-button').disabled = false;
+      setStatus([
+        `来源设备：${result.sourceDevice || state.task.deviceId}`,
+        `任务：${state.task.taskId}`,
+        `已接收/总字节：${result.receivedBytes ?? transfer.receivedBytes}/${result.totalBytes ?? transfer.totalBytes}`,
+        `目的地：${result.destination}`,
+        `状态：${result.status || transfer.status}`,
+        `SHA-256：${result.sha256}`,
+        `完整性：${result.integrity?.mode || '—'}`,
+      ].join('\n'));
+    } catch (error) {
+      fail(error);
+      setStatus('下载失败；已有目的文件保持原样。');
+    } finally {
+      $('download-button').disabled = false;
+    }
+  }
+
+  async function verify() {
+    clearError();
+    if (!state.lastDest || !state.task) return;
+    const expected = $('download-expected').value.trim().toLowerCase();
+    const body = { task: state.task.taskId, dest: state.lastDest };
+    if (expected) body.expectSha256 = expected;
+    setStatus('正在校验本机接收文件…');
+    try {
+      const result = await api('/api/verify', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      setStatus(`校验通过：${result.integrity?.mode}；SHA-256：${result.integrity?.localSha256}`);
+    } catch (error) {
+      fail(error);
+      setStatus('校验失败。');
+    }
+  }
+
+  async function boot() {
+    try {
+      const taskId = new URLSearchParams(location.search).get('task');
+      if (!taskId) throw Object.assign(new Error('请从 /tasks 任务入口打开文件浏览器'), { code: 'TASK_REQUIRED' });
+      state.session = await api('/api/session');
+      const bound = await api(`/api/task?task=${encodeURIComponent(taskId)}`);
+      state.task = bound.task;
+      state.entry = bound.entry;
+      state.target = bound.target;
+      renderSession();
+      renderTargets();
+      renderTaskBanner();
+      await loadDir(bound.task.dir || '');
+    } catch (error) {
+      fail(error);
+      $('adapter-state').textContent = '登录/任务绑定失败';
+      renderTaskBanner();
+    }
+  }
+
+  $('refresh-button').addEventListener('click', () => loadDir(state.path));
+  $('path-button').addEventListener('click', () => {
+    const value = $('path-input').value.trim();
+    loadDir(value || (state.task ? (state.task.dir || '') : ''));
+  });
+  $('download-button').addEventListener('click', download);
+  $('verify-button').addEventListener('click', verify);
+  boot();
+})();
+</script>
+</body>
+</html>

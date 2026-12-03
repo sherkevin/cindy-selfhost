@@ -12,6 +12,7 @@
  *   node selfhost/device/preview.mjs approve --work <work> --device <id>
  *   node selfhost/device/preview.mjs revoke  --work <work> --device <id>
  *   node selfhost/device/preview.mjs down   --work <work>
+ *   node selfhost/device/preview.mjs file-web --work <work> --config <id>=<worker-config> [--task-context <json>] [--port 0]
  *
  * Account tokens are generated once by the selfhost chat service and stored in
  * <work>/accounts.json with mode 0600.  They are never printed by this CLI.
@@ -210,7 +211,7 @@ async function commandBuild(args) {
     upstream: path.resolve(args.upstream),
     deps: path.resolve(args.deps),
     out: path.resolve(args.out),
-    entries: { worker: path.join(HERE, 'worker.mjs'), 'file-cli': path.join(HERE, 'file-cli.mjs') },
+    entries: { worker: path.join(HERE, 'worker.mjs'), 'file-cli': path.join(HERE, 'file-cli.mjs'), 'file-web': path.join(HERE, 'file-web.mjs') },
     log: (line) => process.stderr.write(line + '\n'),
   });
   process.stdout.write(JSON.stringify(metadata, null, 2) + '\n');
@@ -449,6 +450,19 @@ async function commandFile(args, rest) {
   process.exitCode = code;
 }
 
+async function commandFileWeb(args, rest) {
+  if (!args.work) fail('usage: preview.mjs file-web --work <dir> --config <controller-id>=<worker-config> [--config ...] [--port 0]');
+  const entry = path.join(path.resolve(args.work), 'dist', 'file-web.mjs');
+  try {
+    await readFile(entry);
+  } catch {
+    fail(`missing ${entry}; run preview.mjs build first`);
+  }
+  const child = spawn(process.execPath, [entry, ...rest], { stdio: 'inherit' });
+  const code = await new Promise((resolve) => child.once('exit', (value) => resolve(value ?? 1)));
+  process.exitCode = code;
+}
+
 async function main() {
   const [command, ...rest] = process.argv.slice(2);
   const args = parseArgs(rest);
@@ -461,7 +475,8 @@ async function main() {
   if (command === 'revoke') return commandRevoke(args);
   if (command === 'token') return commandToken(args);
   if (command === 'file') return commandFile(args, rest);
-  fail(`usage: preview.mjs <build|up|down|status|pair|approve|revoke|token|file> ...`);
+  if (command === 'file-web') return commandFileWeb(args, rest);
+  fail(`usage: preview.mjs <build|up|down|status|pair|approve|revoke|token|file|file-web> ...`);
 }
 
 await main();

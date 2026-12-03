@@ -6,6 +6,9 @@
  * operator profile, keyed by the signed-in account; tasks are built only from groups
  * the account can already read. The page cannot create tasks or grants here.
  */
+import fs from 'node:fs';
+import path from 'node:path';
+
 const TASK_PREFIX = 'web-plan:';
 const MAX_OPERATIONS = 500;
 
@@ -50,12 +53,19 @@ export function sessionRow({ plan, room, accountId, approvedModel, state, now, p
   const updatedAt = Number.isFinite(plan.updatedAt) ? plan.updatedAt : now;
   const createdAt = Number.isFinite(plan.createdAt) ? plan.createdAt : updatedAt;
   const directory = project?.directory ?? null;
+  let workingDir = directory;
+  if (!workingDir) {
+    const root = process.env.CINDY_SELFHOST_TASK_ROOT
+      || path.join(process.env.CINDY_SELFHOST_PROFILE_DIR || process.cwd(), 'original-web', 'tasks');
+    workingDir = path.join(root, String(room.id), String(plan.id));
+    fs.mkdirSync(workingDir, { recursive: true, mode: 0o700 });
+  }
   return {
     id,
     userId: accountId,
     title: meta.title || planTitle(plan),
     preview: planPreview(plan),
-    workingDir: directory,
+    workingDir,
     projectDir: directory,
     projectKey: project?.projectKey ?? 'selfhost:' + room.id,
     projectName: project?.alias || project?.name || room.name,

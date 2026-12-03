@@ -348,6 +348,7 @@ test('original Web UI dispatches a directed task and reads the real preview-runn
         CINDY_HOST_ENDPOINT_DIR: endpoints, CINDY_HOST_REGION: config.region || 'global',
         CINDY_HOST_PORT: String(ports.host), CINDY_HOST_OWNER: 'real-runner-owner',
         CINDY_SELFHOST_WEB_ORIGIN: `https://127.0.0.1:${ports.tls}`,
+        CINDY_HOST_WEB_DIR: path.dirname(rendererIndex),
         ...(catalog ? { CINDY_SELFHOST_BOT_CATALOG: catalog } : {}),
         NODE_EXTRA_CA_CERTS: certificates.ca },
     });

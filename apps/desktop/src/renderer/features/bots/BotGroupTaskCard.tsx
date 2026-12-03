@@ -16,6 +16,7 @@ import { BotTaskCard } from './BotCollaborationCard';
 import { useBotProfiles } from './botStore';
 import { companionRunsHere } from './companionCloudPresentation';
 import { useCompanionCloud } from './companionCloudStore';
+import { DeviceTaskFilesLink } from './DeviceTaskFilesLink';
 
 export function BotGroupTaskCard({ task, owned, botId }: { task: BotGroupTaskCardView; owned: boolean; botId: string | null }) {
   const { t } = useTranslation();
@@ -73,6 +74,7 @@ export function BotGroupLiveTaskCard({ task }: { task: NonNullable<BotGroupMessa
     className="mt-0.5 flex h-6 shrink-0 items-center gap-0.5 rounded-lg px-1.5 text-12 font-medium text-[var(--text-secondary)] outline-none hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
     {t('bots.groupChat.task.pr', { number: task.prUrl.split('/').pop() })}<ArrowUpRight size={12} aria-hidden />
   </button> : null;
+  const files = task.taskId ? <span className="py-1.5"><DeviceTaskFilesLink taskId={task.taskId} /></span> : null;
   return (
     <div data-testid="bot-group-live-task" data-state={task.state}
       className="flex w-fit min-w-0 max-w-full items-start gap-1 rounded-lg bg-[var(--surface)]">
@@ -82,6 +84,7 @@ export function BotGroupLiveTaskCard({ task }: { task: NonNullable<BotGroupMessa
           {body}
         </button>
       ) : <div className="flex min-w-0 flex-1 items-start gap-2.5 px-3 py-2">{body}</div>}
+      {files}
       {pr && <span className="py-1.5 pr-1.5">{pr}</span>}
     </div>
   );

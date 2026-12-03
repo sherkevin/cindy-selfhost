@@ -57,6 +57,7 @@ const claude = process.env.CINDY_PREVIEW_CLAUDE || path.join(repo, 'apps/claude-
 const tmpBase = process.env.CINDY_TEST_TMP || path.resolve(here, '..', '..', '..', '..', 'tmp');
 const hasOpenssl = spawnSync('openssl', ['version'], { encoding: 'utf8', env: baseEnv() }).status === 0;
 const modelBase = (process.env.ANTHROPIC_BASE_URL ?? '').trim();
+const loginTimeout = Number(process.env.CINDY_ORIGINAL_LOGIN_TIMEOUT || 180_000);
 const modelTokenKey = ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY']
   .find((key) => (process.env[key] ?? '').trim());
 
@@ -372,7 +373,7 @@ test('original Web UI dispatches a directed task and reads the real preview-runn
       const pair = await (await fetch(hostOrigin + '/web/pair', { method: 'POST',
         headers: { authorization: 'Bearer ' + token } })).json();
       await page.goto(hostOrigin + '/#pair=' + encodeURIComponent(pair.code), { waitUntil: 'domcontentloaded' });
-      await page.waitForSelector('[data-testid=login-panel-entry], [data-testid=login-panel-identifier]', { timeout: 180_000 });
+      await page.waitForSelector('[data-testid=login-panel-entry], [data-testid=login-panel-identifier]', { timeout: loginTimeout });
       if (await page.locator('[data-testid=login-panel-entry]').count()) await page.click('[data-testid=login-entry-continue]');
       await page.waitForSelector('[data-testid=login-panel-identifier]', { timeout: 60_000 });
       await page.fill('[data-testid=login-panel-identifier] input[type=email]', email);
@@ -489,6 +490,7 @@ test('original Web UI dispatches a directed task and reads the real preview-runn
       evidence.failures = failures.slice(0, 30);
       try { await shot('99-failure'); } catch {}
       try { evidence.dom = (await page.locator('body').innerText()).slice(0, 2500); } catch {}
+      fs.writeFileSync(path.join(evidenceDir, 'host.log'), hostLog || '');
       throw error;
     } finally {
       evidence.finishedAt = new Date().toISOString();

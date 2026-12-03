@@ -87,3 +87,51 @@ loopback 回环和合成账号；不做物理双机或生产发布。真实/合�
 ## 集成版本资产一致性
 
 新运行文件清单版本（v2）同时携带所有 Host 自托管适配器。装配和启动前必须核对外置 checkout 与当前安装包中的适配器字节一致、源码提交和链接来源一致、所有指定文件摘要完整。旧装配缺少新增摘要时需要重新装配；源码或资产发生变化必须重新验证。资产变化不会阻止已运行实例的状态查询和停止。此清单核验的是列出的文件和 renderer assets，不是对整个外置依赖树的签名或可信执行证明。
+
+## 6. 离线资产附包（preview.4）
+
+为进一步减少对外部 renderer/Host 构建目录的依赖，可从已存在的 task-ui 资产构建一个
+独立的、可校验的资产附包。它包含 renderer 构建产物、Host/desktop 运行源码、
+desktop resources、packages 源码和许可证；不包含 node_modules、Claude 闭源二进制、
+profile、凭据或测试证据。
+
+```sh
+python selfhost/deploy/preview_original_web.py bundle-build \
+  --assets /path/to/original-web-checkout \
+  --adapter-source /path/on/data3/preview4/current \
+  --source-commit <assets-commit> \
+  --package-version 0.1.0-preview.4 \
+  --version 0.1.0-preview.4+web-assets \
+  --output /path/on/data3/jobs/release/<candidate>/aindy-original-web-assets-0.1.0-preview.4+web-assets.tar.gz \
+  --json
+```
+
+`--adapter-source` 把安装包中的 Host 适配器字节写入附包；当外部资产 checkout 的
+适配器已经变化时，仍能生成与当前 preview.4 包严格匹配的资产附包。附包 manifest
+记录 packageVersion、assets source commit、文件 SHA-256 和许可证。相同输入重复
+构建应得到相同归档 SHA-256；本轮实际归档约 158.8 MB（14,177 个文件）。
+
+```sh
+python selfhost/deploy/preview_original_web.py bundle-verify --archive ... --json
+python selfhost/deploy/preview_original_web.py install-assets \
+  --archive ... --root /path/on/data3/preview4 \
+  --node-modules /path/to/existing/node_modules --json
+python selfhost/deploy/preview_original_web.py assemble \
+  --root /path/on/data3/preview4 --assets /path/on/data3/preview4/original-web-assets \
+  --node-modules /path/to/existing/node_modules \
+  --harness /path/to/external/claude --json
+```
+
+安装附包时检查 `packageVersion` 与已安装 preview.4 一致；不同版本、损坏归档、
+缺件或摘要不符会 fail closed，旧 preview.4 的 current 和 profile 不变。对于
+bundle 模式，`assemble` 直接使用已安装资产目录作为 `--repo`（不另建 symlink
+森林），只把外部 `node_modules` 和 Claude harness 链接进来；这减少对外部
+renderer/Host checkout 的运行依赖，但 Node 运行时依赖和原生 Claude 仍需操作员
+提供，不能称为独立二进制包。
+
+## 7. 真实模式边界补充
+
+资产附包的真实 Chromium 验收仍使用合成 profile、回环 SMTP 和已授权
+`tencent-cloud/deepseek-v4.1-flash-1017[1m]`；真实任务通过原版页面点名真实伙伴并
+读取 DeepSeek 回复，刷新后仍可见。未验证原版 renderer 重建、物理双机、完整
+安装包联网行为或生产发布。配对码和 SMTP 验证码不出现在证据文件中。

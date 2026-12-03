@@ -17,17 +17,25 @@ Commands::
     stop     stop the original Web launcher
 """
 import argparse
+import gzip
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tarfile
+import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSEMBLY = "original-web-repo"
 MANIFEST = "original-web-assembly.json"
+ASSET_MANIFEST = "original-web-assets.json"
+ASSET_FORMAT = 1
+ASSET_PACKAGE = "aindy-original-web-assets"
 ADAPTER_FILES = (
     "apps/host/src/selfhost-web.mjs",
     "apps/host/src/selfhost-web-groups.mjs",
@@ -91,12 +99,33 @@ def _git_commit(path):
         return None
 
 
-def _asset_report(assets):
+def _asset_source_commit(assets):
+    git_commit = _git_commit(assets)
+    if git_commit:
+        return git_commit
+    manifest = _read_json_bundle(Path(assets) / "manifest.json")
+    if isinstance(manifest, dict) and manifest.get("kind") == "original-web-assets":
+        return manifest.get("sourceCommit")
+    return None
+
+
+def _read_json_bundle(path):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _asset_report(assets, node_modules=None):
     assets = Path(assets).resolve()
+    node_modules = Path(node_modules).resolve() if node_modules else assets / "node_modules"
     missing = []
     files = {}
     for relative in REQUIRED:
-        path = assets / relative
+        if relative.startswith("node_modules/"):
+            path = node_modules / relative[len("node_modules/"):]
+        else:
+            path = assets / relative
         if relative.endswith("/assets"):
             if not path.is_dir():
                 missing.append(relative)
@@ -107,14 +136,26 @@ def _asset_report(assets):
         else:
             files[relative] = {"kind": "file", "size": path.stat().st_size,
                                "sha256": _file_sha(path)}
-    return {"assets": str(assets), "commit": _git_commit(assets),
-            "missing": missing, "files": files,
+    return {"assets": str(assets), "commit": _asset_source_commit(assets),
+            "nodeModules": str(node_modules), "missing": missing, "files": files,
             "licenses": {"LICENSE": str(assets / "LICENSE"),
                          "NOTICE": str(assets / "NOTICE")}}
 
 
-def _asset_links(assets):
-    return {name: assets / name for name in ("apps", "node_modules", "package.json", "LICENSE", "NOTICE")}
+def _asset_links(assets, node_modules=None, harness=None):
+    assets = Path(assets)
+    node_modules = Path(node_modules) if node_modules else assets / "node_modules"
+    if harness is None:
+        return {"apps": assets / "apps", "node_modules": node_modules,
+                "package.json": assets / "package.json",
+                "LICENSE": assets / "LICENSE", "NOTICE": assets / "NOTICE"}
+    harness = Path(harness).resolve()
+    return {"apps/host": assets / "apps" / "host",
+            "apps/desktop": assets / "apps" / "desktop",
+            "apps/web": assets / "apps" / "web",
+            "apps/claude-code-bin": harness.parent.parent,
+            "node_modules": node_modules, "package.json": assets / "package.json",
+            "LICENSE": assets / "LICENSE", "NOTICE": assets / "NOTICE"}
 
 
 def _check_adapter_versions(root, assets, package):
@@ -132,8 +173,8 @@ def _check_adapter_versions(root, assets, package):
         raise AssemblyError("装配与安装包的 Host 适配器不一致：" + "、".join(changed))
 
 
-def check_assets(assets):
-    report = _asset_report(assets)
+def check_assets(assets, node_modules=None):
+    report = _asset_report(assets, node_modules=node_modules)
     if report["missing"]:
         raise AssemblyError("原版 renderer 装配缺件：" + "、".join(report["missing"]))
     return report
@@ -153,24 +194,65 @@ def _package_manifest(root):
     return manifest
 
 
-def assemble(root, assets, assembly=None):
+def assemble(root, assets, assembly=None, node_modules=None, harness=None):
     root = Path(root).resolve()
     assets = Path(assets).resolve()
-    report = check_assets(assets)
+    report = check_assets(assets, node_modules=node_modules)
     package = _package_manifest(root)
     _check_adapter_versions(root, assets, package)
+    bundled = (assets / "manifest.json").is_file()
+    if bundled:
+        # An installed offline bundle is already a complete Host/renderer tree.
+        # Use it directly as --repo; only external node_modules and harness are links.
+        assembly = assets
+        if node_modules and not (assets / "node_modules").exists():
+            os.symlink(str(Path(node_modules).resolve()), assets / "node_modules")
+        if harness:
+            target = assets / "apps" / "claude-code-bin"
+            if not target.exists():
+                target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                os.symlink(str(Path(harness).resolve().parent.parent), target)
+        manifest = {
+            "formatVersion": 2,
+            "packageVersion": package.get("version"),
+            "packageCommit": (package.get("source") or {}).get("commit"),
+            "repo": str(assets),
+            "assets": report["assets"],
+            "nodeModules": report["nodeModules"],
+            "harness": str(Path(harness).resolve()) if harness else None,
+            "assetsCommit": report["commit"],
+            "files": report["files"],
+            "links": {"repo": str(assets),
+                      "node_modules": str(Path(report["nodeModules"]).resolve()),
+                      "harness": str(Path(harness).resolve()) if harness else None},
+            "licenses": report["licenses"],
+            "missing": [],
+            "note": "Offline bundle used directly as the Host/renderer repo; node_modules and Claude harness are external.",
+        }
+        path = root / MANIFEST
+        path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+                        encoding="utf-8")
+        os.chmod(path, 0o600)
+        return {"ok": True, "root": str(root), "assembly": str(assembly),
+                "manifest": str(path), "version": manifest["packageVersion"],
+                "assetsCommit": manifest["assetsCommit"],
+                "files": len(manifest["files"]), "mode": "bundle"}
     assembly = Path(assembly).resolve() if assembly else root / ASSEMBLY
     if assembly.exists() and any(assembly.iterdir()):
         raise AssemblyError(f"装配目录已存在且非空：{assembly}")
     assembly.mkdir(mode=0o700, parents=True, exist_ok=True)
-    links = _asset_links(assets)
+    links = _asset_links(assets, node_modules=node_modules, harness=harness)
     for name, target in links.items():
-        os.symlink(str(target), assembly / name)
+        destination = assembly / name
+        destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.symlink(str(target), destination)
     manifest = {
         "formatVersion": 1,
         "packageVersion": package.get("version"),
         "packageCommit": (package.get("source") or {}).get("commit"),
         "assets": report["assets"],
+        "nodeModules": report["nodeModules"],
+        "harness": str(Path(harness).resolve()) if harness else None,
         "assetsCommit": report["commit"],
         "files": report["files"],
         "links": {name: str(target) for name, target in links.items()},
@@ -195,22 +277,54 @@ def verify_assembly(root, assembly=None):
         manifest = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         raise AssemblyError(f"装配 manifest 不可读：{path}") from error
-    if not isinstance(manifest, dict) or manifest.get("formatVersion") != 1:
+    if not isinstance(manifest, dict) or manifest.get("formatVersion") not in (1, 2):
         raise AssemblyError("装配 manifest 格式无效")
+    if manifest.get("formatVersion") == 2:
+        repo = Path(manifest.get("repo") or "")
+        if not repo.is_dir():
+            raise AssemblyError("装配 repo 不存在")
+        assets = repo.resolve()
+        if manifest.get("assetsCommit") != _asset_source_commit(assets):
+            raise AssemblyError("装配资产源码版本已变化，请重新装配")
+        _check_adapter_versions(root, assets, _package_manifest(root))
+        missing, changed = [], []
+        for relative, record in manifest["files"].items():
+            target = repo / relative
+            if record.get("kind") == "directory":
+                actual = _tree_sha(target)
+                if not target.is_dir():
+                    missing.append(relative)
+                elif actual != record.get("sha256"):
+                    changed.append(relative)
+            elif not target.is_file():
+                missing.append(relative)
+            elif (target.stat().st_size != record.get("size")
+                  or _file_sha(target) != record.get("sha256")):
+                changed.append(relative)
+        if missing:
+            raise AssemblyError("装配缺件：" + "、".join(missing))
+        if changed:
+            raise AssemblyError("装配摘要变化：" + "、".join(changed))
+        return {"ok": True, "root": str(root), "assembly": str(repo),
+                "version": manifest.get("packageVersion"),
+                "assetsCommit": manifest.get("assetsCommit"),
+                "files": len(manifest.get("files", {})), "mode": "bundle"}
     if set(manifest.get("files") or {}) != set(REQUIRED):
         raise AssemblyError("装配 manifest 文件清单不完整，请重新装配")
     assets_value = manifest.get("assets")
     if not isinstance(assets_value, str) or not Path(assets_value).is_absolute():
         raise AssemblyError("装配资产来源无效")
     assets = Path(assets_value).resolve()
-    links = _asset_links(assets)
+    node_modules = manifest.get("nodeModules")
+    harness = manifest.get("harness")
+    links = _asset_links(assets, node_modules=node_modules, harness=harness)
     if manifest.get("links") != {name: str(target) for name, target in links.items()}:
         raise AssemblyError("装配 manifest 链接清单无效")
     for name, target in links.items():
         link = assembly / name
         if not link.is_symlink() or link.resolve() != target.resolve():
             raise AssemblyError("装配链接不匹配：" + name)
-    if manifest.get("assetsCommit") != _git_commit(assets):
+    if manifest.get("assetsCommit") != _asset_source_commit(assets):
         raise AssemblyError("装配资产源码版本已变化，请重新装配")
     _check_adapter_versions(root, assets, _package_manifest(root))
     missing, changed = [], []
@@ -260,6 +374,221 @@ def _run_launcher(root, assembly, command, profile, *arguments):
         raise AssemblyError("原版 Web 未返回 JSON") from error
 
 
+def _bundle_files(assets):
+    assets = Path(assets).resolve()
+    roots = ["apps/desktop/.vite/renderer/main_window", "apps/desktop/src",
+             "apps/desktop/resources", "apps/host/src", "apps/web", "packages"]
+    files = []
+    excluded = {".git", "__pycache__", "node_modules", ".pytest_cache", ".mypy_cache"}
+    for root in roots:
+        base = assets / root
+        if not base.is_dir():
+            continue
+        for path in base.rglob("*"):
+            if not path.is_file() or path.is_symlink():
+                continue
+            relative = path.relative_to(assets)
+            if any(part in excluded for part in relative.parts):
+                continue
+            if path.name.endswith(".test.mjs") or path.name.endswith(".test.ts"):
+                continue
+            files.append(relative.as_posix())
+    for relative in ("apps/host/package.json", "apps/desktop/package.json",
+                     "apps/web/shim.js", "package.json", "LICENSE", "NOTICE"):
+        if (assets / relative).is_file():
+            files.append(relative)
+    return sorted(set(files))
+
+
+def _tar_info(name, size, mode, directory=False):
+    info = tarfile.TarInfo(name)
+    info.size = 0 if directory else size
+    info.mode = 0o755 if directory else mode
+    info.mtime = 0
+    info.uid = 0
+    info.gid = 0
+    info.uname = ""
+    info.gname = ""
+    info.type = tarfile.DIRTYPE if directory else tarfile.REGTYPE
+    return info
+
+
+def _bundle_manifest(assets, version, package_version, files, contents, adapter_source=None,
+                     source_commit=None):
+    return {
+        "formatVersion": ASSET_FORMAT,
+        "kind": "original-web-assets",
+        "version": version,
+        "packageVersion": package_version,
+        "sourceCommit": source_commit or _git_commit(assets),
+        "adapterSource": str(adapter_source.resolve()) if adapter_source else str(assets),
+        "adapterSourceCommit": _git_commit(adapter_source) if adapter_source else _git_commit(assets),
+        "files": [{"path": relative, "size": len(contents[relative]),
+                   "sha256": _sha256(contents[relative]),
+                   "mode": 0o755 if (assets / relative).stat().st_mode & 0o111 else 0o644}
+                  for relative in files],
+        "licenses": {"LICENSE": "LICENSE", "NOTICE": "NOTICE"},
+        "externalRuntime": ["node_modules/tsx", "Host workspace node_modules"],
+        "note": "Contains renderer/Host source assets only; node_modules and Claude binaries are external.",
+    }
+
+
+def build_assets(assets, output, version, package_version, adapter_source=None,
+                 source_commit=None):
+    assets = Path(assets).resolve()
+    if not assets.is_dir():
+        raise AssemblyError(f"资产目录不存在：{assets}")
+    files = _bundle_files(assets)
+    required = {"apps/desktop/.vite/renderer/main_window/index.html",
+                "apps/host/src/main.ts", "LICENSE", "NOTICE"}
+    missing = sorted(required - set(files))
+    if missing:
+        raise AssemblyError("离线资产附包缺件：" + "、".join(missing))
+    contents = {relative: (assets / relative).read_bytes() for relative in files}
+    if adapter_source:
+        adapter_source = Path(adapter_source).resolve()
+        for relative in ADAPTER_FILES:
+            if relative in contents:
+                source = adapter_source / relative
+                if not source.is_file():
+                    raise AssemblyError(f"适配器来源缺少：{relative}")
+                contents[relative] = source.read_bytes()
+    manifest = _bundle_manifest(assets, version, package_version, files, contents,
+                                adapter_source=adapter_source,
+                                source_commit=source_commit)
+    manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2,
+                                 sort_keys=True) + "\n").encode("utf-8")
+    sums = "".join(f"{record['sha256']}  {record['path']}\n" for record in manifest["files"])
+    sums += f"{_sha256(manifest_bytes)}  manifest.json\n"
+    output = Path(output)
+    output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    temporary = output.with_name(output.name + ".tmp")
+    try:
+        with temporary.open("wb") as raw:
+            with gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as compressed:
+                with tarfile.open(fileobj=compressed, mode="w",
+                                  format=tarfile.PAX_FORMAT) as archive:
+                    prefix = f"{ASSET_PACKAGE}-{version}"
+                    archive.addfile(_tar_info(prefix, 0, 0o755, True))
+                    archive.addfile(_tar_info(prefix + "/manifest.json", len(manifest_bytes), 0o644),
+                                    io.BytesIO(manifest_bytes))
+                    archive.addfile(_tar_info(prefix + "/SHA256SUMS", len(sums.encode()), 0o644),
+                                    io.BytesIO(sums.encode()))
+                    for relative in files:
+                        data = contents[relative]
+                        archive.addfile(
+                            _tar_info(prefix + "/" + relative, len(data),
+                                      _bundle_file_mode(assets / relative)), io.BytesIO(data))
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, output)
+    finally:
+        temporary.unlink(missing_ok=True)
+    digest = _file_sha(output)
+    (output.with_name(output.name + ".sha256")).write_text(f"{digest}  {output.name}\n")
+    return {"ok": True, "archive": str(output), "sha256": digest,
+            "bytes": output.stat().st_size, "version": version,
+            "packageVersion": package_version, "sourceCommit": manifest["sourceCommit"],
+            "files": len(files)}
+
+
+def _bundle_file_mode(path):
+    return 0o755 if Path(path).stat().st_mode & 0o111 else 0o644
+
+
+def verify_assets(archive):
+    archive = Path(archive).resolve()
+    if not archive.is_file():
+        raise AssemblyError(f"找不到离线资产附包：{archive}")
+    if archive.stat().st_size > 512 * 1024 * 1024:
+        raise AssemblyError("离线资产附包过大")
+    try:
+        with tarfile.open(archive, mode="r:gz") as tar:
+            members = tar.getmembers()
+            names = [member.name for member in members]
+            if len(names) != len(set(names)):
+                raise AssemblyError("资产附包成员重复")
+            roots = {name.split("/", 1)[0] for name in names}
+            if len(roots) != 1:
+                raise AssemblyError("资产附包顶层目录不唯一")
+            root = roots.pop()
+            if not root.startswith(ASSET_PACKAGE + "-"):
+                raise AssemblyError("资产附包名称无效")
+            for member in members:
+                if member.issym() or member.islnk() or not (member.isfile() or member.isdir()):
+                    raise AssemblyError("资产附包包含不支持的成员")
+            manifest_name = f"{root}/manifest.json"
+            stream = tar.extractfile(manifest_name)
+            manifest = json.loads(stream.read().decode("utf-8")) if stream else None
+            if not isinstance(manifest, dict) or manifest.get("kind") != "original-web-assets":
+                raise AssemblyError("资产附包缺少有效 manifest")
+            records = manifest.get("files")
+            if not isinstance(records, list) or not records:
+                raise AssemblyError("资产附包文件清单为空")
+            for record in records:
+                relative = record.get("path")
+                if not isinstance(relative, str) or ".." in Path(relative).parts:
+                    raise AssemblyError("资产附包路径无效")
+                member = tar.getmember(f"{root}/{relative}")
+                stream = tar.extractfile(member)
+                data = stream.read() if stream else b""
+                if len(data) != record.get("size") or _sha256(data) != record.get("sha256"):
+                    raise AssemblyError(f"资产文件校验失败：{relative}")
+            return manifest, _file_sha(archive), archive
+    except (tarfile.TarError, OSError, EOFError, ValueError, KeyError) as error:
+        if isinstance(error, AssemblyError):
+            raise
+        raise AssemblyError(f"损坏或不可读的资产附包：{type(error).__name__}") from error
+
+
+def install_assets(archive, root, node_modules=None):
+    manifest, digest, archive = verify_assets(archive)
+    root = Path(root).resolve()
+    package = _package_manifest(root)
+    if package.get("version") != manifest.get("packageVersion"):
+        raise AssemblyError(
+            f"资产附包版本 {manifest.get('packageVersion')} 与当前包 {package.get('version')} 不匹配")
+    destination = root / "original-web-assets"
+    if destination.exists() and any(destination.iterdir()):
+        raise AssemblyError(f"资产目录已存在且非空：{destination}")
+    destination.mkdir(mode=0o700, parents=True, exist_ok=True)
+    top = f"{ASSET_PACKAGE}-{manifest['version']}"
+    with tarfile.open(archive, mode="r:gz") as tar:
+        for record in manifest["files"]:
+            relative = record["path"]
+            member = tar.getmember(f"{top}/{relative}")
+            stream = tar.extractfile(member)
+            data = stream.read() if stream else b""
+            target = (destination / relative).resolve()
+            if not target.is_relative_to(destination.resolve()):
+                raise AssemblyError("资产附包路径越界")
+            target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, record["mode"])
+            try:
+                with os.fdopen(descriptor, "wb") as output:
+                    output.write(data)
+            finally:
+                os.chmod(target, record["mode"])
+        for name in ("manifest.json", "SHA256SUMS"):
+            stream = tar.extractfile(f"{top}/{name}")
+            target = destination / name
+            target.write_bytes(stream.read() if stream else b"")
+            os.chmod(target, 0o600)
+    if node_modules:
+        external = Path(node_modules).resolve()
+        if not (external / "tsx").exists():
+            raise AssemblyError(f"外部 node_modules 缺少 tsx：{external}")
+        os.symlink(str(external), destination / "node_modules")
+        workspace = external.parent
+        for app in ("host", "desktop"):
+            app_modules = workspace / "apps" / app / "node_modules"
+            target = destination / "apps" / app / "node_modules"
+            if app_modules.is_dir() and target.parent.is_dir() and not target.exists():
+                os.symlink(str(app_modules), target)
+    return {"ok": True, "root": str(root), "assets": str(destination),
+            "version": manifest["version"], "packageVersion": manifest["packageVersion"],
+            "sha256": digest, "bytes": archive.stat().st_size, "files": len(manifest["files"])}
+
+
 def command_check(args):
     report = _asset_report(args.assets)
     result = {"ok": not report["missing"], **report}
@@ -267,8 +596,42 @@ def command_check(args):
     return 0 if not report["missing"] else 2
 
 
+def command_bundle_build(args):
+    result = build_assets(args.assets, args.output, args.version, args.package_version,
+                          adapter_source=args.adapter_source,
+                          source_commit=args.source_commit)
+    print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+    return 0
+
+
+def command_bundle_verify(args):
+    try:
+        manifest, digest, archive = verify_assets(args.archive)
+    except AssemblyError as error:
+        print(json.dumps({"ok": False, "error": str(error)}, ensure_ascii=False, indent=2))
+        return 2
+    print(json.dumps({"ok": True, "archive": str(archive), "sha256": digest,
+                      "version": manifest.get("version"),
+                      "packageVersion": manifest.get("packageVersion"),
+                      "sourceCommit": manifest.get("sourceCommit"),
+                      "files": len(manifest.get("files", []))},
+                     ensure_ascii=False, indent=2, sort_keys=True))
+    return 0
+
+
+def command_install_assets(args):
+    try:
+        result = install_assets(args.archive, args.root, args.node_modules)
+    except AssemblyError as error:
+        print(json.dumps({"ok": False, "error": str(error)}, ensure_ascii=False, indent=2))
+        return 2
+    print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
+    return 0
+
+
 def command_assemble(args):
-    result = assemble(args.root, args.assets, args.assembly)
+    result = assemble(args.root, args.assets, args.assembly,
+                      node_modules=args.node_modules, harness=args.harness)
     print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
     return 0
 
@@ -291,7 +654,8 @@ def command_launcher(command):
             # Changed/missing assets must block start, never prevent an operator
             # from inspecting or stopping an already-running owned process.
             if command == "start":
-                verify_assembly(root, assembly)
+                verified = verify_assembly(root, assembly)
+                assembly = Path(verified.get("assembly") or assembly)
             result = _run_launcher(root, assembly, command, args.profile,
                                    *([] if command == "stop" or command == "status"
                                      else (["--link-harness"] if args.link_harness else [])))
@@ -306,6 +670,26 @@ def command_launcher(command):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
+    bundle_build = sub.add_parser("bundle-build")
+    bundle_build.add_argument("--assets", required=True)
+    bundle_build.add_argument("--output", required=True)
+    bundle_build.add_argument("--version", required=True)
+    bundle_build.add_argument("--package-version", required=True)
+    bundle_build.add_argument("--adapter-source", default=None)
+    bundle_build.add_argument("--source-commit", default=None)
+    bundle_build.add_argument("--json", action="store_true")
+    bundle_build.set_defaults(handler=command_bundle_build)
+    bundle_verify = sub.add_parser("bundle-verify")
+    bundle_verify.add_argument("--archive", required=True)
+    bundle_verify.add_argument("--json", action="store_true")
+    bundle_verify.set_defaults(handler=command_bundle_verify)
+    install_assets_parser = sub.add_parser("install-assets")
+    install_assets_parser.add_argument("--archive", required=True)
+    install_assets_parser.add_argument("--root", required=True)
+    install_assets_parser.add_argument("--node-modules", default=None)
+    install_assets_parser.add_argument("--json", action="store_true")
+    install_assets_parser.set_defaults(handler=command_install_assets)
+
     check = sub.add_parser("check")
     check.add_argument("--assets", required=True)
     check.add_argument("--json", action="store_true")
@@ -313,6 +697,8 @@ def main(argv=None):
     assembly = sub.add_parser("assemble")
     assembly.add_argument("--root", required=True)
     assembly.add_argument("--assets", required=True)
+    assembly.add_argument("--node-modules", default=None)
+    assembly.add_argument("--harness", default=None)
     assembly.add_argument("--assembly", default=None)
     assembly.add_argument("--json", action="store_true")
     assembly.set_defaults(handler=command_assemble)

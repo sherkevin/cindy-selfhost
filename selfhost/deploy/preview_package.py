@@ -120,6 +120,8 @@ V4_REQUIRED_FILES = V3_REQUIRED_FILES + CLOSE_REQUIRED_FILES
 MODEL_UI_REQUIRED_FILES = (
     "selfhost/deploy/model-health.html",
     "selfhost/deploy/model-health-page.mjs",
+    "selfhost/deploy/provider-settings.html",
+    "selfhost/deploy/provider-settings-page.mjs",
     "selfhost/models/auxiliary_models.py",
     "selfhost/runner/workspace_tools.py",
 )

@@ -1341,8 +1341,11 @@ def start_ui(home, config, base, record, args):
                 "reason": "未找到 Node 18+；只启动了后端。用 --no-ui 可显式关闭界面尝试。"}
     model_page = ROOT / "selfhost" / "deploy" / "model-health.html"
     model_page_module = ROOT / "selfhost" / "deploy" / "model-health-page.mjs"
+    provider_page = ROOT / "selfhost" / "deploy" / "provider-settings.html"
+    provider_page_module = ROOT / "selfhost" / "deploy" / "provider-settings-page.mjs"
     for path, label in ((UI_SERVER, "preview-ui-server.mjs"), (UI_PAGE, "preview-ui.html"),
                         (model_page, "model-health.html"), (model_page_module, "model-health-page.mjs"),
+                        (provider_page, "provider-settings.html"), (provider_page_module, "provider-settings-page.mjs"),
                         (WEB_ADAPTER, "selfhost-web-groups.mjs")):
         if not path.is_file():
             raise PreviewError(f"缺少浏览器后备界面文件：{path}（{label}）")
@@ -1362,6 +1365,13 @@ def start_ui(home, config, base, record, args):
     command = [node, str(UI_SERVER), "--base", base, "--port", str(ui_port),
                "--account-file", str(account_path(home)),
                "--code-file", str(ui_code_path(home))]
+    provider_dir = runner_dir(home) / "provider-profiles"
+    provider_state = runner_dir(home) / "provider-state"
+    ensure_private(provider_dir)
+    ensure_private(provider_state)
+    command += ["--provider-dir", str(provider_dir), "--provider-state-dir", str(provider_state),
+                "--provider-python", sys.executable,
+                "--provider-cli", str(ROOT / "selfhost" / "models" / "model_cli.py")]
     if model_ui:
         command += ["--model-python", model_ui["modelPython"],
                     "--model-cli", model_ui["modelCli"],
@@ -1389,6 +1399,11 @@ def start_ui(home, config, base, record, args):
         # The loopback UI process performs the approved model one-shot on behalf
         # of the paired page; the browser never receives these values.
         ui_env.update(model_ui["modelEnv"])
+    else:
+        try:
+            ui_env.update(inherited_model_env())
+        except PreviewError:
+            pass
     with log.open("a", encoding="utf-8") as stream:
         os.chmod(log, 0o600)
         stream.write(f"\n=== preview ui start {now()} port={ui_port} ===\n")

@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { MODEL_PAGE, modelCatalog, modelExecute, modelUiConfigured } from './model-health-page.mjs';
+import { PROVIDER_PAGE, providerUiConfigured, listProviders, saveProvider, activateProvider, testProvider } from './provider-settings-page.mjs';
 let groupAction = null;
 try {
   ({ groupAction } = await import('../../apps/host/src/selfhost-web-groups.mjs'));
@@ -66,6 +67,10 @@ try {
     modelHealth: argument('--model-health', false),
     modelDisabled: argument('--model-disabled', false),
     modelPrices: argument('--model-prices', false),
+    providerDir: argument('--provider-dir', false),
+    providerStateDir: argument('--provider-state-dir', false),
+    providerPython: argument('--provider-python', false),
+    providerCli: argument('--provider-cli', false),
     modelConfigDir: argument('--model-config-dir', false),
     modelProfile: argument('--model-profile', false),
     modelChain: argument('--model-chain', false),
@@ -562,6 +567,28 @@ const server = createServer(async (request, response) => {
       const prompt = limitedText(body.prompt, 4000);
       send(response, 200, await modelExecute(options, prompt));
       return;
+    }
+    if (request.method === 'GET' && url.pathname === '/providers') {
+      response.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer',
+        'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+      });
+      response.end(readFileSync(PROVIDER_PAGE));
+      return;
+    }
+    if (request.method === 'GET' && url.pathname === '/api/providers') {
+      if (!authenticated(request)) { send(response, 403, { ok: false, error: { code: 'PAIRED_REQUIRED' } }); return; }
+      if (!providerUiConfigured(options)) { send(response, 503, { ok: false, error: { code: 'PROVIDER_UI_UNAVAILABLE', message: '供应商配置页尚未配置。' } }); return; }
+      send(response, 200, listProviders(options)); return;
+    }
+    if (request.method === 'POST' && ['/api/providers/save', '/api/providers/activate', '/api/providers/test'].includes(url.pathname)) {
+      if (!authenticated(request) || !sameOrigin(request)) { send(response, 403, { ok: false, error: { code: 'PAIRED_SAME_ORIGIN_REQUIRED' } }); return; }
+      if (!providerUiConfigured(options)) { send(response, 503, { ok: false, error: { code: 'PROVIDER_UI_UNAVAILABLE' } }); return; }
+      const body = await jsonBody(request, 64 * 1024);
+      if (url.pathname === '/api/providers/save') { send(response, 200, saveProvider(options, body)); return; }
+      if (url.pathname === '/api/providers/activate') { send(response, 200, activateProvider(options, String(body.id ?? ''))); return; }
+      send(response, 200, await testProvider(options, String(body.id ?? ''), body.prompt)); return;
     }
     if (request.method === 'GET' && url.pathname === '/api/health') {
       send(response, 200, {

@@ -713,6 +713,14 @@ class Store:
         if home != current or disabled != bool(a["disabled"]):
             self.db.execute("UPDATE actors SET home_device=?, disabled=? WHERE id=?",
                             (home, int(disabled), a["id"]))
+            if disabled and not bool(a["disabled"]):
+                # Retiring a companion stops its queued and in-flight turns in every group.
+                # Restoring it reuses the same actor, membership and history.
+                for row in self.db.execute(
+                    "SELECT DISTINCT room FROM group_work WHERE bot=? AND status IN "
+                    "('queued','running','stopping','needs_input')", (a["id"],)
+                ).fetchall():
+                    self.work.revoke_bot(row["room"], a["id"])
             self.emit("actor:"+user, "actor.updated", a["id"],
                       {"homeDeviceId": home, "disabled": disabled})
         return {"homeDeviceId": home}

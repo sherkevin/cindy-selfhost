@@ -1,0 +1,83 @@
+{
+  "date": "2026-12-03",
+  "package": "targeted convergence of partially verified runtime and partner permissions (S03, B01, B03, C10)",
+  "baseline": "f16077110b49b3e5b34c22d69ab14ff332de0188",
+  "releaseTag": "selfhost-v0.1.0-preview.5",
+  "scope": {
+    "included": ["S03 chat-side runtime control", "B01 partner identity and retire/restore", "B03 project grant review lifecycle", "C10 group/partner permissions and attribution"],
+    "excluded": ["apps/host and apps/web", "other seats", "official services", "real accounts or credentials", "new unstarted features", "80-item matrix changes", "publication"]
+  },
+  "changes": [
+    "retiring a companion now cancels its queued/running/stopping/needs_input work in every room in the same transaction; restoring reuses the same actor, membership, profile and history",
+    "work_queue.enqueue, _eligible and next_job filter disabled companions so a retired partner is never queued or claimed",
+    "work_queue.enqueue_plan raises 409 BOT_DISABLED, and Supervisor.dispatch rejects a disabled target",
+    "new targeted test module selfhost/chat/test_runtime_partner_convergence.py with four acceptance scenarios"
+  ],
+  "tests": {
+    "convergence": {
+      "module": "test_runtime_partner_convergence",
+      "tests": 4,
+      "passed": 4,
+      "failed": 0,
+      "seconds": 22.236
+    },
+    "regressionA": {
+      "modules": ["test_companion_home", "test_work_control", "test_plans", "test_bot_access", "test_member_cards", "test_personal_mask"],
+      "tests": 64,
+      "passed": 64,
+      "failed": 0,
+      "seconds": 282.508
+    },
+    "regressionB": {
+      "modules": ["test_supervisor", "test_group_management", "test_group_members", "test_contract"],
+      "tests": 23,
+      "passed": 23,
+      "failed": 0,
+      "seconds": 118.832
+    }
+  },
+  "acceptance": {
+    "S03": {
+      "pause": "chat control returns 400 UNSUPPORTED_ACTION; pause/resume is the upstream desktop-local runtime, not this service",
+      "interjection": "a plan note during a running turn re-runs the same group_work id at epoch+1 after the first answer; first answer and note_message_ids retained",
+      "stop": "queued and running stop, heartbeat stopping, late complete 409, wrong runEpoch 409",
+      "reopen": "a new requirement after plan stop creates a new execution; plan is stopped and cannot be restarted",
+      "restart": "plan, notes and execution results read back after rebuilding the service"
+    },
+    "B01": {
+      "createNameAvatar": "partner created, renamed and given cindy://avatar/preset/cindy with the account name separate",
+      "role": "group role member->admin->member by the owner",
+      "retire": "queued work cancelled, new mention queues nothing, actor claim 403 ACTOR_DISABLED, plan start 409 BOT_DISABLED, project dispatch rejected",
+      "restore": "same actor id and externalId re-registration, same membership/role/profile/history, new work accepted",
+      "twoUsers": "another account cannot retire, rename or re-role the partner"
+    },
+    "B03": {
+      "allow": "service reviewer grant records accepted",
+      "deny": "service reviewer grant records rejected",
+      "expire": "expired grant returns 401 INVALID_CREDENTIAL",
+      "revokeRetry": "revoked grant returns 401, a fresh grant retries successfully",
+      "visibility": "project reader sees completed task and reviews; outsider 404, reader review 403, other project 404"
+    },
+    "C10": {
+      "access": "chat->none cancels queued work and a retried mention produces none; none->chat accepts new work with access_mode chat",
+      "mask": "personal delegate reply carries maskAttribution self+companion; the partner's own reply has no mask attribution",
+      "memberCard": "group nickname is separate from displayName; another account cannot write the card",
+      "cardOwnership": "plan card binds the source message and planId; only the creator may stop; the step names the partner"
+    }
+  },
+  "evidence": {
+    "convergenceLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t20-convergence-final.log",
+    "regressionALog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t20-regression-01.log",
+    "regressionBLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t20-regression-02.log",
+    "earlierConvergenceRuns": [
+      "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t20-convergence-07.log"
+    ]
+  },
+  "notRun": [
+    "desktop or mobile local task pause/resume UI",
+    "original authorization-card/plugin OAuth UI",
+    "physical two-host, phone, real provider quota, two-hour autonomy (controller-owned C07/T09)",
+    "real accounts, real projects or official deployment"
+  ],
+  "boundary": "Synthetic accounts, rooms and SQLite under data3 only. The chat service implements the group-side stop/interjection/plan/review/access/mask protocol; the upstream desktop-local runtime pause/resume and the authorization/plugin card UI are not part of this service and are left to the seats that own apps/host and apps/web. No 80-matrix entry was upgraded and nothing was published."
+}

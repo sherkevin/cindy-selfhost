@@ -125,7 +125,13 @@ MODEL_UI_REQUIRED_FILES = (
     "selfhost/models/auxiliary_models.py",
     "selfhost/runner/workspace_tools.py",
 )
-CURRENT_REQUIRED_FILES = V4_REQUIRED_FILES + MODEL_UI_REQUIRED_FILES
+CURRENT_REQUIRED_FILES = V4_REQUIRED_FILES + MODEL_UI_REQUIRED_FILES + (
+    "apps/host/src/selfhost-web-projects.mjs",
+    "apps/host/src/selfhost-web-tags.mjs",
+    "apps/host/src/profile-settings.mjs",
+    "apps/web/selfhost-connection.js",
+    "apps/web/analytics-region-guard.js",
+)
 LEGACY_REQUIRED_FILES = (
     "LICENSE", "NOTICE",
     "selfhost/deploy/preview-release.py",

@@ -48,7 +48,14 @@ ADAPTER_FILES = (
     "apps/web/shim.js",
 )
 V3_ADAPTER_FILES = ADAPTER_FILES
-ADAPTER_FILES = V3_ADAPTER_FILES + ("apps/host/src/selfhost-web-worktree.mjs",)
+V4_ADAPTER_FILES = V3_ADAPTER_FILES + ("apps/host/src/selfhost-web-worktree.mjs",)
+ADAPTER_FILES = V4_ADAPTER_FILES + (
+    "apps/host/src/selfhost-web-projects.mjs",
+    "apps/host/src/selfhost-web-tags.mjs",
+    "apps/host/src/profile-settings.mjs",
+    "apps/web/selfhost-connection.js",
+    "apps/web/analytics-region-guard.js",
+)
 REQUIRED = (
     "apps/desktop/.vite/renderer/main_window/index.html",
     "apps/desktop/.vite/renderer/main_window/assets",
@@ -60,7 +67,7 @@ REQUIRED = (
     "package.json",
     "LICENSE",
     "NOTICE",
-) + ADAPTER_FILES
+) + V4_ADAPTER_FILES  # Preserve the inventory of existing external assemblies.
 
 
 class AssemblyError(Exception):
@@ -161,14 +168,24 @@ def _asset_links(assets, node_modules=None, harness=None):
             "LICENSE": assets / "LICENSE", "NOTICE": assets / "NOTICE"}
 
 
+def _adapters(version):
+    if version in (2, 3):
+        return V3_ADAPTER_FILES
+    if version == 4:
+        return V4_ADAPTER_FILES
+    if version == 5:
+        return ADAPTER_FILES
+    raise AssemblyError("未知的运行文件清单版本")
+
+
 def _check_adapter_versions(root, assets, package):
     # New packages carry the exact Host adapter source set. The external build
     # must use these same bytes rather than silently enabling an unreviewed branch.
     version = (package.get("runtime") or {}).get("requiredFilesVersion")
-    if version not in (2, 3, 4):
+    if version in (None, 1):
         return
     changed = []
-    for relative in (ADAPTER_FILES if version == 4 else V3_ADAPTER_FILES):
+    for relative in _adapters(version):
         installed = root / "current" / relative
         external = assets / relative
         if not installed.is_file() or not external.is_file() or _file_sha(installed) != _file_sha(external):
@@ -481,7 +498,10 @@ def build_assets(assets, output, version, package_version, adapter_source=None,
     contents = {relative: (assets / relative).read_bytes() for relative in files}
     if adapter_source:
         adapter_source = Path(adapter_source).resolve()
-        for relative in ADAPTER_FILES:
+        manifest = _read_json_bundle(adapter_source / "manifest.json") or {}
+        contract = (manifest.get("runtime") or {}).get("requiredFilesVersion")
+        adapters = ADAPTER_FILES if contract in (None, 1) else _adapters(contract)
+        for relative in adapters:
             if relative in contents:
                 source = adapter_source / relative
                 if not source.is_file():

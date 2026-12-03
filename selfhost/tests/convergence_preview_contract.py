@@ -25,6 +25,32 @@ class ConvergenceContracts(unittest.TestCase):
         for name in pkg.CONVERGENCE_REQUIRED_FILES + pkg.DRAIN_REQUIRED_FILES + pkg.CLOSE_REQUIRED_FILES + pkg.MODEL_UI_REQUIRED_FILES:
             self.assertTrue((ROOT/name).is_file(),name)
             self.assertTrue(pkg._allowed_source(name),name)
+    def test_v5_checks_full_adapter_set_without_changing_v4(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assets = root / 'assets'
+            for relative in web.ADAPTER_FILES:
+                for prefix in (assets, root / 'current'):
+                    path = prefix / relative
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(relative)
+            def check(version):
+                web._check_adapter_versions(root, assets, {'runtime': {'requiredFilesVersion': version}})
+            check(5)
+            for relative in web.ADAPTER_FILES:
+                path = assets / relative
+                path.write_text('wrong')
+                with self.assertRaises(web.AssemblyError):
+                    check(5)
+                if relative not in web.V4_ADAPTER_FILES:
+                    check(4)
+                path.write_text(relative)
+            (assets / 'apps/host/src/profile-settings.mjs').unlink()
+            with self.assertRaises(web.AssemblyError):
+                check(5)
+            with self.assertRaises(web.AssemblyError):
+                check(6)
+
     def test_assembly_rejects_unlisted_and_changed_adapters(self):
         with tempfile.TemporaryDirectory() as tmp:
             base=Path(tmp);assets=base/'assets';root=base/'root';current=root/'current';current.mkdir(parents=True)

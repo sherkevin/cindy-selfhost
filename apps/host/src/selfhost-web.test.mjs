@@ -170,6 +170,30 @@ test('logout also revokes when the short-lived access credential has expired', a
   assert.equal(network.filter((p) => p === '/api/auth/logout').length, 2);
 });
 
+test('D07-03 projects thread unread and root previews from server reads', async () => {
+  const room = { id: '11111111-1111-4111-8111-111111111111', name: 'Topics', revision: 1,
+    created_at: '2026-12-03T00:00:00.000Z', updated_at: '2026-12-03T00:00:00.000Z' };
+  const root = { id: 'root', seq: '1', authorId: 'other', author: { name: 'Other', kind: 'human' },
+    content: [{ type: 'text', text: 'Root topic' }], createdAt: '2026-12-03T00:00:01.000Z', threadRootId: null, replyCount: 1, mentions: [] };
+  const reply = { id: 'reply', seq: '2', authorId: 'other', author: { name: 'Other', kind: 'human' },
+    content: [{ type: 'text', text: 'New reply' }], createdAt: '2026-12-03T00:00:02.000Z', threadRootId: 'root', mentions: [] };
+  const { groups } = await groupAction('groups', [], member, async url => {
+    if (url.endsWith('/snapshot')) return { room, members: [member], messages: [root, reply],
+      reads: [{ thread_key: 'main', read_seq: '1' }, { thread_key: 'root', read_seq: '0', following: true }] };
+    if (url.endsWith('/plans')) return [];
+    return [room];
+  });
+  const group = groups[0];
+  assert.equal(group.threads.length, 1);
+  assert.deepEqual(group.threads[0].unread, { count: 1, mentioned: false, latest: 2 });
+  assert.equal(group.threads[0].following, true);
+  assert.equal(group.threads[0].lastReply.text, 'New reply');
+  const rootView = group.messages.find(message => message.id === 'root');
+  assert.equal(rootView.threadUnread.count, 1);
+  assert.equal(rootView.threadPreview.replies[0].text, 'New reply');
+  assert.equal(group.serverUnread.count, 1);
+});
+
 test('D07 latest progress reorders tasks without treating a background update as new input', () => {
   const room = { id: '11111111-1111-4111-8111-111111111111' };
   const row = (id, createdAt, updatedAt) => sessionRow({ room, plan: { id, createdAt, updatedAt } });
@@ -193,6 +217,27 @@ test('D07 only a task’s own new note wakes it, not another room message', asyn
   const snoozed = { ...row, snoozedUntil: iso(9000) };
   assert.equal(taskSnoozeUntil({ ...snoozed, snoozedAt: iso(2500) }), 0);
   assert.equal(taskSnoozeUntil({ ...snoozed, snoozedAt: iso(6500) }), 9000);
+});
+
+test('D07-03 thread result carries the pre-open read position and following state', async () => {
+  const room = { id: '11111111-1111-4111-8111-111111111111', members: [member] };
+  const root = { id: 'root', seq: '1', authorId: 'other', author: { name: 'Other', kind: 'human' },
+    content: [{ type: 'text', text: 'Root' }], createdAt: '2026-12-03T00:00:01.000Z', threadRootId: null, replyCount: 1 };
+  const reply = { id: 'reply', seq: '2', authorId: 'other', author: { name: 'Other', kind: 'human' },
+    content: [{ type: 'text', text: 'Reply' }], createdAt: '2026-12-03T00:00:02.000Z', threadRootId: 'root' };
+  const reads = [{ thread_key: 'root', read_seq: '1', following: true }];
+  const readCalls = [];
+  const result = await groupAction('thread', [{ groupId: room.id, rootId: 'root', markRead: true }], member, async (url, method, body) => {
+    if (url.endsWith('/snapshot')) return { room, members: [member], messages: [root, reply], reads };
+    if (url.includes('/messages?')) return [reply];
+    if (url.endsWith('/read')) { readCalls.push(body); return { readSeq: '2' }; }
+    throw new Error(url);
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.readBefore, 1);
+  assert.equal(result.following, true);
+  assert.equal(readCalls[0].readSeq, 2);
+  assert.equal(readCalls[0].threadRootId, 'root');
 });
 
 test('D07 paired Host only updates the signed-in owner’s hidden lists and keeps Host pins', async t => {

@@ -1908,6 +1908,16 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     if (typeof setInterval === 'function') setInterval(() => { void refreshWorktreeEntry(); }, 1800);
     window.addEventListener('hashchange', () => { void refreshWorktreeEntry(); });
     Object.assign(routes,{
+      // Normal message links use the same external-open contract as the Desktop preload.
+      // Keep the Web bridge to web/mail URLs; never navigate the privileged page itself.
+      openExternal:async url=>{
+        try {
+          const parsed=new URL(String(url));
+          if(!['http:','https:','mailto:'].includes(parsed.protocol)) return {success:false};
+          window.open(parsed.href,'_blank','noopener,noreferrer');
+          return {success:true};
+        } catch { return {success:false}; }
+      },
       authGetLoginState:()=>call('loginState'),
       authInitialize:state,authRefresh:state,
       authDispatchLoginAction:async args=>{

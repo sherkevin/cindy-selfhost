@@ -342,6 +342,83 @@ function message(m, self, members, roomId, media) {
   };
 }
 
+/** Thread list + unread projection for the in-chat 话题 panel. */
+function threadProjection(snapshot, rows, self, members) {
+  const reads = Array.isArray(snapshot.reads) ? snapshot.reads : null;
+  const pool = new Map();
+  for (const m of [...(snapshot.messages || []), ...(rows || [])]) {
+    if (m && typeof m.id === 'string' && !pool.has(m.id)) pool.set(m.id, m);
+  }
+  const all = [...pool.values()].sort((a, b) => Number(a.seq) - Number(b.seq));
+  const authorName = (m) => m.author?.name || memberName(members, m.authorId) || '';
+  const readFor = (rootId) => reads?.find((row) => row.thread_key === rootId)?.read_seq ?? '0';
+  const unreadFor = (rootId) => {
+    const read = BigInt(readFor(rootId));
+    const unread = all.filter((m) => m.threadRootId === rootId && !m.deleted
+      && m.authorId !== self && BigInt(m.seq) > read);
+    const mentioned = unread.some((m) => Array.isArray(m.mentions) && m.mentions.includes(self));
+    const latest = unread.reduce((max, m) => Math.max(max, Number(m.seq)), 0);
+    return { count: unread.length, mentioned, ...(unread.length ? { latest } : {}) };
+  };
+  const previewFor = (rootId) => {
+    const replies = all.filter((m) => m.threadRootId === rootId && !m.deleted && m.authorId)
+      .sort((a, b) => Number(b.seq) - Number(a.seq));
+    if (!replies.length) return undefined;
+    const seen = new Set();
+    return {
+      replies: replies.slice(0, 2).reverse().map((m) => ({
+        id: m.id, authorKind: m.author?.kind === 'bot' ? 'bot' : 'user',
+        authorBotId: m.authorId, authorName: authorName(m), isSelf: m.authorId === self,
+        text: messageText(m.content), attachments: mediaAttachments(m.content, snapshot.room.id), createdAt: Date.parse(m.createdAt),
+      })),
+      responders: replies.filter((m) => { if (seen.has(m.authorId)) return false; seen.add(m.authorId); return true; })
+        .slice(0, 3).reverse().map((m) => ({ id: m.id, authorBotId: m.authorId, authorName: authorName(m) })),
+    };
+  };
+  const rootIds = new Set();
+  for (const m of all) {
+    if (m.threadRootId) rootIds.add(m.threadRootId);
+    else if (Number(m.replyCount) > 0) rootIds.add(m.id);
+  }
+  for (const read of reads || []) if (read.thread_key !== 'main' && pool.has(read.thread_key)) rootIds.add(read.thread_key);
+  const summaries = [];
+  for (const rootId of rootIds) {
+    const root = pool.get(rootId);
+    const replies = all.filter((m) => m.threadRootId === rootId && !m.deleted && m.authorId)
+      .sort((a, b) => Number(b.seq) - Number(a.seq));
+    if (root?.deleted) continue;
+    if (root && !Number(root.replyCount) && !replies.length) continue;
+    const mention = [...(root ? [root] : []), ...replies].filter((m) => !m.deleted
+      && m.authorId !== self && Array.isArray(m.mentions) && m.mentions.includes(self))
+      .sort((a, b) => Number(b.seq) - Number(a.seq))[0];
+    const latest = replies[0];
+    summaries.push({
+      rootId, rootAuthorName: root ? authorName(root) : '', rootAuthorBotId: root?.authorId ?? null,
+      rootText: root ? messageText(root.content) : '', ...(root?.createdAt ? { rootCreatedAt: Date.parse(root.createdAt) } : {}),
+      replyCount: Math.max(Number(root?.replyCount) || 0, replies.length),
+      unread: unreadFor(rootId),
+      following: reads?.find((row) => row.thread_key === rootId)?.following === true,
+      ...([root, ...replies].some((m) => m?.authorId === self) ? { participated: true } : {}),
+      ...(mention ? { mentionedMe: true, lastMention: { messageId: mention.id, authorName: authorName(mention),
+        text: messageText(mention.content), createdAt: Date.parse(mention.createdAt) } } : {}),
+      ...(previewFor(rootId)?.responders ? { responders: previewFor(rootId).responders } : {}),
+      lastReply: latest ? { authorName: authorName(latest), text: messageText(latest.content), createdAt: Date.parse(latest.createdAt) } : null,
+    });
+  }
+  summaries.sort((a, b) => Number(b.unread.count > 0) - Number(a.unread.count > 0)
+    || (b.lastReply?.createdAt ?? b.rootCreatedAt ?? 0) - (a.lastReply?.createdAt ?? a.rootCreatedAt ?? 0));
+  const mainRead = BigInt(readFor('main'));
+  const mainUnread = reads ? all.filter((m) => !m.threadRootId && !m.deleted && m.authorId !== self && BigInt(m.seq) > mainRead) : [];
+  const mainMentioned = mainUnread.some((m) => Array.isArray(m.mentions) && m.mentions.includes(self));
+  return {
+    threads: reads ? summaries : null,
+    previews: new Map(summaries.map((s) => [s.rootId, previewFor(s.rootId)])),
+    unreads: new Map(summaries.map((s) => [s.rootId, s.unread])),
+    serverUnread: reads ? { count: mainUnread.length + summaries.reduce((n, s) => n + s.unread.count, 0),
+      mentioned: mainMentioned || summaries.some((s) => s.unread.mentioned) } : null,
+  };
+}
+
 function planStep(step, members) {
   return {
     position: step.position,
@@ -430,6 +507,13 @@ function project(snapshot, latest, self, limit, plans = [], media = {}) {
   const projectedPlans = (plans || []).map((plan) => planView(plan, self, members, room.role,
       latest || []));
   const openPlan = (plans || []).map(openPlanView).find(Boolean) ?? null;
+  const threadView = threadProjection(snapshot, latest, self, members);
+  for (const view of rows) {
+    if (view.threadRootId) continue;
+    const preview = threadView.previews.get(view.id);
+    if (preview) view.threadPreview = preview;
+    if (threadView.unreads.has(view.id)) view.threadUnread = threadView.unreads.get(view.id);
+  }
   return {
     selfhostCursor: snapshot.cursor,
     id: room.id,
@@ -475,6 +559,8 @@ function project(snapshot, latest, self, limit, plans = [], media = {}) {
     pageOldestSequence: rows[0]?.sequence,
     pageNewestSequence: rows.at(-1)?.sequence,
     readSequence: mainRead?.read_seq || '0',
+    ...(threadView.threads ? { threads: threadView.threads } : {}),
+    ...(threadView.serverUnread ? { serverUnread: threadView.serverUnread } : {}),
     round: { status: 'idle', speakers: [], canStop: false, canContinue: false },
     plans: projectedPlans,
   };
@@ -918,11 +1004,24 @@ export async function groupAction(action, args, account, request) {
       const snap = await request(roomPath(input.groupId) + '/snapshot');
       const replies = await request(roomPath(input.groupId) + '/messages?' + query);
       const media = await loadMedia(request, input.groupId, [...replies, ...(snap.messages || [])]);
+      const readRow = Array.isArray(snap.reads)
+        ? snap.reads.find((row) => row.thread_key === input.rootId) : undefined;
+      // The reader's position before this open drives the blue NEW divider; keep it
+      // even though opening the thread advances the stored cursor below.
+      const readBefore = Number(readRow?.read_seq ?? 0);
+      const following = readRow?.following === true;
+      if (input.markRead === true && replies.length) {
+        const latest = replies.reduce((max, reply) => Number(reply.seq) > Number(max?.seq || 0) ? reply : max, replies[0]);
+        await request(roomPath(input.groupId) + '/read', 'POST', {
+          operationId: input.operationId || crypto.randomUUID(),
+          readSeq: Number(latest.seq), threadRootId: input.rootId,
+        });
+      }
       const projected = replies.map((m) => message(m, self, snap.members || [], input.groupId, media));
       const root = (snap.messages || [])
         .map((m) => message(m, self, snap.members || [], input.groupId, media))
         .find((m) => m.id === input.rootId);
-      return { ok: true, root, replies: projected, hasMore: replies.length >= (input.limit ?? 50) };
+      return { ok: true, root, replies: projected, hasMore: replies.length >= (input.limit ?? 50), readBefore, following };
     }
     if (action === 'followThread') {
       const [input] = args;

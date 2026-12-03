@@ -1213,6 +1213,113 @@ def ui_status(record):
     return result
 
 
+def model_ui_config_path(home):
+    return runner_dir(home) / "model-ui.json"
+
+
+def _default_model_ui(home):
+    settings = read_json(runner_settings_path(home)) or {}
+    model = settings.get("model") if isinstance(settings, dict) else None
+    if not isinstance(model, str) or not model.strip():
+        return None
+    model = model.strip()
+    return {
+        "schemaVersion": 1,
+        "providerId": "approved-gateway",
+        "providerName": "Approved loopback model",
+        "model": model,
+        "allowedModels": [model],
+        "modelMatch": "exact",
+        "providerModels": { "approved-gateway": [{
+            "id": model, "name": model, "contextWindow": None, "maxOutput": None,
+            "efforts": ["low", "high", "max"], "defaultEffort": "high",
+        }] },
+        "chain": [{"providerId": "approved-gateway", "model": model}],
+        "requestedEffort": "high",
+    }
+
+
+def prepare_model_ui(home):
+    """Project an operator model config into the private Web page contract.
+
+    The existing ``runner/model-ui.json`` or the legal ``runner/model-settings.json``
+    is the source.  This function never accepts a route or credential from the
+    browser and never writes a credential value; the generated profile uses an
+    environment reference only.
+    """
+    path = model_ui_config_path(home)
+    document = read_json(path)
+    if document is None:
+        document = _default_model_ui(home)
+    if document is None:
+        return None, "未配置模型页：请先提供 runner/model-ui.json 或合法的 runner/model-settings.json。"
+    if not isinstance(document, dict) or document.get("schemaVersion", 1) != 1:
+        return None, "模型页配置格式无效：需要 schemaVersion 1 的 JSON 对象。"
+    provider_id = document.get("providerId")
+    provider_name = document.get("providerName", provider_id)
+    model = document.get("model")
+    if not isinstance(provider_id, str) or not provider_id or not isinstance(model, str) or not model:
+        return None, "模型页配置缺少 providerId/model。"
+    allowed = document.get("allowedModels") or [model]
+    if not isinstance(allowed, list) or not allowed or model not in allowed:
+        return None, "模型页 allowedModels 必须包含当前模型。"
+    match = document.get("modelMatch", "exact")
+    if match not in ("exact", "base") or (match == "exact" and allowed != [model]):
+        return None, "模型页 modelMatch/allowedModels 组合无效。"
+    chain = document.get("chain") or [{"providerId": provider_id, "model": model}]
+    if not isinstance(chain, list) or not chain:
+        return None, "模型页必须提供非空的显式辅助模型链。"
+    base_url = os.environ.get(MODEL_ENV_BASE, "").strip()
+    token_key = next((key for key in MODEL_ENV_TOKENS if os.environ.get(key, "").strip()), None)
+    if not base_url or not token_key:
+        return None, "模型页需要启动进程继承 ANTHROPIC_BASE_URL 和 ANTHROPIC_AUTH_TOKEN/API_KEY。"
+    root = runner_dir(home) / "model-ui"
+    ensure_private(root)
+    profiles = root / "profiles"
+    ensure_private(profiles)
+    profile_path = profiles / "approved-gateway.json"
+    write_json(profile_path, {
+        "schemaVersion": 1, "id": "approved-gateway", "name": provider_name,
+        "engine": "claude-code", "providerId": provider_id, "providerName": provider_name,
+        "model": model, "modelMatch": match, "allowedModels": allowed,
+        "env": {"ANTHROPIC_BASE_URL": base_url, token_key: "${" + token_key + "}"},
+    })
+    provider_models = document.get("providerModels")
+    if not isinstance(provider_models, dict):
+        provider_models = {provider_id: [{
+            "id": model, "name": provider_name,
+            "contextWindow": document.get("contextWindow"),
+            "maxOutput": document.get("maxOutputTokens"),
+            "efforts": document.get("efforts", ["low", "high", "max"]),
+            "defaultEffort": document.get("defaultEffort", "high"),
+        }]}
+    providers_path = root / "providers.json"
+    provider_models_path = root / "provider-models.json"
+    chain_path = root / "chain.json"
+    write_json(providers_path, {"version": 1, "providers": [], "presets": []})
+    write_json(provider_models_path, {"schemaVersion": 1, "providers": provider_models})
+    write_json(chain_path, {"models": chain})
+    health = document.get("health")
+    health_path = None
+    if isinstance(health, dict):
+        health_path = root / "health.json"
+        write_json(health_path, {"schemaVersion": 1, "observations": health})
+    return {
+        "modelPython": sys.executable,
+        "modelCli": str(ROOT / "selfhost" / "models" / "model_cli.py"),
+        "modelConfigDir": str(profiles),
+        "modelProfile": "approved-gateway",
+        "modelCatalog": str(providers_path),
+        "modelProviderModels": str(provider_models_path),
+        "modelChain": str(chain_path),
+        "modelHealth": str(health_path) if health_path else None,
+        "modelStateDir": str(root / "state"),
+        "modelRequestedEffort": document.get("requestedEffort", "high"),
+        "modelEnv": {MODEL_ENV_BASE: base_url, token_key: os.environ[token_key].strip()},
+        "modelUi": True,
+    }, None
+
+
 def start_ui(home, config, base, record, args):
     """Start the fallback browser shell, or explain why it is unavailable."""
     explicit = getattr(args, "ui", None) is True
@@ -1244,9 +1351,22 @@ def start_ui(home, config, base, record, args):
     code = secrets.token_urlsafe(12)
     write_private_text(ui_code_path(home), code + "\n")
     log = ui_log_path(home)
+    model_ui, model_ui_reason = prepare_model_ui(home)
     command = [node, str(UI_SERVER), "--base", base, "--port", str(ui_port),
                "--account-file", str(account_path(home)),
                "--code-file", str(ui_code_path(home))]
+    if model_ui:
+        command += ["--model-python", model_ui["modelPython"],
+                    "--model-cli", model_ui["modelCli"],
+                    "--model-config-dir", model_ui["modelConfigDir"],
+                    "--model-profile", model_ui["modelProfile"],
+                    "--model-catalog", model_ui["modelCatalog"],
+                    "--model-provider-models", model_ui["modelProviderModels"],
+                    "--model-chain", model_ui["modelChain"],
+                    "--model-state-dir", model_ui["modelStateDir"],
+                    "--model-requested-effort", model_ui["modelRequestedEffort"]]
+        if model_ui.get("modelHealth"):
+            command += ["--model-health", model_ui["modelHealth"]]
     if config.get("real"):
         command += ["--real-file", str(runner_ui_state_path(home)),
                     "--data-dir", str(home),
@@ -1256,6 +1376,10 @@ def start_ui(home, config, base, record, args):
     # The UI server is a loopback HTTP process. It never receives the model
     # gateway; hot add goes through the private Unix-socket controller.
     ui_env = node_env()
+    if model_ui:
+        # The loopback UI process performs the approved model one-shot on behalf
+        # of the paired page; the browser never receives these values.
+        ui_env.update(model_ui["modelEnv"])
     with log.open("a", encoding="utf-8") as stream:
         os.chmod(log, 0o600)
         stream.write(f"\n=== preview ui start {now()} port={ui_port} ===\n")
@@ -1268,7 +1392,8 @@ def start_ui(home, config, base, record, args):
     ui = {"enabled": True, "running": True, "pid": child.pid, "port": ui_port,
           "baseUrl": f"http://{LOOPBACK}:{ui_port}", "log": str(log),
           "pairingCodeFile": str(ui_code_path(home)), "startedAt": now(),
-          "fallback": True, "adapter": str(WEB_ADAPTER)}
+          "fallback": True, "adapter": str(WEB_ADAPTER),
+          "modelUi": bool(model_ui), "modelUiReason": model_ui_reason}
     deadline = time.monotonic() + 12
     while time.monotonic() < deadline:
         if child.poll() is not None:
@@ -1481,7 +1606,8 @@ def ui_payload(ui):
         return {"enabled": False, "running": False, "fallback": False}
     return {key: ui.get(key) for key in
             ("enabled", "running", "healthy", "url", "port", "pid",
-             "fallback", "reason", "pairingCodeFile", "state", "error")
+             "fallback", "reason", "pairingCodeFile", "state", "error",
+             "modelUi", "modelUiReason")
             if ui.get(key) is not None}
 
 

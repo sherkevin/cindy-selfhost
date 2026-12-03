@@ -542,7 +542,7 @@ const server = createServer(async (request, response) => {
         return;
       }
       if (!modelUiConfigured(options)) {
-        send(response, 503, { ok: false, error: { code: 'MODEL_UI_UNAVAILABLE' } });
+        send(response, 503, { ok: false, error: { code: 'MODEL_UI_UNAVAILABLE', message: '模型页尚未配置：请在 preview profile 的 runner/model-ui.json 或合法的 runner/model-settings.json 中提供模型与显式辅助链。' } });
         return;
       }
       send(response, 200, await modelCatalog(options));
@@ -554,7 +554,7 @@ const server = createServer(async (request, response) => {
         return;
       }
       if (!modelUiConfigured(options)) {
-        send(response, 503, { ok: false, error: { code: 'MODEL_UI_UNAVAILABLE' } });
+        send(response, 503, { ok: false, error: { code: 'MODEL_UI_UNAVAILABLE', message: '模型页尚未配置：请在 preview profile 的 runner/model-ui.json 或合法的 runner/model-settings.json 中提供模型与显式辅助链。' } });
         return;
       }
       const body = await jsonBody(request, 16 * 1024);

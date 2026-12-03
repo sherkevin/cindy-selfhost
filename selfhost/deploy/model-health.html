@@ -82,7 +82,7 @@
       $('login-required').hidden = false; $('catalog-panel').hidden = true; $('chain-panel').hidden = true;
       return null;
     }
-    if (!response.ok) throw new Error(value?.error?.code || 'REQUEST_FAILED');
+    if (!response.ok) throw new Error(value?.error?.message || value?.error?.code || 'REQUEST_FAILED');
     return value;
   }
   function render() {

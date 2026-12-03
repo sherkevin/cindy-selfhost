@@ -49,7 +49,8 @@
 | `../tests/model_preview_operator.py` | 无网络的 operator launch/restart、严格 pin、隔离和 artifact 测试（18 项）。 |
 | `../tests/model_preview_metadata.py` | 无网络的 M08 优先级/身份/价格/健康/停用/CLI 测试（38 项）。 |
 | `../tests/model_preview_auxiliary.py` | M08 辅助链 schema/effort/同名规格/失败回退/最低强度/CLI 测试（10 项）。 |
-| `../tests/model_health_browser.mjs` | 真实 Chromium 打开原 Web `/models` 页，验证同名规格、健康、显式链失败回退和最低强度；无真实凭据输出。 |
+| `../tests/model_health_browser.mjs` | 真实 Chromium 经正常 `preview-release init/start` 打开原 Web `/models`，验证同名规格、健康、授权、显式链失败回退、最低强度和默认无配置引导。 |
+| `../tests/model_preview_release_model_ui.py` | 既有 `runner/model-settings.json` 投影默认模型页、无配置引导和不在 profile 落真实 token 的测试（2 项）。 |
 | `../tests/model_preview_local_models.py` | loopback 合成服务的 M04 发现/选择/快照/探针测试（38 项）。 |
 | `../tests/model_preview_usage_ledger.py` | S08 回执导入/查询/重复/价格变化/脱敏测试（20 项）。 |
 | `../tests/model_preview_provider_sharing.py` | M05/N09 授权、预算、撤销/到期、跨账号、并发、回执、本地 Runner 和远端帧契约测试（36 项）。 |

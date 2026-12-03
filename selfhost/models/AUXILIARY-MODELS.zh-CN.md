@@ -34,6 +34,35 @@ python selfhost/models/model_cli.py auxiliary --execute --profile ID --state-dir
   `MODEL_UNAVAILABLE`，第二个显式 DeepSeek 候选成功（T22_AUX_OK，cost USD 0.00576，effort low）。
 - 仍未验证：Desktop 设置页提示/冷却 UI、插件专属 UI、桌面交互；这些是 UI 缺口，不是本 CLI 链的合成替代。
 
+
+## 正常安装/启动配置
+
+`preview-release.py init --real` 的既有 `runner/model-settings.json` 是默认来源；`start`
+会自动投影成 `runner/model-ui/` 下的私有 catalog/profile/chain，并把它传给浏览器首页的
+`/models` 入口。需要同名来源、健康或多候选链时，操作员在同一 profile 写
+`runner/model-ui.json`（0600，schemaVersion 1）：
+
+```json
+{
+  "schemaVersion": 1,
+  "providerId": "approved-gateway",
+  "providerName": "Approved loopback model",
+  "model": "<existing model id>",
+  "allowedModels": ["<existing model id>"],
+  "modelMatch": "exact",
+  "providerModels": {"approved-gateway": [{"id": "<existing model id>",
+    "name": "Approved", "contextWindow": 1000000, "maxOutput": 384000,
+    "efforts": ["low", "high"], "defaultEffort": "high"}]},
+  "chain": [{"providerId": "approved-gateway", "model": "<existing model id>"}],
+  "requestedEffort": "high"
+}
+```
+
+模型链由启动器固定传给页面；浏览器不能提交 provider/model/chain。页面和执行接口都要求
+配对登录与同源请求；未授权请求 403。无 `model-ui.json` 且无合法 `model-settings.json` 时，
+页面显示“尚未配置模型页”的明确引导，不执行任何付费模型。`model-ui` 只保存环境引用
+`${ANTHROPIC_AUTH_TOKEN}`，不写真实凭据。
+
 原 Web `/models` 页（`selfhost/deploy/model-health.html`）由现有 `preview-ui-server.mjs` 提供，主页面头部有可见入口；只新增模型路由，不改 task-ui 的媒体/历史逻辑。它展示模型信息、规格来源、健康、显式链和失败回退；真实 Chromium 页验收见 `selfhost/tests/model_health_browser.mjs`。
 
 打包依赖：`preview_package.py` 的 contract 5 将 `model-health.html`、`model-health-page.mjs`、`auxiliary_models.py` 列为新运行文件；contract 4 保留旧版必需文件集合，旧归档仍可安装/回滚。`preview-ui-server.mjs` 对可选 Host 群聊适配器使用惰性导入，缺少该外部资产时模型页仍可用，群聊路由明确返回 503。

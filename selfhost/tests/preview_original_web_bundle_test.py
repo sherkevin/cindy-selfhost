@@ -128,6 +128,34 @@ class AssetBundleTest(unittest.TestCase):
             MODULE.verify_assets(archive)
         self.assertIn(needle, str(caught.exception))
 
+    def test_v6_requires_the_runtime_control_adapter_in_assets(self):
+        manifest = self.pkg / "manifest.json"
+        data = json.loads(manifest.read_text())
+        for name in MODULE.V5_ADAPTER_FILES:
+            self._write(name, "// old adapter")
+        data["runtime"] = {"requiredFilesVersion": 5}
+        manifest.write_text(json.dumps(data))
+        self.build()
+        data["runtime"]["requiredFilesVersion"] = 6
+        manifest.write_text(json.dumps(data))
+        with self.assertRaisesRegex(MODULE.AssemblyError, "selfhost-runtime-control"):
+            self.build()
+        self._write("apps/web/selfhost-runtime-control.js", "// asset copy")
+        with self.assertRaisesRegex(MODULE.AssemblyError, "server.mjs"):
+            self.build()
+        self._write("apps/host/src/server.mjs", "// old server")
+        with self.assertRaisesRegex(MODULE.AssemblyError, "renderer"):
+            self.build()
+        root = "apps/desktop/.vite/renderer/main_window/"
+        self._write(root + "index.html", '<script src="/assets/main.js"></script>')
+        self._write(root + "assets/main.js", '"device-task-files";"/selfhost-web/device-files?task=";'
+                    '"bot-group-plan";"data-plan-id"')
+        self.build()
+        manifest, _, _ = self.verify()
+        hashes = {row["path"]: row["sha256"] for row in manifest["files"]}
+        for name in ("apps/web/selfhost-runtime-control.js", "apps/host/src/server.mjs"):
+            self.assertEqual(hashes[name], sha256((self.pkg / name).read_bytes()))
+
     def test_valid_bundle_and_private_files_excluded(self):
         result = self.build()
         manifest, digest, _ = self.verify()

@@ -19,13 +19,25 @@ class ConvergenceContracts(unittest.TestCase):
         self.assertEqual(pkg._required_files(new),pkg.V2_REQUIRED_FILES)
         self.assertEqual(pkg._required_files({"version":"0.1.0-preview.5","runtime":{"requiredFilesVersion":3}}),pkg.V3_REQUIRED_FILES)
         self.assertEqual(pkg._required_files({"version":"0.1.0-preview.6","runtime":{"requiredFilesVersion":4}}),pkg.V4_REQUIRED_FILES)
-        self.assertEqual(pkg._required_files({'version':'0.1.0-preview.7','runtime':{'requiredFilesVersion':5}}),pkg.CURRENT_REQUIRED_FILES)
+        for number, contract, files in ((7, 5, pkg.V5_REQUIRED_FILES), (8, 6, pkg.CURRENT_REQUIRED_FILES)):
+            manifest = {"version": f"0.1.0-preview.{number}"}
+            self.assertEqual(pkg._required_files(manifest), files)
+            manifest["runtime"] = {"requiredFilesVersion": contract}
+            self.assertEqual(pkg._required_files(manifest), files)
+        self.assertEqual(set(pkg.V6_ADDITIONS), {
+            "apps/web/selfhost-runtime-control.js", "apps/host/src/server.mjs",
+            "selfhost/deploy/usage-price.html", "selfhost/deploy/usage-price-page.mjs",
+            "selfhost/device/file-web.mjs", "selfhost/device/file-browser.html", "selfhost/device/file-host.html",
+        })
+        self.assertTrue(set(pkg.V6_ADDITIONS).isdisjoint(pkg.V5_REQUIRED_FILES))
+        with self.assertRaises(pkg.PackageError):
+            pkg._required_files({"runtime": {"requiredFilesVersion": 7}})
         self.assertEqual(pkg._required_files({'version':'0.1.0-preview.2','runtime':{'requiredFilesVersion':2}}),pkg.V2_REQUIRED_FILES)
         self.assertTrue(set(web.ADAPTER_FILES)<=set(pkg.CURRENT_REQUIRED_FILES))
-        for name in pkg.CONVERGENCE_REQUIRED_FILES + pkg.DRAIN_REQUIRED_FILES + pkg.CLOSE_REQUIRED_FILES + pkg.MODEL_UI_REQUIRED_FILES:
+        for name in pkg.CONVERGENCE_REQUIRED_FILES + pkg.DRAIN_REQUIRED_FILES + pkg.CLOSE_REQUIRED_FILES + pkg.MODEL_UI_REQUIRED_FILES + pkg.V6_ADDITIONS:
             self.assertTrue((ROOT/name).is_file(),name)
             self.assertTrue(pkg._allowed_source(name),name)
-    def test_v5_checks_full_adapter_set_without_changing_v4(self):
+    def test_v6_checks_full_adapter_set_without_changing_v4_or_v5(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             assets = root / 'assets'
@@ -36,11 +48,29 @@ class ConvergenceContracts(unittest.TestCase):
                     path.write_text(relative)
             def check(version):
                 web._check_adapter_versions(root, assets, {'runtime': {'requiredFilesVersion': version}})
+            renderer = assets / "apps/desktop/.vite/renderer/main_window"
+            chunks = renderer / "assets"
+            chunks.mkdir(parents=True)
+            (renderer / "index.html").write_text('<script type="module" src="/assets/entry.js"></script>')
+            (chunks / "entry.js").write_text('import "./plans.js"')
+            (chunks / "plans.js").write_text('"bot-group-plan";"data-plan-id"')
+            (chunks / "files.js").write_text('"device-task-files";"/selfhost-web/device-files?task="')
             check(5)
+            with self.assertRaisesRegex(web.AssemblyError, "renderer"):
+                check(6)  # New component exists on disk but is not imported.
+            (chunks / "entry.js").write_text('import "./plans.js";import("./files.js")')
+            check(6)
+            with self.assertRaises(web.AssemblyError):
+                check(7)
             for relative in web.ADAPTER_FILES:
                 path = assets / relative
                 path.write_text('wrong')
                 with self.assertRaises(web.AssemblyError):
+                    check(6)
+                if relative in web.V5_ADAPTER_FILES:
+                    with self.assertRaises(web.AssemblyError):
+                        check(5)
+                else:
                     check(5)
                 if relative not in web.V4_ADAPTER_FILES:
                     check(4)

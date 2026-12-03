@@ -49,13 +49,14 @@ ADAPTER_FILES = (
 )
 V3_ADAPTER_FILES = ADAPTER_FILES
 V4_ADAPTER_FILES = V3_ADAPTER_FILES + ("apps/host/src/selfhost-web-worktree.mjs",)
-ADAPTER_FILES = V4_ADAPTER_FILES + (
+V5_ADAPTER_FILES = V4_ADAPTER_FILES + (
     "apps/host/src/selfhost-web-projects.mjs",
     "apps/host/src/selfhost-web-tags.mjs",
     "apps/host/src/profile-settings.mjs",
     "apps/web/selfhost-connection.js",
     "apps/web/analytics-region-guard.js",
 )
+ADAPTER_FILES = V5_ADAPTER_FILES + ("apps/web/selfhost-runtime-control.js", "apps/host/src/server.mjs")
 REQUIRED = (
     "apps/desktop/.vite/renderer/main_window/index.html",
     "apps/desktop/.vite/renderer/main_window/assets",
@@ -174,8 +175,38 @@ def _adapters(version):
     if version == 4:
         return V4_ADAPTER_FILES
     if version == 5:
+        return V5_ADAPTER_FILES
+    if version == 6:
         return ADAPTER_FILES
     raise AssemblyError("未知的运行文件清单版本")
+
+
+def _check_v6_renderer(assets):
+    # Only follow Vite entry imports. An unused new chunk beside an old build is insufficient.
+    renderer = Path(assets) / "apps/desktop/.vite/renderer/main_window"
+    index = renderer / "index.html"
+    if not index.is_file():
+        raise AssemblyError("缺少原版 renderer 入口")
+    pending = re.findall(r"""<script\b[^>]*\bsrc=["'](?:\.?/)?assets/([\w.-]+\.js)["']""",
+                         index.read_text(encoding="utf-8"))
+    imports = re.compile(rb"""(?:\bfrom\s*|\bimport\s*(?:\(\s*)?)["']\./([\w.-]+\.js)["']""")
+    seen = set()
+    files = plans = False
+    while pending:
+        name = pending.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        chunk = renderer / "assets" / name
+        if chunk.is_symlink() or not chunk.is_file():
+            continue
+        data = chunk.read_bytes()
+        files |= b"device-task-files" in data and b"/selfhost-web/device-files?task=" in data
+        plans |= b"data-plan-id" in data and b"bot-group-plan" in data
+        if files and plans:
+            return
+        pending.extend(path.decode("ascii") for path in imports.findall(data))
+    raise AssemblyError("原版 renderer 缺少任务卡绑定或设备文件入口，请重新构建匹配的界面")
 
 
 def _check_adapter_versions(root, assets, package):
@@ -192,6 +223,8 @@ def _check_adapter_versions(root, assets, package):
             changed.append(relative)
     if changed:
         raise AssemblyError("装配与安装包的 Host 适配器不一致：" + "、".join(changed))
+    if version == 6:
+        _check_v6_renderer(assets)
 
 
 def check_assets(assets, node_modules=None):
@@ -500,7 +533,12 @@ def build_assets(assets, output, version, package_version, adapter_source=None,
         adapter_source = Path(adapter_source).resolve()
         manifest = _read_json_bundle(adapter_source / "manifest.json") or {}
         contract = (manifest.get("runtime") or {}).get("requiredFilesVersion")
-        adapters = ADAPTER_FILES if contract in (None, 1) else _adapters(contract)
+        adapters = V5_ADAPTER_FILES if contract in (None, 1) else _adapters(contract)
+        if contract == 6:
+            missing = sorted(set(adapters) - contents.keys())
+            if missing:
+                raise AssemblyError("离线资产附包缺少 v6 适配器：" + "、".join(missing))
+            _check_v6_renderer(assets)
         for relative in adapters:
             if relative in contents:
                 source = adapter_source / relative

@@ -122,18 +122,26 @@ MODEL_UI_REQUIRED_FILES = (
     "selfhost/deploy/model-health-page.mjs",
     "selfhost/deploy/provider-settings.html",
     "selfhost/deploy/provider-settings-page.mjs",
-    "selfhost/deploy/usage-price.html",
-    "selfhost/deploy/usage-price-page.mjs",
     "selfhost/models/auxiliary_models.py",
     "selfhost/runner/workspace_tools.py",
 )
-CURRENT_REQUIRED_FILES = V4_REQUIRED_FILES + MODEL_UI_REQUIRED_FILES + (
+V5_REQUIRED_FILES = V4_REQUIRED_FILES + MODEL_UI_REQUIRED_FILES + (
     "apps/host/src/selfhost-web-projects.mjs",
     "apps/host/src/selfhost-web-tags.mjs",
     "apps/host/src/profile-settings.mjs",
     "apps/web/selfhost-connection.js",
     "apps/web/analytics-region-guard.js",
 )
+V6_ADDITIONS = (
+    "apps/host/src/server.mjs",
+    "selfhost/device/file-web.mjs",
+    "selfhost/device/file-browser.html",
+    "selfhost/device/file-host.html",
+    "apps/web/selfhost-runtime-control.js",
+    "selfhost/deploy/usage-price.html",
+    "selfhost/deploy/usage-price-page.mjs",
+)
+CURRENT_REQUIRED_FILES = V5_REQUIRED_FILES + V6_ADDITIONS
 LEGACY_REQUIRED_FILES = (
     "LICENSE", "NOTICE",
     "selfhost/deploy/preview-release.py",
@@ -150,10 +158,12 @@ def _required_files(manifest):
     contract = (manifest.get("runtime") or {}).get("requiredFilesVersion")
     version = str(manifest.get("version", ""))
     preview = re.match(r"^0\.1\.0-preview\.(\d+)(?:$|[.+-])", version)
-    if contract not in (None, 1, 2, 3, 4, 5):
+    if contract not in (None, 1, 2, 3, 4, 5, 6):
         raise PackageError("未知的运行文件清单版本")
-    if contract == 5 or (contract is None and preview and int(preview.group(1)) >= 7):
+    if contract == 6 or (contract is None and preview and int(preview.group(1)) >= 8):
         return CURRENT_REQUIRED_FILES
+    if contract == 5 or (contract is None and preview and int(preview.group(1)) >= 7):
+        return V5_REQUIRED_FILES
     if contract == 4 or (contract is None and preview and int(preview.group(1)) >= 6):
         return V4_REQUIRED_FILES
     if contract == 3 or (contract is None and preview and int(preview.group(1)) >= 5):
@@ -425,7 +435,7 @@ def _manifest(source, version, files, legacy=False):
             "python": "3.11+",
             "pythonPackages": "selfhost/chat/requirements.txt",
             "fallbackUi": True,
-            "requiredFilesVersion": 1 if legacy else 5,
+            "requiredFilesVersion": 1 if legacy else 6,
             "originalWebBundled": False,
             "originalWebRequires": [
                 "prebuilt apps/desktop/.vite/renderer/main_window/index.html",
@@ -442,6 +452,7 @@ def _manifest(source, version, files, legacy=False):
                 *CONVERGENCE_REQUIRED_FILES,
                 *DRAIN_REQUIRED_FILES,
                 *CLOSE_REQUIRED_FILES,
+                *V6_ADDITIONS,
             ],
             "externalNodePackages": ["ws", "@cindy/remote-file-service",
                                      "@cindy/device-link-relay", "@cindy/agent-net-relay"],

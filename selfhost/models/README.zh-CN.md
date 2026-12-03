@@ -50,7 +50,7 @@
 | `../tests/model_preview_local_models.py` | loopback 合成服务的 M04 发现/选择/快照/探针测试（37 项）。 |
 | `../tests/model_preview_usage_ledger.py` | S08 回执导入/查询/重复/价格变化/脱敏测试（20 项）。 |
 | `../tests/model_preview_provider_sharing.py` | M05/N09 授权、预算、撤销/到期、跨账号、并发、回执、本地 Runner 和远端帧契约测试（35 项）。 |
-| `../tests/model_preview_provider_sharing_chat.py` | Chat 登录 bridge、成员身份提取、loopback/token 权限和不可伪造 account 测试（5 项）。 |
+| `../tests/model_preview_provider_sharing_chat.py` | Chat 登录 bridge、成员身份提取、loopback/token 权限和不可伪造 account 测试（6 项）。 |
 | `../tests/model_preview_live.py` | `verify_model.py` 的一次完整真实模型集成测试；无配置时自动跳过。 |
 | `../tests/model_preview_interface.py` | start/resume、配置拒绝和脱敏的真实集成测试。 |
 | `../tests/model_preview_operator_live.py` | launch + 新进程 restart、缺失环境、隔离和脱敏的真实集成测试。 |

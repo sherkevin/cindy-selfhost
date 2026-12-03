@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from selfhost.models import provider_sharing as ps  # noqa: E402
 from selfhost.models import provider_sharing_runner as psr  # noqa: E402
+from selfhost.models import provider_sharing_remote as remote  # noqa: E402
 
 CLI = ROOT / "selfhost" / "models" / "provider_sharing_cli.py"
 NOW = "2026-12-03T12:00:00Z"
@@ -636,6 +637,76 @@ class RunnerAdapterTests(ShareBase):
         with self.assertRaises(psr.RunnerError) as caught:
             self._run(ticket, fake=Wrong)
         self.assertEqual(caught.exception.code, "MODEL_MISMATCH")
+
+
+class RemoteFrameTests(ShareBase):
+    class FakeModelService(RunnerAdapterTests.FakeModelService):
+        pass
+
+    def _frame(self, selected: dict, *, task=None, model="model-a"):
+        return {"protocol": remote.REMOTE_PROTOCOL, "version": 1, "action": "execute",
+                "taskId": task or selected["authorization"]["taskId"],
+                "ticket": selected["executionTicket"], "model": model,
+                "prompt": "Reply with exactly SHARED_OK", "timeoutMs": 120000}
+
+    def _execute(self, frame, fake=None):
+        profile = self.root / "profiles"; profile.mkdir(mode=0o700, exist_ok=True)
+        (profile / "shared-owner.json").write_text(json.dumps({
+            "schemaVersion": 1, "id": "shared-owner", "name": "Synthetic",
+            "engine": "claude-code", "providerId": "provider-a", "providerName": "Synthetic",
+            "model": "model-a", "modelMatch": "exact", "allowedModels": ["model-a"],
+            "env": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:1", "ANTHROPIC_AUTH_TOKEN": "${SYNTHETIC_TEST_TOKEN}"},
+        }))
+        with mock.patch.object(psr, "ModelService", fake or self.FakeModelService):
+            return remote.execute_frame(
+                frame, config_path=self.config, state_path=self.state, auth_key_path=self.auth_key,
+                profile_dir=profile, profile_id="shared-owner", state_dir=self.root / "remote-state",
+                receipt_id="remote-1", now=__import__("datetime").datetime(2026, 12, 3, 12, 0, tzinfo=__import__("datetime").timezone.utc),
+            )
+
+    def test_remote_frame_executes_once_and_hides_credentials(self) -> None:
+        self.make_share()
+        selected = self.select("member-a")
+        frame = self._frame(selected)
+        self.FakeModelService.constructed = 0; self.FakeModelService.started = 0
+        result = self._execute(frame)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["text"], "SHARED_OK")
+        self.assertEqual(result["credential"]["providerKeyExposed"], False)
+        self.assertEqual(self.status()["budget"]["used"], 25)
+        self.assertNotIn("prompt", json.dumps(result).lower())
+        self.assertNotIn(ENV_NAME, json.dumps(result))
+        with self.assertRaises(remote.RemoteFrameError) as caught:
+            self._execute(frame)
+        self.assertEqual(caught.exception.code, "TICKET_ALREADY_USED")
+        self.assertEqual(self.FakeModelService.started, 1)
+
+    def test_remote_task_or_model_mismatch_is_rejected(self) -> None:
+        self.make_share(); selected = self.select("member-a")
+        bad_task = self._frame(selected, task="other-task")
+        with self.assertRaises(remote.RemoteFrameError) as caught:
+            self._execute(bad_task)
+        self.assertEqual(caught.exception.code, "REMOTE_FRAME_INVALID")
+        bad_model = self._frame(selected, model="other-model")
+        with self.assertRaises(remote.RemoteFrameError) as caught2:
+            self._execute(bad_model)
+        self.assertEqual(caught2.exception.code, "REMOTE_FRAME_INVALID")
+
+    def test_remote_revocation_rejects_before_model(self) -> None:
+        self.make_share(); selected = self.select("member-a"); frame = self._frame(selected)
+        self._ok(self._cli("revoke", "--config", str(self.config), "--share", "share-a", "--member", "member-a", "--now", NOW))
+        class Never:
+            def __init__(self, *a, **k): raise AssertionError("no model after revoke")
+        with self.assertRaises(ps.ShareError) as caught:
+            self._execute(frame, fake=Never)
+        self.assertEqual(caught.exception.code, "MEMBER_REVOKED")
+
+    def test_remote_invalid_frame_is_rejected(self) -> None:
+        self.make_share(); selected = self.select("member-a")
+        frame = self._frame(selected); frame["extra"] = "not allowed"
+        with self.assertRaises(remote.RemoteFrameError) as caught:
+            validate = remote.validate_request(frame)
+        self.assertEqual(caught.exception.code, "REMOTE_FRAME_INVALID")
 
 
 class ReceiptShapeTests(ShareBase):

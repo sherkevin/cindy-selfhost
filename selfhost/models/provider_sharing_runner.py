@@ -59,14 +59,22 @@ def run_shared_task(
     profile_dir: str | os.PathLike[str],
     profile_id: str,
     state_dir: str | os.PathLike[str],
-    prompt_file: str | os.PathLike[str],
+    prompt_file: str | os.PathLike[str] | None = None,
+    prompt_text: str | None = None,
     workspace: str | os.PathLike[str] | None = None,
     receipt_id: str | None = None,
     timeout: float | None = None,
     max_budget_usd: float | None = None,
     now: Any = None,
 ) -> dict[str, Any]:
-    prompt = _read_prompt(prompt_file)
+    if prompt_text is not None:
+        if not isinstance(prompt_text, str) or not prompt_text.strip() or len(prompt_text) > MAX_PROMPT_CHARS:
+            raise RunnerError("PROMPT_INVALID", "prompt must be nonempty and bounded")
+        prompt = prompt_text
+    elif prompt_file is not None:
+        prompt = _read_prompt(prompt_file)
+    else:
+        raise RunnerError("PROMPT_INVALID", "prompt is missing")
     rid = receipt_id or ("shared-run-" + uuid.uuid4().hex)
     # The atomic claim is the one and only execution slot for this ticket,
     # task and receipt.  A concurrent or restarted runner stops here before
@@ -156,6 +164,8 @@ def run_shared_task(
         "engine": admission["engine"],
         "model": admission["model"],
         "sessionId": result.get("sessionId"),
+        "taskId": admission["taskId"],
+        "ticketId": admission["ticketId"],
         "text": text,
         "numTurns": result.get("numTurns"),
         "usage": usage,

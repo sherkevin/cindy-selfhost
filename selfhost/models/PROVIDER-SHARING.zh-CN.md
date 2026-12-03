@@ -217,7 +217,27 @@ endpoint、credentialEnv 或凭据。
   owner 本地 `--account <owner>` 可不带 member principal。调用者不能直接自报
   member account。auth key 只从显式 0600 文件读取，不进入状态/输出。
 
-## 6. 安全边界与未验项
+## 6. 远端执行帧契约（M05 准备）
+
+`provider_sharing_remote.py` 定义了 owner-side 传输无关帧，供后续 device-link/WebRTC
+适配；当前不实现网络传输：
+
+```json
+{
+  "protocol": "provider-share-remote-v1", "version": 1, "action": "execute",
+  "taskId": "<ticket taskId>", "ticket": "<execution ticket>", "model": "<ticket model>",
+  "prompt": "<member task prompt>", "timeoutMs": 120000, "maxBudgetUsd": 0.2
+}
+```
+
+- 帧只能重复 signed ticket 里的 task/model；不一致返回 `REMOTE_FRAME_INVALID`。
+- `execute_frame` 复用同一原子 claim、owner profile 绑定和 ledger，返回 task/ticket/
+  model/session/usage/receipt；不返回 credential、endpoint、profile 路径或 prompt。
+- 同一帧/票据重放、并发、撤权在构造模型前拒绝；响应错误码稳定。
+- 真实 device-link/WebRTC、跨主机认证、两台物理机连接由总控/后续适配层验证；本模块
+  只提供已验证的 transport-free owner 合约。
+
+## 7. 安全边界与未验项
 
 - 本席已实际使用本机回环的已授权 DeepSeek 网关完成一次短合成任务
   （`run` → 原生 Claude Code），取得真实 usage 并写入分享账本；证据只保留

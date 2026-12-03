@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "providers": {
+    "provider-a": {
+      "label": "Synthetic shared provider",
+      "engine": "claude-code",
+      "credentialEnv": "SYNTHETIC_PROVIDER_KEY",
+      "ownerProfileId": "shared-owner",
+      "ownerProviderId": "provider-a"
+    }
+  },
+  "shares": [
+    {
+      "shareId": "share-a",
+      "ownerAccountId": "owner-a",
+      "providerId": "provider-a",
+      "models": ["model-a", "model-b"],
+      "status": "active",
+      "expiresAt": null,
+      "members": [
+        {
+          "memberId": "member-a",
+          "status": "active",
+          "expiresAt": null,
+          "grantedAt": "2026-12-02T00:00:00Z",
+          "budget": {
+            "unit": "tokens",
+            "limit": 1000,
+            "windowDays": 7
+          }
+        }
+      ]
+    }
+  ]
+}

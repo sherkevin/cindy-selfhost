@@ -28,17 +28,23 @@
 | `usage_ledger.py` | S08 收据级模型用量/成本账本：真实回执字段、幂等导入、按账号/伙伴/项目/任务/模型/引擎/币种查询、价格快照。 |
 | `usage_ledger_cli.py` | S08 稳定 JSON CLI（`import/list/summary/show/prices`）；无网络、无模型调用。 |
 | `USAGE-LEDGER.zh-CN.md` | 回执格式、价格/币种/缺失值语义、持久化/去重/重启、复用与边界。 |
-| `usage-receipt.example.json` | 合成 S08 回执行示例（无凭证/消息/私有路径）。 |
+| `usage-receipt.example.json` | 合成 S08 回执示例（无凭证/消息/私有路径）。 |
+| `provider_sharing.py` | M05/N09 共享供应商授权、成员 token/成本预算、撤销/到期、无密钥模型选择 route 和本地账本。 |
+| `provider_sharing_cli.py` | 共享供应商/成员预算稳定 JSON CLI（`share-set/member-set/select/record/status/usage/revoke/run`）。 |
+| `provider_sharing_runner.py` | 最小 owner-local Runner 适配器：验证 ticket、调用私有 profile 原生引擎、回执入账；不返回凭据。 |
+| `PROVIDER-SHARING.zh-CN.md` | 共享授权、预算口径、回执幂等、安全边界与上游复用/未验项。 |
+| `provider-sharing.example.json` | 合成共享供应商配置（只含 credentialEnv 名字）。 |
 | `verify_model.py` | 操作员可直接运行的深度验证工具。默认做健康检查、真实工具动作、同会话续聊、本地错误路径和引擎检查。 |
 | `config.example.json` | 原生 Claude Code settings 模板；凭证只写 `${DEEPSEEK_API_KEY}` 引用，不含任何真实密钥。 |
 | `profile.example.json` | 私有 profile 模板（接口 v1）；默认模型与 `allowedModels` 精确固定到已授权 DeepSeek 模型。 |
 | `INTERFACE.zh-CN.md` | 稳定私有接口契约：配置、CLI、Python API、错误码、会话/状态和安全边界。 |
 | `../tests/model_preview_config.py` | 无网络的聚焦单元测试（34 项）。 |
 | `../tests/model_preview_engine.py` | 无网络的 profile/引擎/服务/CLI 测试（23 项）。 |
-| `../tests/model_preview_operator.py` | 无网络的 operator launch/restart、严格 pin、隔离和 artifact 测试（20 项）。 |
+| `../tests/model_preview_operator.py` | 无网络的 operator launch/restart、严格 pin、隔离和 artifact 测试（18 项）。 |
 | `../tests/model_preview_metadata.py` | 无网络的 M08 优先级/身份/价格/健康/停用/CLI 测试（38 项）。 |
 | `../tests/model_preview_local_models.py` | loopback 合成服务的 M04 发现/选择/快照/探针测试（37 项）。 |
 | `../tests/model_preview_usage_ledger.py` | S08 回执导入/查询/重复/价格变化/脱敏测试（20 项）。 |
+| `../tests/model_preview_provider_sharing.py` | M05/N09 授权、预算、撤销/到期、跨账号、并发、回执和本地 Runner 适配测试（31 项）。 |
 | `../tests/model_preview_live.py` | `verify_model.py` 的一次完整真实模型集成测试；无配置时自动跳过。 |
 | `../tests/model_preview_interface.py` | start/resume、配置拒绝和脱敏的真实集成测试。 |
 | `../tests/model_preview_operator_live.py` | launch + 新进程 restart、缺失环境、隔离和脱敏的真实集成测试。 |
@@ -148,6 +154,10 @@ python selfhost/models/usage_ledger_cli.py prices --ledger /data3/.../usage-ledg
 ```
 
 缺失价格、缺失 token、订阅/赠送和不同币种分别显示，未知值不写 0；同一回执 ID/轮次重复导入只记一次。格式、幂等、价格快照、许可与边界见 [USAGE-LEDGER.zh-CN.md](USAGE-LEDGER.zh-CN.md)。
+
+## 共享供应商与成员预算（M05/N09）
+
+显式分享 provider/模型给成员，成员只得到无密钥 route；成员预算在本地 SQLite 回执中原子扣减，撤销/到期/失败都有明确结果。操作入口和边界见 [PROVIDER-SHARING.zh-CN.md](PROVIDER-SHARING.zh-CN.md)。
 
 ## 本地模型发现与选择（M04）
 

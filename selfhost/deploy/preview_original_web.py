@@ -557,45 +557,51 @@ def install_assets(archive, root, node_modules=None):
     destination = root / "original-web-assets"
     if destination.exists() and any(destination.iterdir()):
         raise AssemblyError(f"资产目录已存在且非空：{destination}")
-    destination.mkdir(mode=0o700, parents=True, exist_ok=True)
-    top = f"{ASSET_PACKAGE}-{manifest['version']}"
-    with tarfile.open(archive, mode="r:gz") as tar:
-        for record in manifest["files"]:
-            relative = record["path"]
-            member = tar.getmember(f"{top}/{relative}")
-            stream = tar.extractfile(member)
-            data = stream.read() if stream else b""
-            target = (destination / relative).resolve()
-            if not target.is_relative_to(destination.resolve()):
-                raise AssemblyError("资产附包路径越界")
-            target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, record["mode"])
-            try:
-                with os.fdopen(descriptor, "wb") as output:
-                    output.write(data)
-            finally:
-                os.chmod(target, record["mode"])
-        for name in ("manifest.json", "SHA256SUMS"):
-            stream = tar.extractfile(f"{top}/{name}")
-            target = destination / name
-            target.write_bytes(stream.read() if stream else b"")
-            os.chmod(target, 0o600)
-    if node_modules:
-        external = Path(node_modules).resolve()
-        if not (external / "tsx").exists():
-            raise AssemblyError(f"外部 node_modules 缺少 tsx：{external}")
-        os.symlink(str(external), destination / "node_modules")
-        workspace = external.parent
-        for app in ("host", "desktop"):
-            app_modules = workspace / "apps" / app / "node_modules"
-            target = destination / "apps" / app / "node_modules"
-            if app_modules.is_dir() and target.parent.is_dir() and not target.exists():
-                os.symlink(str(app_modules), target)
+    temporary = root / (".original-web-assets." + os.urandom(4).hex())
+    temporary.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        top = f"{ASSET_PACKAGE}-{manifest['version']}"
+        with tarfile.open(archive, mode="r:gz") as tar:
+            for record in manifest["files"]:
+                relative = record["path"]
+                member = tar.getmember(f"{top}/{relative}")
+                stream = tar.extractfile(member)
+                data = stream.read() if stream else b""
+                target = (temporary / relative).resolve()
+                if not target.is_relative_to(temporary.resolve()):
+                    raise AssemblyError("资产附包路径越界")
+                target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, record["mode"])
+                try:
+                    with os.fdopen(descriptor, "wb") as output:
+                        output.write(data)
+                finally:
+                    os.chmod(target, record["mode"])
+            for name in ("manifest.json", "SHA256SUMS"):
+                stream = tar.extractfile(f"{top}/{name}")
+                target = temporary / name
+                target.write_bytes(stream.read() if stream else b"")
+                os.chmod(target, 0o600)
+        if node_modules:
+            external = Path(node_modules).resolve()
+            if not (external / "tsx").exists():
+                raise AssemblyError(f"外部 node_modules 缺少 tsx：{external}")
+            os.symlink(str(external), temporary / "node_modules")
+            workspace = external.parent
+            for app in ("host", "desktop"):
+                app_modules = workspace / "apps" / app / "node_modules"
+                target = temporary / "apps" / app / "node_modules"
+                if app_modules.is_dir() and target.parent.is_dir() and not target.exists():
+                    os.symlink(str(app_modules), target)
+        if destination.exists():
+            destination.rmdir()
+        os.replace(temporary, destination)
+    except BaseException:
+        shutil.rmtree(temporary, ignore_errors=True)
+        raise
     return {"ok": True, "root": str(root), "assets": str(destination),
             "version": manifest["version"], "packageVersion": manifest["packageVersion"],
             "sha256": digest, "bytes": archive.stat().st_size, "files": len(manifest["files"])}
-
-
 def command_check(args):
     report = _asset_report(args.assets)
     result = {"ok": not report["missing"], **report}

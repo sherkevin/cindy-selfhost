@@ -1,11 +1,9 @@
 // Browser acceptance for the original-Web task history, search and portable package.
-// Search/export are limited to plan-owned messages (source, note_message_ids, step
-// results, plan cards). Import shows an explicit target-group picker; the Host validates
-// the target, writes in a transaction and compensates on plan failure; duplicate content
-// is rejected. No model call.
-// Prerequisites: running original-Web launcher on a provisioned profile and synthetic
-// accounts. AUTH_COOKIE_A/B are Host cookie values created through the normal
-// session+email RPC (normal UI login also works when omitted). Environment:
+// Search/export use only plan-owned messages. Import uses the journaled Host core:
+// explicit target picker, target authorization, canonical content idempotency, leases
+// and fencing. Prerequisites: running original-Web launcher on a provisioned profile,
+// synthetic accounts, and Host cookie values created through the normal session+email
+// RPC (AUTH_COOKIE_A/B; the normal UI login also works when omitted). Environment:
 // REAL_E2E_ROOT, CINDY_WORKTREE, HOST_ORIGIN, PROFILE_DIR, ACCOUNT_EMAIL, SECOND_EMAIL,
 // MAIL_FILE, CHROME_BIN, AUTH_COOKIE_A, AUTH_COOKIE_B. Supported package:
 // cindy.web-task/1 JSON; binary/encrypted .cshare and unknown schemas are rejected.
@@ -75,7 +73,8 @@ try{
   ev.user=await login(page,EMAIL); await page.waitForTimeout(4000); await dismiss(page);
   const before=await rows(page);
   const noteTask=before.find(r=>r.preview&&/NOTE-A/.test(r.preview))||before.find(r=>r.title==='同群同名任务');
-  const exportTask=before.find(r=>r.title==='同群同名任务'&&r.status==='active'&&!r.pinnedAt&&!r.snoozedUntil)
+  const exportTask=before.find(r=>/NOTE-A/.test(r.preview||'')&&r.status==='active'&&!r.pinnedAt&&!r.snoozedUntil)
+    ||before.find(r=>r.title==='同群同名任务'&&r.status==='active'&&!r.pinnedAt&&!r.snoozedUntil)
     ||before.find(r=>r.status==='active'&&!r.pinnedAt&&!r.snoozedUntil)||noteTask;
   ev.exportTask=exportTask?.id||null;
   ev.noteTask=noteTask?.id||null;

@@ -1497,6 +1497,33 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       receiveSelfhostAuth(info);
       return info;
     };
+    function webImportNotice(message) {
+      try {
+        const notice = document.createElement('div');
+        notice.setAttribute('data-web-import-notice', '');
+        notice.textContent = message;
+        notice.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483647;background:#1f2937;color:#fff;padding:10px 14px;border-radius:10px;font-size:13px;max-width:80vw;box-shadow:0 8px 30px rgba(0,0,0,.3)';
+        document.body.append(notice);
+        setTimeout(() => notice.remove(), 9000);
+      } catch {}
+    }
+    function importErrorMessage(code) {
+      const messages = {
+        TARGET_REQUIRED: '请选择导入目标群。',
+        TARGET_NOT_FOUND: '目标群已不存在，请重新选择。',
+        TARGET_NO_BOT: '目标群没有可用伙伴，请重新选择。',
+        TARGET_BUSY: '目标群正在运行计划，暂时不能导入；请选择其他群。',
+        TARGET_REVOKED: '目标群或伙伴权限已变化，导入未完成；已创建的计划会保留，但不会向你无权访问的群返回任务。',
+        IMPORT_FENCED: '另一个导入进程已接管；本次旧请求已停止，请刷新后重试。',
+        IMPORT_RESPONSE_LOST: '计划已创建但响应丢失；重试会复用同一任务。',
+        IMPORT_CLEANUP_FAILED: '导入失败且清理未完成；已保留恢复记录，请稍后重试。',
+        IMPORT_IN_PROGRESS: '同一内容正在导入中，请稍后刷新。',
+        IMPORT_FAILED: '导入失败；没有创建可见任务，请稍后重试。',
+        ALREADY_IMPORTED: '这条内容已导入过，将打开已有任务。',
+        UNSUPPORTED_FORMAT: 'Web 版只支持 cindy.web-task/1 JSON；二进制或加密 .cshare 请在原版桌面导入。',
+      };
+      return messages[code] || ('导入失败：' + (code || '未知错误'));
+    }
     function chooseImportTarget(candidates) {
       return new Promise((resolve) => {
         // A top-layer <dialog> stays above the original share wizard's modal.
@@ -1639,8 +1666,9 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
         if (!file) return { status: 'canceled' };
         let value;
         try { value = JSON.parse(await file.text()); }
-        catch { throw Object.assign(new Error('Unsupported import format'), { code: 'UNSUPPORTED_FORMAT' }); }
+        catch { webImportNotice(importErrorMessage('UNSUPPORTED_FORMAT')); throw Object.assign(new Error('Unsupported import format'), { code: 'UNSUPPORTED_FORMAT' }); }
         if (!value || value.schema !== 'cindy.web-task/1' || value.version !== 1) {
+          webImportNotice(importErrorMessage('UNSUPPORTED_FORMAT'));
           throw Object.assign(new Error('Unsupported import format'), { code: 'UNSUPPORTED_FORMAT' });
         }
         const draftId = 'web-import-' + (crypto.randomUUID?.() ?? String(Date.now()));
@@ -1679,8 +1707,11 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
         let result;
         try { result = await submit(); }
         catch { result = await submit().catch(() => null); }
-        if (result?.errorCode === 'IMPORT_RESPONSE_LOST') result = await submit();
-        if (!result?.ok) throw Object.assign(new Error(result?.errorCode || 'IMPORT_FAILED'), { code: result?.errorCode });
+        if (result?.errorCode === 'IMPORT_RESPONSE_LOST') { webImportNotice(importErrorMessage('IMPORT_RESPONSE_LOST')); result = await submit(); }
+        if (!result?.ok) {
+          webImportNotice(importErrorMessage(result?.errorCode));
+          throw Object.assign(new Error(result?.errorCode || 'IMPORT_FAILED'), { code: result?.errorCode });
+        }
         pendingWebImports.delete(request.draftId);
         setTimeout(() => emit('maker.onBotGroupChanged', { groupId: result.roomId, change: 'message' }), 0);
         return { sessionId: result.taskId, fidelity: 'db-only', orcaWorkers: 0, notes: [] };

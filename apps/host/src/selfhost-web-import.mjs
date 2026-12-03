@@ -263,6 +263,9 @@ export async function runImport({ databasePath, accountId, actorName, package: v
       const done = database.prepare("UPDATE web_task_imports SET state='done', plan_id=?, error=NULL, lease_until=0, updated=? WHERE account=? AND op_id=? AND owner=?")
         .run(plan.id, nowIso(), accountId, operationId, owner);
       if (done.changes === 0) return { ok: false, errorCode: 'IMPORT_FENCED', operationId };
+      // The plan may have been committed before a revocation that happened while the
+      // plan response was pending. Preserve it, but never return its task id.
+      if (!targetAuthorized()) return { ok: false, errorCode: 'TARGET_REVOKED' };
       return { ok: true, taskId: taskIdFor(room, plan.id), operationId, duplicate: false };
     }
     // No plan references the source: compensate exactly the messages written above.
@@ -281,6 +284,7 @@ export async function runImport({ databasePath, accountId, actorName, package: v
           .run(latePlan.id, nowIso(), accountId, operationId, owner);
         database.exec('COMMIT');
         if (adopted.changes === 0) return { ok: false, errorCode: 'IMPORT_FENCED', operationId };
+        if (!targetAuthorized()) return { ok: false, errorCode: 'TARGET_REVOKED' };
         return { ok: true, taskId: taskIdFor(room, latePlan.id), operationId, duplicate: true };
       }
       deleteImportMessages(database, room, inserted);

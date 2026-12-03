@@ -258,20 +258,11 @@ export function createSelfhostWeb(
         if (!pack) return { ok: false, errorCode: 'NOT_FOUND' };
         return { ok: true, package: pack, filename: 'cindy-web-task-' + String(input.taskId).split(':').at(-1) + '.json' };
       }
-      // Import is a persistent, recoverable operation. The journal lives in the same
-      // SQLite database as messages/plans, so a Host restart or a second Host process
-      // shares one reservation and one content hash. Messages + reservation commit in
-      // one transaction; the plan is created through the documented route after that,
-      // with plan-by-source adoption for a lost response and exact compensation only
-      // when no plan references the source.
+      // Import delegates to the journaled core; target authorization is checked here
+      // and again by the core, including duplicate/adopt/race and post-plan paths.
       return withImportLock(async () => {
         const invalid = validateImportPackage(input.package);
         if (invalid) return { ok: false, errorCode: invalid };
-        const canonical = canonicalImportPackage(input.package);
-        const pack = JSON.parse(canonical);
-        const auth = createHash('sha256').update(canonical).digest('hex');
-        const operationId = 'imp-' + auth;
-        const hash = auth;
         const targetGroupId = typeof input.targetGroupId === 'string' ? input.targetGroupId : '';
         if (!targetGroupId) return { ok: false, errorCode: 'TARGET_REQUIRED' };
         const listedNow = await groupAction('groups', [], s.pair.membership, request);
@@ -285,16 +276,21 @@ export function createSelfhostWeb(
           return { ok: false, errorCode: 'TARGET_BUSY' };
         const dbFile = process.env.CINDY_SELFHOST_DB;
         if (!dbFile) return { ok: false, errorCode: 'IMPORT_UNAVAILABLE' };
-        return runImport({
-          databasePath: dbFile,
-          accountId,
-          actorName: s.pair.membership.name || s.pair.membership.email || 'Web user',
-          package: input.package,
-          target: { room: target.id, botId: bot.actorId, name: target.name },
-          createPlan: (body) => request('/v1/conversations/' + encodeURIComponent(target.id) + '/plans',
-            'POST', body),
-          env: process.env,
-        });
+        try {
+          return await runImport({
+            databasePath: dbFile,
+            accountId,
+            actorName: s.pair.membership.name || s.pair.membership.email || 'Web user',
+            package: input.package,
+            target: { room: target.id, botId: bot.actorId, name: target.name },
+            createPlan: (body) => request('/v1/conversations/' + encodeURIComponent(target.id) + '/plans',
+              'POST', body),
+            env: process.env,
+          });
+        } catch (error) {
+          console.error('taskImport failed', error);
+          return { ok: false, errorCode: 'IMPORT_FAILED' };
+        }
       });
     }
     if (action === 'taskInboxList' || action === 'taskInboxPatch') {

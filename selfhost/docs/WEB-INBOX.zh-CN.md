@@ -159,3 +159,20 @@ A 置顶、B 稍后一小时、D 归档均通过可见控件完成；第二窗�
 `t18-module-manifest.json`。发布依赖见 `WEB-INBOX-DEPS.zh-CN.md`。
 未验边界：计划 HTTP 仍在消息事务之后；真正单事务需要共享后端导入端点（建议
 `POST /v1/conversations/:room/imports`）。完整 Chromium 导入 UI 在上一轮通过，本轮未重做 UI。
+
+
+## 撤权等待与服务器约束（2026-12-03，turn 019）
+
+- **计划等待期间撤权**：即使计划已在 `await createPlan` 内创建、随后账号/伙伴被撤权，导入也返回
+  `TARGET_REVOKED` 且**不包含 taskId**；已合法创建的计划和消息保留，不删除；迟到计划/响应丢失
+  同样不泄露 taskId。
+- **服务器约束**：计划来源的唯一性由 Chat Server 的计划路由在事务内保证（并发两次 POST 只产生
+  1 个计划）；`group_plans.source` 外键引用消息，直接删除被引用来源会被 SQLite 外键拒绝。客户端
+  owner fence 只是补充，不替代这两个服务器约束。
+- **旧 schema 升级**：旧 `(账号, 内容)` 唯一表升级到 `(账号, 目标群, 内容)` 后旧记录保留、
+  无重复/误删；同账号同内容可在不同目标群分别导入。
+- **原版浏览器全程**：搜索真实补充、导出 2 条归属消息（1 条 note）、设置→任务导入经过显式目标
+  选择、导入完成、相同文件重复导入显示“导入完成”但不新增任务、不支持格式显示可读提示、刷新后
+  结果仍在、第二账号无任务/无命中。证据：hourly-20261203-08-review 下的
+  `t14-history-journey.json`、`t14-*.png`、`t16-import-recovery.json`。
+- Host 现在委托给 `selfhost-web-import.mjs` 的同一日志核心；不再保留旧的内联导入分支。

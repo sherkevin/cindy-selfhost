@@ -268,6 +268,104 @@ assert.equal(hRevoked.errorCode, 'TARGET_REVOKED', JSON.stringify(hRevoked));
 assert.equal('taskId' in hRevoked, false);
 evidence.revokedOldRoom = { old: hOld.taskId, new: hNew.taskId, revokedError: hRevoked.errorCode };
 
+// Revocation inside the plan await: the plan is legitimately created before the
+// revocation; it must be preserved but its task id must not be returned. A lost plan
+// response followed by a revocation behaves the same.
+const duringRoom = (await createGroup('Revoke during plan ' + stamp)).id;
+const j = makePackage('恢复测试J' + stamp);
+const during = await runImport({ databasePath: dbFile, accountId: account.actorId,
+  actorName, package: j, target: { room: duringRoom, botId: bot, name: 'during' },
+  env: process.env,
+  createPlan: async (body, planRoom) => {
+    const plan = await createPlan(body, planRoom);
+    await removeBot(planRoom);
+    return plan;
+  } });
+assert.equal(during.ok, false, JSON.stringify(during));
+assert.equal(during.errorCode, 'TARGET_REVOKED');
+assert.equal('taskId' in during, false);
+const duringPlans = (() => { const x = db(); try {
+  return x.prepare('SELECT count(*) AS n FROM group_plans WHERE room=?').get(duringRoom).n;
+} finally { x.close(); } })();
+assert.equal(duringPlans >= 1, true);
+assert.equal(journal(hashFor(j), duringRoom).state, 'done');
+assert.equal((() => { const x = db(); try {
+  return x.prepare('SELECT count(*) AS n FROM messages WHERE room=?').get(duringRoom).n;
+} finally { x.close(); } })() >= 1, true);
+
+const lateRoom = (await createGroup('Revoke late plan ' + stamp)).id;
+const k = makePackage('恢复测试K' + stamp);
+const late = await runImport({ databasePath: dbFile, accountId: account.actorId,
+  actorName, package: k, target: { room: lateRoom, botId: bot, name: 'late' },
+  env: process.env,
+  createPlan: async (body, planRoom) => {
+    await createPlan(body, planRoom);
+    await removeBot(planRoom);
+    throw new Error('simulated lost plan response');
+  } });
+assert.equal(late.ok, false, JSON.stringify(late));
+assert.equal(late.errorCode, 'TARGET_REVOKED');
+assert.equal('taskId' in late, false);
+assert.equal((() => { const x = db(); try {
+  return x.prepare('SELECT count(*) AS n FROM group_plans WHERE room=?').get(lateRoom).n;
+} finally { x.close(); } })(), 1);
+assert.equal(journal(hashFor(k), lateRoom).state, 'done');
+evidence.revokeDuringPlan = { duringError: during.errorCode, lateError: late.errorCode,
+  noTaskId: true, plansPreserved: true };
+
+// Server-side plan source uniqueness (not a client fence) and source FK.
+const serverRoom = (await createGroup('Server plan guard ' + stamp)).id;
+let serverSource;
+{ const x = db(); try {
+  const now = new Date().toISOString();
+  serverSource = crypto.randomUUID();
+  x.prepare('INSERT INTO messages(room,id,seq,root,body) VALUES(?,?,?,NULL,?)').run(serverRoom,
+    serverSource, 1, JSON.stringify({ author: { kind: 'human', name: actorName },
+      authorId: account.actorId, content: [{ type: 'text', text: 'server source' }],
+      createdAt: now, deleted: false, id: serverSource, mentions: [], reactions: [],
+      replyCount: 0, revision: 1, seq: '1', threadRootId: null }));
+} finally { x.close(); } }
+const postPlan = (operationId) => fetch(chatBase + '/v1/conversations/' + serverRoom + '/plans', {
+  method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + account.token },
+  body: JSON.stringify({ operationId, sourceMessageId: serverSource, organizerId: bot,
+    request: 'server idempotency ' + stamp, steps: [{ botId: bot, task: 'one' }] }),
+});
+const planResponses = await Promise.all([postPlan('server-a-' + stamp), postPlan('server-b-' + stamp)]);
+const okPlans = planResponses.filter((response) => response.ok).length;
+assert.equal(okPlans, 1, planResponses.map((response) => response.status));
+assert.equal((() => { const x = db(); try {
+  return x.prepare('SELECT count(*) AS n FROM group_plans WHERE room=? AND source=?').get(serverRoom, serverSource).n;
+} finally { x.close(); } })(), 1);
+{ const x = new DatabaseSync(dbFile); try {
+  x.exec('PRAGMA foreign_keys=ON');
+  assert.throws(() => x.prepare('DELETE FROM messages WHERE id=?').run(serverSource), /FOREIGN KEY/);
+  assert.equal(x.prepare('SELECT 1 FROM messages WHERE id=?').get(serverSource) != null, true);
+} finally { x.close(); } }
+evidence.serverPlanGuard = { onePlanForConcurrentRequests: true, sourceForeignKey: true };
+
+// Old schema upgrade preserves rows and the new target-scoped uniqueness.
+const oldSchemaFile = path.join(evidenceDir, 't18-old-schema-' + stamp + '.sqlite');
+{ const x = new DatabaseSync(oldSchemaFile); try {
+  x.exec(`CREATE TABLE web_task_imports (op_id TEXT PRIMARY KEY, account TEXT NOT NULL,
+    target_room TEXT NOT NULL, content_hash TEXT NOT NULL, state TEXT NOT NULL,
+    source_id TEXT, message_ids TEXT NOT NULL DEFAULT '[]', plan_id TEXT,
+    created TEXT NOT NULL, updated TEXT NOT NULL, error TEXT,
+    lease_until INTEGER NOT NULL DEFAULT 0, owner TEXT, UNIQUE(account, content_hash))`);
+  const now = new Date().toISOString();
+  x.prepare(`INSERT INTO web_task_imports
+    (op_id,account,target_room,content_hash,state,created,updated,lease_until,owner)
+    VALUES('imp-old','account-old','room-old','content-old','done',?,?,0,NULL)`).run(now, now);
+  ensureImportSchema(x);
+  assert.equal(x.prepare('SELECT count(*) AS n FROM web_task_imports').get().n, 1);
+  const insert = x.prepare(`INSERT INTO web_task_imports
+    (op_id,account,target_room,content_hash,state,created,updated,lease_until,owner)
+    VALUES(?,?,?,?, 'done',?,?,0,NULL)`);
+  insert.run('imp-new-room', 'account-old', 'room-new', 'content-old', now, now);
+  assert.throws(() => insert.run('imp-same-room', 'account-old', 'room-old', 'content-old', now, now), /UNIQUE/);
+  assert.equal(x.prepare('SELECT count(*) AS n FROM web_task_imports').get().n, 2);
+} finally { x.close(); } }
+evidence.oldSchemaMigration = { rowPreserved: true, targetScopedAfterUpgrade: true };
+
 { const x = db(); try {
   assert.equal(x.prepare('SELECT count(*) AS n FROM messages WHERE room=?').get(oldRoom).n >= 1, true);
   assert.equal(x.prepare('SELECT count(*) AS n FROM group_plans WHERE room=?').get(newRoom).n, 1);

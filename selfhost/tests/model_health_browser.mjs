@@ -68,8 +68,8 @@ try {
     allowedModels: ['tencent-cloud/deepseek-v4.1-flash-1017', 'tencent-cloud/m08-ui-controlled-missing'],
     modelMatch: 'base',
     providerModels: {
-      'provider-one': [{ id: 'same-model', name: 'Same Model One', contextWindow: 1000, maxOutput: 100, efforts: ['low', 'medium'], defaultEffort: 'medium' }],
-      'provider-two': [{ id: 'same-model', name: 'Same Model Two', contextWindow: 2000, maxOutput: 200, efforts: ['low', 'high'], defaultEffort: 'high' }],
+      'provider-one': [{ id: 'same-model', name: 'Same Model One', contextWindow: 1000, maxOutput: 100, efforts: ['low', 'medium'], defaultEffort: 'medium', cost: { input: 0.5, output: 1 } }],
+      'provider-two': [{ id: 'same-model', name: 'Same Model Two', contextWindow: 2000, maxOutput: 200, efforts: ['low', 'high'], defaultEffort: 'high', cost: { input: 3, output: 4 } }],
       'synthetic-owner': [
         { id: 'tencent-cloud/m08-ui-controlled-missing', name: 'Controlled missing', contextWindow: 200000, maxOutput: 8192, efforts: ['low', 'medium', 'high'], defaultEffort: 'high' },
         { id: 'tencent-cloud/deepseek-v4.1-flash-1017', name: 'Authorized DeepSeek', contextWindow: 200000, maxOutput: 8192, efforts: ['low', 'medium', 'high'], defaultEffort: 'high' },
@@ -78,6 +78,9 @@ try {
     health: {
       'provider-one:same-model': { state: 'available', category: 'available' },
       'provider-two:same-model': { state: 'unavailable', category: 'endpoint_unreachable' },
+    },
+    prices: {
+      'provider-one:same-model': { inputPerMtok: 1.25, outputPerMtok: 2.5, currency: 'USD', unit: 'per_mtok' },
     },
     chain: [
       { providerId: 'synthetic-owner', model: 'tencent-cloud/m08-ui-controlled-missing', effort: 'high' },
@@ -121,6 +124,15 @@ try {
   assert.ok(same.some((row) => row.identity === 'provider-one:same-model' && row.text.includes('1000') && row.text.includes('100')));
   assert.ok(same.some((row) => row.identity === 'provider-two:same-model' && row.text.includes('2000') && row.text.includes('200')));
   assert.ok(rows.some((row) => row.health.includes('available')) && rows.some((row) => row.health.includes('unavailable')), 'health states must be visible');
+  const one = rows.find((row) => row.identity === 'provider-one:same-model');
+  const two = rows.find((row) => row.identity === 'provider-two:same-model');
+  assert.match(one?.text || '', /1\.25 \/ 2\.5 per_mtok/);
+  assert.match(one?.text || '', /USD/);
+  assert.match(one?.text || '', /source:user-override/);
+  assert.match(two?.text || '', /3 \/ 4 per_mtok/);
+  assert.match(two?.text || '', /currency unknown/);
+  assert.match(two?.text || '', /source:upstream-provider-catalog/);
+  assert.ok(rows.filter((row) => row.identity.startsWith('synthetic-owner:')).every((row) => row.text.includes('price unknown') && !row.text.includes('0.000')), 'unknown prices must not be fabricated as zero');
   receipt.steps.catalog = true; receipt.rows = rows;
   assert.equal(await page.locator('[data-testid="chain-item"]').count(), 2, 'explicit chain must be visible');
   receipt.steps.chain = true;

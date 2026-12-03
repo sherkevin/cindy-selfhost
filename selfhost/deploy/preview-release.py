@@ -1304,6 +1304,11 @@ def prepare_model_ui(home):
     if isinstance(health, dict):
         health_path = root / "health.json"
         write_json(health_path, {"schemaVersion": 1, "observations": health})
+    prices = document.get("prices")
+    prices_path = None
+    if isinstance(prices, dict) and prices:
+        prices_path = root / "prices.json"
+        write_json(prices_path, {"schemaVersion": 1, "prices": prices})
     return {
         "modelPython": sys.executable,
         "modelCli": str(ROOT / "selfhost" / "models" / "model_cli.py"),
@@ -1313,6 +1318,7 @@ def prepare_model_ui(home):
         "modelProviderModels": str(provider_models_path),
         "modelChain": str(chain_path),
         "modelHealth": str(health_path) if health_path else None,
+        "modelPrices": str(prices_path) if prices_path else None,
         "modelStateDir": str(root / "state"),
         "modelRequestedEffort": document.get("requestedEffort", "high"),
         "modelEnv": {MODEL_ENV_BASE: base_url, token_key: os.environ[token_key].strip()},
@@ -1367,6 +1373,8 @@ def start_ui(home, config, base, record, args):
                     "--model-requested-effort", model_ui["modelRequestedEffort"]]
         if model_ui.get("modelHealth"):
             command += ["--model-health", model_ui["modelHealth"]]
+        if model_ui.get("modelPrices"):
+            command += ["--model-prices", model_ui["modelPrices"]]
     if config.get("real"):
         command += ["--real-file", str(runner_ui_state_path(home)),
                     "--data-dir", str(home),

@@ -65,6 +65,7 @@ try {
     modelProviderModels: argument('--model-provider-models', false),
     modelHealth: argument('--model-health', false),
     modelDisabled: argument('--model-disabled', false),
+    modelPrices: argument('--model-prices', false),
     modelConfigDir: argument('--model-config-dir', false),
     modelProfile: argument('--model-profile', false),
     modelChain: argument('--model-chain', false),

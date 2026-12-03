@@ -52,7 +52,7 @@
     <h2>模型目录与规格来源</h2>
     <div class="muted" id="catalog-summary"></div>
     <table class="rows">
-      <thead><tr><th>模型身份</th><th>规格</th><th>上下文 / 输出</th><th>可用档位</th><th>健康</th><th>来源</th></tr></thead>
+      <thead><tr><th>模型身份</th><th>规格</th><th>上下文 / 输出</th><th>价格（单位 / 币种 / 来源）</th><th>可用档位</th><th>健康</th><th>规格来源</th></tr></thead>
       <tbody id="model-catalog"></tbody>
     </table>
   </section>
@@ -87,17 +87,30 @@
   }
   function render() {
     const models = state.catalog?.catalog?.models || [];
-    $('catalog-summary').textContent = `${models.length} 个模型条目；目录状态 ${state.catalog?.catalog?.catalog?.state || 'unknown'}；同名模型按 provider:model 保留独立规格。`;
+    $('catalog-summary').textContent = `${models.length} 个模型条目；目录状态 ${state.catalog?.catalog?.catalog?.state || 'unknown'}；同名模型按 provider:model 保留独立规格；价格未知显示 unknown，不以执行成本替代。`;
     const tbody = $('model-catalog'); tbody.replaceChildren();
     for (const model of models) {
       const tr = document.createElement('tr'); tr.dataset.testid = 'model-row'; tr.dataset.identity = text(model.identity);
       const identity = document.createElement('td'); identity.className = 'identity'; identity.textContent = text(model.identity);
       const spec = document.createElement('td'); spec.textContent = `${text(model.providerName || model.providerId)} · ${text(model.name || model.modelId)}`;
       const limits = document.createElement('td'); limits.textContent = `${text(model.contextWindow ?? 'unknown')} / ${text(model.maxOutputTokens ?? 'unknown')}`;
+      const priceCell = document.createElement('td'); priceCell.dataset.testid = 'model-price';
+      if (model.price) {
+        const input = model.price.inputPerMtok ?? 'unknown';
+        const output = model.price.outputPerMtok ?? 'unknown';
+        const currency = model.price.currency || 'currency unknown';
+        const unit = model.price.unit || 'unit unknown';
+        const origin = model.price.source || model.priceSource || 'unknown';
+        priceCell.textContent = `${input} / ${output} ${unit} · ${currency} · source:${origin}`;
+        priceCell.dataset.priceSource = origin;
+      } else {
+        priceCell.textContent = `price unknown · source:${text(model.priceSource || 'unknown')}`;
+        priceCell.dataset.priceSource = text(model.priceSource || 'unknown');
+      }
       const efforts = document.createElement('td'); for (const effort of model.efforts || []) efforts.appendChild(chip(effort)); if (!model.efforts?.length) efforts.textContent = '无可调档';
       const health = document.createElement('td'); health.dataset.testid = 'model-health'; health.className = 'health-' + text(model.health?.state || 'unknown'); health.textContent = `${text(model.health?.state || 'unknown')} · ${text(model.health?.category || 'unobserved')}`;
-      const source = document.createElement('td'); source.className = 'muted'; source.textContent = `context:${text(model.contextWindowSource)} efforts:${text(model.effortsSource)}`;
-      tr.append(identity, spec, limits, efforts, health, source); tbody.appendChild(tr);
+      const source = document.createElement('td'); source.className = 'muted'; source.textContent = `context:${text(model.contextWindowSource)} price:${text(model.priceSource || 'unknown')} efforts:${text(model.effortsSource)}`;
+      tr.append(identity, spec, limits, priceCell, efforts, health, source); tbody.appendChild(tr);
     }
     const list = $('chain-list'); list.replaceChildren();
     for (const item of state.chain) {

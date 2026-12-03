@@ -54,6 +54,8 @@ python selfhost/models/model_cli.py auxiliary --execute --profile ID --state-dir
     "name": "Approved", "contextWindow": 1000000, "maxOutput": 384000,
     "efforts": ["low", "high"], "defaultEffort": "high"}]},
   "chain": [{"providerId": "approved-gateway", "model": "<existing model id>"}],
+  "prices": {"approved-gateway:<existing model id>": {"inputPerMtok": 1.25,
+    "outputPerMtok": 2.5, "currency": "USD", "unit": "per_mtok"}},
   "requestedEffort": "high"
 }
 ```
@@ -61,7 +63,8 @@ python selfhost/models/model_cli.py auxiliary --execute --profile ID --state-dir
 模型链由启动器固定传给页面；浏览器不能提交 provider/model/chain。页面和执行接口都要求
 配对登录与同源请求；未授权请求 403。无 `model-ui.json` 且无合法 `model-settings.json` 时，
 页面显示“尚未配置模型页”的明确引导，不执行任何付费模型。`model-ui` 只保存环境引用
-`${ANTHROPIC_AUTH_TOKEN}`，不写真实凭据。
+`${ANTHROPIC_AUTH_TOKEN}`，不写真实凭据。页面价格列显示单位、币种和来源
+（user-override / upstream-provider-catalog / unknown）；未知价格显示 unknown，不以执行后成本填 0。prices 通过同一正常启动配置传给 `catalog`/`auxiliary` 投影，不向浏览器泄露凭据。
 
 原 Web `/models` 页（`selfhost/deploy/model-health.html`）由现有 `preview-ui-server.mjs` 提供，主页面头部有可见入口；只新增模型路由，不改 task-ui 的媒体/历史逻辑。它展示模型信息、规格来源、健康、显式链和失败回退；真实 Chromium 页验收见 `selfhost/tests/model_health_browser.mjs`。
 

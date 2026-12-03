@@ -32,6 +32,7 @@ function catalogArgs(options) {
     '--provider-models', options.modelProviderModels];
   if (options.modelHealth) args.push('--health', options.modelHealth);
   if (options.modelDisabled) args.push('--disabled', options.modelDisabled);
+  if (options.modelPrices) args.push('--prices', options.modelPrices);
   return args;
 }
 
@@ -83,6 +84,7 @@ export async function modelExecute(options, prompt) {
     '--provider-models', options.modelProviderModels,
     ...(options.modelHealth ? ['--health', options.modelHealth] : []),
     ...(options.modelDisabled ? ['--disabled', options.modelDisabled] : []),
+    ...(options.modelPrices ? ['--prices', options.modelPrices] : []),
     '--requested-effort', options.modelRequestedEffort || 'high',
     '--timeout', '120',
     '--max-budget-usd', '0.2',

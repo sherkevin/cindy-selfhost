@@ -51,31 +51,55 @@ function summary(row, count) {
   return {
     id: row.id,
     title: row.title,
-    workingDir: null,
-    projectDir: null,
-    workspaceKind: 'dialogue',
+    workingDir: typeof row.workingDir === 'string' ? row.workingDir : null,
+    projectDir: typeof row.projectDir === 'string' ? row.projectDir : null,
+    projectKey: typeof row.projectKey === 'string' ? row.projectKey : null,
+    projectName: typeof row.projectName === 'string' ? row.projectName : null,
+    workspaceKind: row.workspaceKind === 'project' ? 'project' : 'dialogue',
     agentKind: 'cc',
     status: row.status === 'archived' ? 'archived' : 'active',
     source: 'selfhost',
     orcaRole: null,
     parentSessionId: null,
-    userSendAt: null,
+    userSendAt: typeof row.userSendAt === 'string' ? row.userSendAt : null,
     updatedAt: row.updatedAt,
     createdAt: row.createdAt,
+    tags: Array.isArray(row.tags) ? row.tags : [],
     _count: { messages: Number(count) || 0 },
   };
+}
+
+const directoryKey = (value) => typeof value === 'string'
+  ? value.trim().replace(/\\/g, '/').replace(/\/+$/, '') : '';
+
+/** The desktop search sends sessionIds for a selected local project and
+ * workingDirs for a selected device-link project. A present list is a strict
+ * scope (even [] means no match); when both lists are present their
+ * intersection is the scope. */
+function searchScope(filters) {
+  const hasSessions = Array.isArray(filters?.sessionIds);
+  const hasDirectories = Array.isArray(filters?.workingDirs);
+  const sessions = hasSessions ? new Set(filters.sessionIds.filter((id) => typeof id === 'string')) : null;
+  const directories = hasDirectories ? new Set(filters.workingDirs.map(directoryKey).filter(Boolean)) : null;
+  return { hasSessions, sessions, hasDirectories, directories };
 }
 
 export function buildSearchResponse({ groups, rows, query, filters = {}, limit = 24, sortBy = 'relevance' }) {
   const needle = typeof query === 'string' ? query.trim() : '';
   if (!needle) return { query: '', results: [], vectorUsed: false, vectorSkipReason: null, poolCapped: false };
   const wantedStatus = filters.status ?? 'all';
+  const scope = searchScope(filters);
   const results = [];
   for (const group of Array.isArray(groups) ? groups : []) {
     const groupRows = (Array.isArray(rows) ? rows : []).filter((row) => row.roomId === group.id);
     if (groupRows.length === 0) continue;
     for (const row of groupRows) {
       if (wantedStatus !== 'all' && (row.status === 'archived' ? 'archived' : 'active') !== wantedStatus) continue;
+      if (scope.hasSessions && !scope.sessions.has(row.id)) continue;
+      if (scope.hasDirectories) {
+        const directory = directoryKey(row.workingDir || row.projectDir);
+        if (!directory || !scope.directories.has(directory)) continue;
+      }
       const plan = (Array.isArray(group.plans) ? group.plans : []).find((item) => item.id === row.planId) || null;
       const owned = attributedMessages(group, plan);
       const hits = [];

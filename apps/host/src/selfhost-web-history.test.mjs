@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { buildExportPackage, validateImportPackage } from './selfhost-web-history.mjs';
+import { buildExportPackage, buildSearchResponse, validateImportPackage } from './selfhost-web-history.mjs';
 import { runImport } from './selfhost-web-import.mjs';
 
 const mediaId = '11111111-1111-4111-8111-111111111111';
@@ -280,4 +280,28 @@ test('late-plan adoption rechecks after its link and returns no task id', async 
   assert.equal(result.taskId, undefined);
   assert.equal(linkedCount(file), 1);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('search scopes by session ids and directories and keeps project identity', () => {
+  const groups = ['Alpha', 'Beta'].map((id) => ({
+    id, plans: [{ id: 'p-' + id, sourceMessageId: 'src-' + id }],
+    messages: [{ id: 'src-' + id, content: 'D07 common ' + id }],
+  }));
+  const rows = groups.map(({ id }) => ({
+    roomId: id, id: 'web-plan:' + id + ':p-' + id, planId: 'p-' + id,
+    title: 'D07 ' + id + ' task', workingDir: '/test/' + id, projectDir: '/test/' + id,
+    workspaceKind: 'project', projectName: id, status: 'active',
+  }));
+  const search = (filters) => buildSearchResponse({ groups, rows, query: 'D07', filters })
+    .results.map((result) => result.session);
+  assert.deepEqual(search({}).map((row) => row.id),
+    ['web-plan:Alpha:p-Alpha', 'web-plan:Beta:p-Beta']);
+  assert.deepEqual(search({ sessionIds: [rows[0].id] }).map((row) => row.id),
+    ['web-plan:Alpha:p-Alpha']);
+  assert.deepEqual(search({ workingDirs: [rows[1].workingDir] }).map((row) => row.id),
+    ['web-plan:Beta:p-Beta']);
+  assert.deepEqual(search({ sessionIds: [] }), []);
+  assert.deepEqual(search({ sessionIds: [rows[0].id], workingDirs: [rows[1].workingDir] }), []);
+  assert.equal(search({ workingDirs: [rows[0].workingDir] })[0].projectDir, '/test/Alpha');
+  assert.equal(search({})[0].workspaceKind, 'project');
 });

@@ -29,3 +29,9 @@ node --import tsx --test apps/host/src/selfhost-web-projects.test.mjs \
 
 边界：D01 首次启动、D02 任务控制、D05 文件入口和 D04 媒体历史不在本模块；没有新增运行时依赖。
 Web 的“新窗口”是同一原版 renderer 的独立浏览器窗口，桌面原生窗口行为不在 Web 门禁内。
+
+项目范围搜索使用 renderer 的真实 scope：本地项目传 `sessionIds`，远端项目传
+`workingDirs`。任一列表存在就是严格范围（空列表返回空结果）；两个列表同时存在时取交集。
+搜索结果 summary 保留 `workingDir`、`projectDir`、`projectKey`、`projectName`、workspaceKind
+和任务标签；全局搜索不传这些列表，因此仍返回全部项目。原版 UI 的项目菜单
+「在项目内搜索任务」已验证只显示所选项目的节点，点击后任务窗口显示对应项目目录。

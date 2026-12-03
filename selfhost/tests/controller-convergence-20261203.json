@@ -1,0 +1,199 @@
+{
+  "date": "2026-12-03",
+  "previousPublished": "d3350affeab73267b0b2f971b811f24937046b2f",
+  "testedSource": "c7bbbc4f8674d9bfcb3d08be3a1086aedc664d53",
+  "candidates": {
+    "release": "30820cb7fb0b9fb8b4eab1b411086c27e2cdce97",
+    "agent": "f4a89b4cf20715cef1f7d3a9cafe5d2e6e584551",
+    "models": "7d936028c7c0d1b7e2e6c42c7d667d0e3c5e00ca",
+    "task-ui": "c0acbf8ad1ea12ff10803904f7f2e27760e3b532",
+    "deviceAlreadyAncestor": "6f061ec574aceeb5eb36495e93b0d5b9a60af418"
+  },
+  "independentChecks": [
+    {
+      "name": "module-manifest",
+      "exitCode": 0,
+      "seconds": 0.57
+    },
+    {
+      "name": "runtime-contract",
+      "exitCode": 0,
+      "seconds": 0.27
+    },
+    {
+      "name": "history-export",
+      "exitCode": 0,
+      "seconds": 0.92
+    },
+    {
+      "name": "import-revoke",
+      "exitCode": 0,
+      "seconds": 6.16
+    },
+    {
+      "name": "agent-journey",
+      "exitCode": 0,
+      "seconds": 58.63
+    },
+    {
+      "name": "model-sharing",
+      "exitCode": 0,
+      "seconds": 112.61
+    },
+    {
+      "name": "package-e2e",
+      "exitCode": 0,
+      "seconds": 115.49
+    },
+    {
+      "name": "package-browser",
+      "exitCode": 0,
+      "steps": [
+        {
+          "name": "build",
+          "exitCode": 0
+        },
+        {
+          "name": "verify",
+          "exitCode": 0
+        },
+        {
+          "name": "install",
+          "exitCode": 0
+        },
+        {
+          "name": "assembly",
+          "exitCode": 0
+        },
+        {
+          "name": "assembly-verify",
+          "exitCode": 0
+        },
+        {
+          "name": "original-browser",
+          "exitCode": 0
+        }
+      ]
+    }
+  ],
+  "testDetails": {
+    "modelSharing": "31/31",
+    "packageLifecycle": "3/3",
+    "assemblyContracts": "2/2",
+    "browser": "1/1 real model, 0 skipped",
+    "importRevocation": "TARGET_REVOKED, no task id",
+    "agentJourneys": 2,
+    "actualAgentSeconds": 37.999,
+    "localNotesPreserved": true,
+    "browserReplyVisibleAfterRefresh": true
+  },
+  "matrix": {
+    "before": {
+      "未验": 57,
+      "已验": 10,
+      "局部": 13
+    },
+    "after": {
+      "局部": 32,
+      "已验": 10,
+      "未验": 38
+    },
+    "areas": [
+      {
+        "area": "身份",
+        "complete": 2,
+        "partial": 3,
+        "unverified": 1
+      },
+      {
+        "area": "聊天",
+        "complete": 6,
+        "partial": 4,
+        "unverified": 0
+      },
+      {
+        "area": "任务",
+        "complete": 0,
+        "partial": 8,
+        "unverified": 2
+      },
+      {
+        "area": "伙伴",
+        "complete": 0,
+        "partial": 2,
+        "unverified": 4
+      },
+      {
+        "area": "模型",
+        "complete": 0,
+        "partial": 6,
+        "unverified": 2
+      },
+      {
+        "area": "设备",
+        "complete": 1,
+        "partial": 4,
+        "unverified": 5
+      },
+      {
+        "area": "客户端",
+        "complete": 1,
+        "partial": 3,
+        "unverified": 5
+      },
+      {
+        "area": "工具",
+        "complete": 0,
+        "partial": 2,
+        "unverified": 11
+      },
+      {
+        "area": "连接器",
+        "complete": 0,
+        "partial": 0,
+        "unverified": 4
+      },
+      {
+        "area": "自动化",
+        "complete": 0,
+        "partial": 0,
+        "unverified": 3
+      },
+      {
+        "area": "企业",
+        "complete": 0,
+        "partial": 0,
+        "unverified": 1
+      }
+    ],
+    "newPartial": [
+      "A01",
+      "S01",
+      "S02",
+      "S03",
+      "S07",
+      "S08",
+      "S09",
+      "S10",
+      "B03",
+      "M01",
+      "M02",
+      "M03",
+      "M04",
+      "M05",
+      "M08",
+      "N06",
+      "N09",
+      "T02",
+      "T09"
+    ]
+  },
+  "limits": [
+    "partial != complete",
+    "no two-hour continuous run",
+    "no physical two-host product acceptance",
+    "external original renderer and node_modules required",
+    "shared model auth still synthetic/local",
+    "no live production deployment"
+  ]
+}

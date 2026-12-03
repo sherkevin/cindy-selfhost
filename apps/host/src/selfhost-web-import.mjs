@@ -68,7 +68,8 @@ export function deleteImportMessages(database, room, ids) {
  * @param {NodeJS.ProcessEnv} [input.env]
  */
 export async function runImport({ databasePath, accountId, actorName, package: value,
-  target, createPlan, uploadAttachment, linkAttachment, afterLink, env = process.env }) {
+  target, createPlan, uploadAttachment, linkAttachment, afterLink, beforeCompensation,
+  env = process.env }) {
   const invalid = validateImportPackage(value);
   if (invalid) return { ok: false, errorCode: invalid };
   const canonical = canonicalImportPackage(value);
@@ -335,6 +336,7 @@ export async function runImport({ databasePath, accountId, actorName, package: v
       return { ok: true, taskId: taskIdFor(room, plan.id), operationId, duplicate: false };
     }
     // No plan references the source: compensate exactly the messages written above.
+    if (typeof beforeCompensation === 'function') await beforeCompensation();
     try {
       if (env.CINDY_HOST_IMPORT_FAIL_CLEANUP === '1') throw new Error('injected cleanup failure');
       database.exec('BEGIN IMMEDIATE');

@@ -252,3 +252,32 @@ test('existing-plan duplicate also rechecks after its link and returns no task i
   assert.equal(linkedCount(file), 1);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('late-plan adoption rechecks after its link and returns no task id', async () => {
+  const { dir, file, pack } = importFixture();
+  const result = await runImport({
+    databasePath: file, accountId: 'owner', actorName: 'Owner', package: pack,
+    target: { room: 'room-1', botId: 'bot', name: 'Attachments' },
+    createPlan: async () => { throw new Error('injected plan failure'); },
+    beforeCompensation: async () => {
+      const database = new DatabaseSync(file);
+      const source = database.prepare("SELECT id FROM messages WHERE room=? ORDER BY seq LIMIT 1")
+        .get('room-1');
+      database.prepare("INSERT OR IGNORE INTO group_plans VALUES('late-plan','proposed','room-1',?)")
+        .run(source.id);
+      database.close();
+    },
+    uploadAttachment: async () => mediaId,
+    linkAttachment: async (id) => { await setLinked(file, id); },
+    afterLink: async () => {
+      const database = new DatabaseSync(file);
+      database.prepare('DELETE FROM members WHERE room=? AND actor=?').run('room-1', 'bot');
+      database.close();
+    },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.errorCode, 'TARGET_REVOKED');
+  assert.equal(result.taskId, undefined);
+  assert.equal(linkedCount(file), 1);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

@@ -1,9 +1,10 @@
 // Original-Web delivery review browser acceptance (S07).
-// Requires a provisioned launcher, a synthetic delivery from
-// selfhost/tests/task_worktree_web_setup.py, and AUTH cookie files t15-cookie-a/b.txt
-// in REAL_E2E_ROOT. The owner (a control_reviewers member) sees the group-page
-// "审查交付变更" entry, reads the real delivery diff/commit, records reject/rework/
-// accept, refreshes, and the second account is denied. No model or agent run.
+// Requires a provisioned launcher with CINDY_WORKTREE_TEST_PAUSE_MS for the
+// revocation/token security test, a synthetic delivery from
+// task_worktree_web_setup.py, and AUTH cookie files t15-cookie-a/b.txt in
+// REAL_E2E_ROOT. The owner reads the real delivery diff/commit, records reject/
+// rework/accept including an HTML-looking note, refreshes, and the second account
+// is denied. The script exits nonzero on any failure. No model or agent run.
 import fs from 'node:fs'; import path from 'node:path'; import { execFileSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 const ROOT=process.env.REAL_E2E_ROOT, WT=process.env.CINDY_WORKTREE, HOST=process.env.HOST_ORIGIN,
@@ -18,6 +19,7 @@ const dbFile=config.database;
 const {chromium}=await import('file://'+path.join(WT,'node_modules/playwright-core/index.mjs'));
 const browser=await chromium.launch({executablePath:CHROME,headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
 const ev={schemaVersion:1,delivery:DELIVERY,room:ROOM,headCommit:HEAD};
+const XSS='<img src=x onerror="window.__worktreeXss=1">';
 const dismiss=async(page)=>{for(const text of ['我知道了','开始使用','Got it']){const b=page.getByRole('button',{name:text}).first(); if(await b.count()&&await b.isVisible()) await b.click().catch(()=>{});} await page.waitForTimeout(300);};
 async function ownerPage(ctx){
   const page=await ctx.newPage();
@@ -34,7 +36,7 @@ async function openDrawer(page){
 async function decide(page,decision,note){
   await page.fill('[data-worktree-note]',note);
   await page.locator('[data-worktree-decision="'+decision+'"]').click();
-  await page.waitForTimeout(1800);
+  await page.waitForTimeout(4500);
   return (await page.locator('[data-worktree-reviews]').innerText()).slice(0,2000);
 }
 try{
@@ -50,8 +52,9 @@ try{
   ev.meta=meta; ev.diffHasDelivered=/delivered-section|Delivered review section/i.test(diff); ev.diffPreview=diff.slice(0,800);
   ev.headShown=meta.includes(HEAD);
   await page.screenshot({path:path.join(EVIDENCE,'t20-01-delivery-diff.png'),fullPage:true});
-  const afterReject=await decide(page,'rejected','拒绝：缺少安全影响说明，请补充后再审。');
+  const afterReject=await decide(page,'rejected','拒绝：缺少安全影响说明，请补充后再审。'+XSS);
   ev.afterReject=afterReject; ev.rejectedRecorded=/拒绝/.test(afterReject);
+  ev.xssExecuted=await page.evaluate(()=>Boolean(window.__worktreeXss)); ev.xssLiteral=afterReject.includes(XSS);
   await page.screenshot({path:path.join(EVIDENCE,'t20-02-review-rejected.png'),fullPage:true});
   const afterRework=await decide(page,'needs_changes','退修：请补充回滚步骤和测试说明。');
   ev.afterRework=afterRework; ev.reworkRecorded=/退修/.test(afterRework);
@@ -85,6 +88,6 @@ try{
   ev.secondAction=await pageB.evaluate(async ({delivery})=>{const res=await fetch('/selfhost-web/rpc',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'worktreeReview',args:[{delivery,decision:'accepted',note:'unauthorized',expectCommit:'0000000'}]})}); return {status:res.status,body:await res.text()};},{delivery:DELIVERY});
   ev.secondList=await pageB.evaluate(async()=>{const res=await fetch('/selfhost-web/rpc',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'worktreeList',args:[]})}); return await res.json();});
   await pageB.screenshot({path:path.join(EVIDENCE,'t20-05-second-account.png'),fullPage:true});
-  ev.passed=Boolean(ev.button&&ev.diffHasDelivered&&ev.headShown&&ev.rejectedRecorded&&ev.reworkRecorded&&ev.acceptedRecorded&&ev.persisted.allThree&&ev.persisted.headStill&&ev.secondButton===0&&ev.secondAction.status===200&&/NOT_FOUND/.test(ev.secondAction.body)&&ev.secondList.items?.length===0);
+  ev.passed=Boolean(ev.button&&ev.diffHasDelivered&&ev.headShown&&ev.rejectedRecorded&&ev.reworkRecorded&&ev.acceptedRecorded&&ev.xssExecuted===false&&ev.xssLiteral&&ev.persisted.allThree&&ev.persisted.headStill&&ev.secondButton===0&&ev.secondAction.status===200&&/NOT_FOUND/.test(ev.secondAction.body)&&ev.secondList.items?.length===0);
 }catch(e){ev.error=String(e); try{ev.body=(await browser.contexts()[0]?.pages()[0]?.locator('body').innerText()).slice(0,1500);}catch{} ev.passed=false;}
-finally{ev.finishedAt=new Date().toISOString(); fs.writeFileSync(path.join(EVIDENCE,'worktree-review-browser.json'),JSON.stringify(ev,null,2)); console.log('WORKTREE-EVIDENCE',JSON.stringify(ev).slice(0,5000)); await browser.close();}
+finally{ev.finishedAt=new Date().toISOString(); fs.writeFileSync(path.join(EVIDENCE,'worktree-review-browser.json'),JSON.stringify(ev,null,2)); console.log('WORKTREE-EVIDENCE',JSON.stringify(ev).slice(0,5000)); await browser.close(); process.exit(ev.passed ? 0 : 1);}

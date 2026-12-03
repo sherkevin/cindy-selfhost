@@ -9,7 +9,7 @@ import { computePartnerExecutions, GRANT_QUERY_SQL } from './selfhost-web-partne
 import { accountState, applyPatch, buildTasks, parseTaskId, rememberOperation, staleReplay, validatePatch } from './selfhost-web-inbox.mjs';
 import { buildExportPackage, buildSearchResponse, validateImportPackage } from './selfhost-web-history.mjs';
 import { runImport } from './selfhost-web-import.mjs';
-import { deliveryDetail, deliveryRoom, listDeliveries, submitReview } from './selfhost-web-worktree.mjs';
+import { cleanupStaleTokens, deliveryDetail, deliveryRoom, listDeliveries, submitReview } from './selfhost-web-worktree.mjs';
 
 let inboxTail = Promise.resolve();
 let importTail = Promise.resolve();
@@ -305,6 +305,13 @@ export function createSelfhostWeb(
       const listed = await groupAction('groups', [], s.pair.membership, request);
       if (!listed.ok) return listed;
       const roomIds = (listed.groups || []).map((group) => group.id);
+      cleanupStaleTokens(profile);
+      const pauseMs = Number(process.env.CINDY_WORKTREE_TEST_PAUSE_MS || 0);
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const stillAllowed = async (room) => {
+        const again = await groupAction('groups', [], s.pair.membership, request);
+        return again.ok && (again.groups || []).some((group) => group.id === room);
+      };
       if (action === 'worktreeList') {
         return { ok: true, items: listDeliveries(database, roomIds) };
       }
@@ -315,16 +322,25 @@ export function createSelfhostWeb(
       if (!info || !roomIds.includes(info.room)) return { ok: false, errorCode: 'NOT_FOUND' };
       if (action === 'worktreeDetail') {
         try {
-          return { ok: true, delivery: await deliveryDetail({ python, cli, db: database,
-            delivery: input.delivery }) };
+          const detail = await deliveryDetail({ python, cli, db: database,
+            delivery: input.delivery });
+          if (pauseMs > 0) await sleep(pauseMs);
+          // Revalidate after the asynchronous read: a revoked membership must not leak
+          // the delivery diff or metadata.
+          if (!(await stillAllowed(info.room))) return { ok: false, errorCode: 'NOT_FOUND' };
+          return { ok: true, delivery: detail };
         } catch (error) {
           return { ok: false, errorCode: error.code || 'WORKTREE_UNAVAILABLE' };
         }
       }
       if (info.state !== 'open') return { ok: false, errorCode: 'DELIVERY_CLOSED' };
+      if (pauseMs > 0) await sleep(pauseMs);
+      if (!(await stillAllowed(info.room))) return { ok: false, errorCode: 'NOT_FOUND' };
       const result = await submitReview({ python, cli, db: database, profile,
         accessToken: s.pair.accessToken, delivery: input.delivery,
         decision: input.decision, note: input.note, expectCommit: input.expectCommit });
+      if (pauseMs > 0) await sleep(pauseMs);
+      if (!(await stillAllowed(info.room))) return { ok: false, errorCode: 'NOT_FOUND' };
       if (result?.ok === false) return result;
       return { ok: true, review: result };
     }

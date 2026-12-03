@@ -1570,6 +1570,7 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
     // real delivery show/diff data through the fixed worktree CLI; decisions use the
     // signed-in user's own account token in the Host (never exposed here).
     let worktreeButton = null, worktreeBusy = false, worktreeRoom = null;
+    const worktreeEscape = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
     const worktreeDecisionLabel = { rejected: '拒绝', needs_changes: '退修', accepted: '通过' };
     function ensureWorktreeButton() {
       if (worktreeButton) return worktreeButton;
@@ -1657,15 +1658,16 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
         if (!detail) return;
         const diff = detail.diff || {};
         const reviews = Array.isArray(detail.reviews) ? detail.reviews : [];
+        const esc = worktreeEscape;
         body.innerHTML =
           '<div data-worktree-meta style="font-size:12px;line-height:1.7;color:#333">' +
-          '<div>来源项目：<span data-worktree-project>' + String(detail.projectId || '') + '</span> · 群：' + String(detail.roomId || '') + '</div>' +
-          '<div>开发者：' + String(detail.developerName || detail.developerId || '') + ' · 分支：' + String(detail.branch || '') + '</div>' +
-          '<div>基线提交：<code>' + String(detail.baseCommit || '') + '</code> · 交付提交：<code data-worktree-head>' + String(detail.headCommit || '') + '</code></div>' +
-          '<div>状态：' + String(detail.state || '') + ' · 仓库：' + String(detail.repo || '') + '</div></div>' +
-          '<div data-worktree-stat style="font-size:12px;white-space:pre-wrap;background:#f6f8fa;padding:8px;border-radius:8px">' + String(diff.stat || '') + '</div>' +
-          '<pre data-worktree-diff style="max-height:320px;overflow:auto;background:#0d1117;color:#c9d1d9;padding:10px;border-radius:8px;font-size:12px;white-space:pre-wrap">' + String(diff.diff || '') + '</pre>' +
-          '<div data-worktree-reviews style="font-size:12px;white-space:pre-wrap">' + (reviews.length ? reviews.map((review) => worktreeDecisionLabel[review.decision] + ' · ' + review.reviewerName + ' · ' + review.note + ' · ' + review.createdAt).join('\n') : '尚无审阅记录') + '</div>' +
+          '<div>来源项目：<span data-worktree-project>' + esc(detail.projectId) + '</span> · 群：' + esc(detail.roomId) + '</div>' +
+          '<div>开发者：' + esc(detail.developerName || detail.developerId) + ' · 分支：' + esc(detail.branch) + '</div>' +
+          '<div>基线提交：<code>' + esc(detail.baseCommit) + '</code> · 交付提交：<code data-worktree-head>' + esc(detail.headCommit) + '</code></div>' +
+          '<div>状态：' + esc(detail.state) + ' · 仓库：' + esc(detail.repo) + '</div></div>' +
+          '<div data-worktree-stat style="font-size:12px;white-space:pre-wrap;background:#f6f8fa;padding:8px;border-radius:8px">' + esc(diff.stat) + '</div>' +
+          '<pre data-worktree-diff style="max-height:320px;overflow:auto;background:#0d1117;color:#c9d1d9;padding:10px;border-radius:8px;font-size:12px;white-space:pre-wrap">' + esc(diff.diff) + '</pre>' +
+          '<div data-worktree-reviews style="font-size:12px;white-space:pre-wrap">' + (reviews.length ? reviews.map((review) => worktreeDecisionLabel[review.decision] + ' · ' + esc(review.reviewerName) + ' · ' + esc(review.note) + ' · ' + esc(review.createdAt)).join('\n') : '尚无审阅记录') + '</div>' +
           '<textarea data-worktree-note placeholder="审阅说明（必填）" style="min-height:56px;border-radius:8px;border:1px solid #ccc;padding:8px;font-size:13px"></textarea>' +
           '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
           ['rejected', 'needs_changes', 'accepted'].map((decision) => '<button type="button" data-worktree-decision="' + decision + '" style="padding:7px 12px;border-radius:8px;border:1px solid #ccc;background:' + (decision === 'accepted' ? '#15803d' : decision === 'rejected' ? '#b91c1c' : '#b45309') + ';color:#fff">' + worktreeDecisionLabel[decision] + '</button>').join('') +

@@ -14,6 +14,30 @@ import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
 const DECISIONS = new Set(['accepted', 'needs_changes', 'rejected']);
+let exitCleanupInstalled = false;
+
+/** Remove token dirs left by dead Host processes; install a graceful-exit cleanup once. */
+export function cleanupStaleTokens(profile) {
+  const root = path.join(profile, 'original-web', 'worktree-tokens');
+  try {
+    fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+    for (const entry of fs.readdirSync(root)) {
+      if (entry === String(process.pid)) continue;
+      const pid = Number(entry);
+      if (!Number.isInteger(pid) || !fs.existsSync('/proc/' + pid)) {
+        fs.rmSync(path.join(root, entry), { recursive: true, force: true });
+      }
+    }
+    if (!exitCleanupInstalled) {
+      exitCleanupInstalled = true;
+      process.once('exit', () => {
+        try {
+          fs.rmSync(path.join(root, String(process.pid)), { recursive: true, force: true });
+        } catch { /* exiting */ }
+      });
+    }
+  } catch { /* cleanup is best-effort; the caller still has its own finally */ }
+}
 
 function baseEnv() {
   return Object.fromEntries(['PATH', 'HOME', 'LANG', 'LC_ALL', 'TZ', 'TMPDIR']
@@ -81,9 +105,11 @@ export async function submitReview({ python, cli, db, profile, accessToken, deli
   if (!text || text.length > 8000) return { ok: false, errorCode: 'INVALID_PARAMS' };
   if (typeof expectCommit !== 'string' || !/^[0-9a-f]{7,64}$/i.test(expectCommit))
     return { ok: false, errorCode: 'INVALID_PARAMS' };
-  const tokenDir = path.join(profile, 'original-web');
+  cleanupStaleTokens(profile);
+  const tokenRoot = path.join(profile, 'original-web', 'worktree-tokens');
+  const tokenDir = path.join(tokenRoot, String(process.pid));
   fs.mkdirSync(tokenDir, { recursive: true, mode: 0o700 });
-  const tokenFile = path.join(tokenDir, 'review-token-' + randomUUID() + '.tmp');
+  const tokenFile = path.join(tokenDir, randomUUID() + '.tmp');
   fs.writeFileSync(tokenFile, accessToken, { mode: 0o600 });
   try {
     return await runCli({ python, cli, db, env: baseEnv(),
@@ -93,5 +119,8 @@ export async function submitReview({ python, cli, db, profile, accessToken, deli
     return { ok: false, errorCode: error.code || 'REVIEW_FAILED' };
   } finally {
     try { fs.unlinkSync(tokenFile); } catch {}
+    try {
+      if (fs.readdirSync(tokenDir).length === 0) fs.rmdirSync(tokenDir);
+    } catch { /* a concurrent review may still own the dir */ }
   }
 }

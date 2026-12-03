@@ -42,3 +42,24 @@ Git 仓库；新增仅 `apps/host/src/selfhost-web-worktree.mjs`、Host 动作�
 `controller-review-03/followups-20261202/hourly-20261203-09-review/worktree-review-browser.json`
 及 `t20-*.png`、`worktree-web-setup.json`。未验：网页内合入（manager 授权不下放）；没有任何
 模型/任务执行变化。
+
+## 安全与发布收尾（turn 021）
+
+- **用户内容只作文本**：diff、路径、开发者名、审阅说明全部经 HTML 转义后再进入抽屉；浏览器用
+  `<img src=x onerror=…>` 形式的审阅说明验证，未执行脚本、按字面文本显示。
+- **异步权限复核**：show/diff 返回后、review 提交前后都重新读取当前账号可读的群；撤销群成员后
+  返回 `NOT_FOUND` 且不返回 diff/metadata；审阅等待期间撤权不会新增审阅。恢复权限后正例继续。
+- **临时认证材料**：审阅令牌放在 `profile/original-web/worktree-tokens/<host-pid>/` 下 0600
+  临时文件，finally 删除；Host 正常退出清理本 PID 目录，异常残留的已死 PID 目录在下一次
+  worktree 动作清理；失败的审阅同样不留令牌。
+- **Manager 边界与未提交保护**：reviewer 服务令牌 merge/abandon 均返回 `NOT_AUTHORIZED`；
+  manager 令牌与已接受审阅可真实快进合并。主分支相关未提交文件返回 `MAINLINE_DIRTY` 且保留
+  文件与 base；无关 staged/untracked 在合并后保留。第二个交付的未提交工作树 abandon 返回
+  `WORKTREE_DIRTY`，只有 `--discard` 才删除，主分支不受影响。Web 只做评审决定，不暴露
+  manager 令牌。
+- **测试失败退出码**：浏览器验收在失败时 `process.exit(1)`；本轮用一个缺少 setup 的运行确认
+  退出码为 1。
+
+证据（hourly-20261203-09-review）：`worktree-review-browser.json`、`worktree-security.json`、
+`worktree-manager.json`、`t21-browser.log`、`t21-security.log`、`t21-manager.log`、
+`t21-browser-failure.log`、`t20-*.png`。

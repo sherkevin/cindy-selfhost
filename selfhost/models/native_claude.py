@@ -673,7 +673,10 @@ class NativeClaudeEngine:
         create_state: bool,
     ) -> TurnResult:
         prompt = validate_prompt(prompt)
-        if effort is not None and effort not in {"minimal", "low", "medium", "high", "xhigh", "max", "ultra"}:
+        if effort is not None and (
+            not isinstance(effort, str)
+            or effort not in {"minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
+        ):
             raise EngineError("INVALID_ARGUMENT", "effort is invalid")
         granted_tools = validate_tools(tools)
         effective_timeout = _validate_number(timeout, "timeout", default=self.timeout)

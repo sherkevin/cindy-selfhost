@@ -37,17 +37,19 @@
 | `PROVIDER-SHARING.zh-CN.md` | 共享授权、预算口径、回执幂等、安全边界与上游复用/未验项。 |
 | `MODEL-CLOSURE-20261203.zh-CN.md` | M01/M02/M03/M04/M05/M08/S08 的完整通过/仍缺边界、真实/合成分类和证据索引。 |
 | `auxiliary_models.py` | M08 显式辅助模型链的 schema/effort 校验、同名规格/上下文投影、失败回退、最低强度适配和显式 one-shot 执行；无默认模型、无凭证输出。 |
-| `AUXILIARY-MODELS.zh-CN.md` | 辅助链入口、schema/effort、失败回退、最低强度适配、真实 one-shot 和 UI 边界。 |
+| `AUXILIARY-MODELS.zh-CN.md` | 辅助链入口、schema/effort、失败回退、最低强度适配、真实 one-shot 和 Web 页边界。 |
+| `model-health.html` / `model-health-page.mjs` | M08 原 Web 可见的模型信息/路由/健康页；独立模块，不改 task-ui 媒体/历史逻辑。 |
 | `provider-sharing.example.json` | 合成共享供应商配置（只含 credentialEnv 名字）。 |
 | `verify_model.py` | 操作员可直接运行的深度验证工具。默认做健康检查、真实工具动作、同会话续聊、本地错误路径和引擎检查。 |
 | `config.example.json` | 原生 Claude Code settings 模板；凭证只写 `${DEEPSEEK_API_KEY}` 引用，不含任何真实密钥。 |
 | `profile.example.json` | 私有 profile 模板（接口 v1）；默认模型与 `allowedModels` 精确固定到已授权 DeepSeek 模型。 |
 | `INTERFACE.zh-CN.md` | 稳定私有接口契约：配置、CLI、Python API、错误码、会话/状态和安全边界。 |
 | `../tests/model_preview_config.py` | 无网络的聚焦单元测试（34 项）。 |
-| `../tests/model_preview_engine.py` | 无网络的 profile/引擎/服务/CLI 测试（23 项）。 |
+| `../tests/model_preview_engine.py` | 无网络的 profile/引擎/服务/CLI 测试（25 项）。 |
 | `../tests/model_preview_operator.py` | 无网络的 operator launch/restart、严格 pin、隔离和 artifact 测试（18 项）。 |
 | `../tests/model_preview_metadata.py` | 无网络的 M08 优先级/身份/价格/健康/停用/CLI 测试（38 项）。 |
 | `../tests/model_preview_auxiliary.py` | M08 辅助链 schema/effort/同名规格/失败回退/最低强度/CLI 测试（10 项）。 |
+| `../tests/model_health_browser.mjs` | 真实 Chromium 打开原 Web `/models` 页，验证同名规格、健康、显式链失败回退和最低强度；无真实凭据输出。 |
 | `../tests/model_preview_local_models.py` | loopback 合成服务的 M04 发现/选择/快照/探针测试（38 项）。 |
 | `../tests/model_preview_usage_ledger.py` | S08 回执导入/查询/重复/价格变化/脱敏测试（20 项）。 |
 | `../tests/model_preview_provider_sharing.py` | M05/N09 授权、预算、撤销/到期、跨账号、并发、回执、本地 Runner 和远端帧契约测试（36 项）。 |
@@ -241,6 +243,6 @@ python selfhost/models/model_cli.py local probe \
 - M02：支持按模型编号切换和上游预设选型；**没有**实现多来源路由、余额耗尽切换、思考强度联动和计费核对。
 - M03：支持 BYOK/API Key 的隔离配置与验证；**没有**实现订阅账号池、登录验证、单独禁用和配额读取。
 - M04：新增显式 loopback 本地模型发现/精确选择/stale 快照/可选探针契约；`invocation` 为 OpenAI chat-completions，未接入原生 Claude 引擎（仅 Anthropic Messages 兼容本地服务才适用，本机无运行时）；**没有**实现 GUI 选择器、下载/安装/推荐、LAN 扫描或真实本地模型推理。
-- M08：元数据优先级/来源、同名身份、context/参考价、停用/健康/未知投影已覆盖；显式辅助模型链的失败回退、最低强度适配、真实 one-shot 和模型 CLI 入口已实际通过；Desktop 提示/冷却 UI、目录成员增删、真实 billing/账号 UI 仍未实现。
+- M08：元数据优先级/来源、同名身份、context/参考价、停用/健康/未知投影已覆盖；显式辅助模型链的失败回退、最低强度适配、真实 one-shot、模型 CLI 和原 Web `/models` 页已实际通过；Desktop 提示/冷却 UI、目录成员增删、真实 billing/账号 UI 仍未实现。
 - 操作员 `launch`/`restart` 已在 Linux 上用独立 CLI 进程验证；systemd/容器级守护、跨机器迁移和 Windows 未验。
 - 未验证 Windows/Android/完整安装包、真实 DeepSeek 官方端点（本机无 `DEEPSEEK_API_KEY`）以及 Codex/Pi 的真实付费/订阅模型。模型身份是 CLI 的 `modelUsage` 自报，不是供应商侧证明。

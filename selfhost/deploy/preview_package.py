@@ -116,7 +116,13 @@ V2_REQUIRED_FILES = REQUIRED_FILES + CONVERGENCE_REQUIRED_FILES
 DRAIN_REQUIRED_FILES = ("selfhost/models/provider_sharing_chat.py",)
 V3_REQUIRED_FILES = V2_REQUIRED_FILES + DRAIN_REQUIRED_FILES
 CLOSE_REQUIRED_FILES = ("apps/host/src/selfhost-web-worktree.mjs", "selfhost/models/provider_sharing_remote.py")
-CURRENT_REQUIRED_FILES = V3_REQUIRED_FILES + CLOSE_REQUIRED_FILES
+V4_REQUIRED_FILES = V3_REQUIRED_FILES + CLOSE_REQUIRED_FILES
+MODEL_UI_REQUIRED_FILES = (
+    "selfhost/deploy/model-health.html",
+    "selfhost/deploy/model-health-page.mjs",
+    "selfhost/models/auxiliary_models.py",
+)
+CURRENT_REQUIRED_FILES = V4_REQUIRED_FILES + MODEL_UI_REQUIRED_FILES
 LEGACY_REQUIRED_FILES = (
     "LICENSE", "NOTICE",
     "selfhost/deploy/preview-release.py",
@@ -133,10 +139,12 @@ def _required_files(manifest):
     contract = (manifest.get("runtime") or {}).get("requiredFilesVersion")
     version = str(manifest.get("version", ""))
     preview = re.match(r"^0\.1\.0-preview\.(\d+)(?:$|[.+-])", version)
-    if contract not in (None, 1, 2, 3, 4):
+    if contract not in (None, 1, 2, 3, 4, 5):
         raise PackageError("未知的运行文件清单版本")
-    if contract == 4 or (contract is None and preview and int(preview.group(1)) >= 6):
+    if contract == 5 or (contract is None and preview and int(preview.group(1)) >= 7):
         return CURRENT_REQUIRED_FILES
+    if contract == 4 or (contract is None and preview and int(preview.group(1)) >= 6):
+        return V4_REQUIRED_FILES
     if contract == 3 or (contract is None and preview and int(preview.group(1)) >= 5):
         return V3_REQUIRED_FILES
     if contract == 2 or (contract is None and preview and int(preview.group(1)) >= 4):
@@ -406,7 +414,7 @@ def _manifest(source, version, files, legacy=False):
             "python": "3.11+",
             "pythonPackages": "selfhost/chat/requirements.txt",
             "fallbackUi": True,
-            "requiredFilesVersion": 1 if legacy else 4,
+            "requiredFilesVersion": 1 if legacy else 5,
             "originalWebBundled": False,
             "originalWebRequires": [
                 "prebuilt apps/desktop/.vite/renderer/main_window/index.html",

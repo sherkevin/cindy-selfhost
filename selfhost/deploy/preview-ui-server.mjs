@@ -19,7 +19,14 @@ import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { groupAction } from '../../apps/host/src/selfhost-web-groups.mjs';
+import { MODEL_PAGE, modelCatalog, modelExecute, modelUiConfigured } from './model-health-page.mjs';
+let groupAction = null;
+try {
+  ({ groupAction } = await import('../../apps/host/src/selfhost-web-groups.mjs'));
+} catch {
+  // Sparse/selfhost-only checkouts may not contain the optional Host adapter;
+  // the dedicated model page remains usable and the chat routes fail closed.
+}
 
 const execFileAsync = promisify(execFile);
 
@@ -54,6 +61,17 @@ try {
     hotAddSocket: argument('--hot-add-socket', false),
     addPartnerScript: argument('--add-partner-script', false),
     python: argument('--python', false),
+    modelCatalog: argument('--model-catalog', false),
+    modelProviderModels: argument('--model-provider-models', false),
+    modelHealth: argument('--model-health', false),
+    modelDisabled: argument('--model-disabled', false),
+    modelConfigDir: argument('--model-config-dir', false),
+    modelProfile: argument('--model-profile', false),
+    modelChain: argument('--model-chain', false),
+    modelStateDir: argument('--model-state-dir', false),
+    modelRequestedEffort: argument('--model-requested-effort', false),
+    modelPython: argument('--model-python', false),
+    modelCli: argument('--model-cli', false),
   };
 } catch (error) {
   fail(error.message);
@@ -506,6 +524,44 @@ const server = createServer(async (request, response) => {
       return;
     }
     const url = new URL(request.url ?? '/', `http://${LOOPBACK}:${options.port}`);
+    if (request.method === 'GET' && url.pathname === '/models') {
+      response.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+        'x-frame-options': 'DENY',
+        'referrer-policy': 'no-referrer',
+        'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+      });
+      response.end(readFileSync(MODEL_PAGE));
+      return;
+    }
+    if (request.method === 'GET' && url.pathname === '/api/models/catalog') {
+      if (!authenticated(request)) {
+        send(response, 403, { ok: false, error: { code: 'PAIRED_REQUIRED' } });
+        return;
+      }
+      if (!modelUiConfigured(options)) {
+        send(response, 503, { ok: false, error: { code: 'MODEL_UI_UNAVAILABLE' } });
+        return;
+      }
+      send(response, 200, await modelCatalog(options));
+      return;
+    }
+    if (request.method === 'POST' && url.pathname === '/api/models/execute') {
+      if (!authenticated(request) || !sameOrigin(request)) {
+        send(response, 403, { ok: false, error: { code: 'PAIRED_SAME_ORIGIN_REQUIRED' } });
+        return;
+      }
+      if (!modelUiConfigured(options)) {
+        send(response, 503, { ok: false, error: { code: 'MODEL_UI_UNAVAILABLE' } });
+        return;
+      }
+      const body = await jsonBody(request, 16 * 1024);
+      const prompt = limitedText(body.prompt, 4000);
+      send(response, 200, await modelExecute(options, prompt));
+      return;
+    }
     if (request.method === 'GET' && url.pathname === '/api/health') {
       send(response, 200, {
         ok: true,
@@ -618,6 +674,10 @@ const server = createServer(async (request, response) => {
         else if (action === 'send') result = await realSend(args[0]);
         else result = { ok: true };
         send(response, 200, result);
+        return;
+      }
+      if (typeof groupAction !== 'function') {
+        send(response, 503, { ok: false, error: { code: 'WEB_ADAPTER_UNAVAILABLE' } });
         return;
       }
       send(response, 200, await groupAction(action, args, { id: account.actorId }, apiRequest));
@@ -736,7 +796,7 @@ const server = createServer(async (request, response) => {
   }
 });
 
-server.requestTimeout = 15_000;
+server.requestTimeout = 180_000;
 server.headersTimeout = 10_000;
 server.listen(options.port, LOOPBACK, () => {
   process.stdout.write(`cindy preview UI on http://${LOOPBACK}:${options.port} (fallback, Web group adapter)\n`);

@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>模型信息 · 路由 · 健康</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f5f6f8; --panel:#fff; --line:#d9dde4; --ink:#1d2530; --muted:#687384; --accent:#2f6fed; --warn:#8a4b00; --warnbg:#fff3d6; --ok:#1b6b35; --bad:#b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14181e; --panel:#1c222b; --line:#333d4b; --ink:#e8edf4; --muted:#9aa7b8; --accent:#7aa2ff; --warn:#ffd79a; --warnbg:#3a2c12; --ok:#8ce0a0; --bad:#ffb4ab; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,"Segoe UI","Noto Sans SC",sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:12px 18px; border-bottom:1px solid var(--line); background:var(--panel); display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; }
+  a.badge, .badge { font-size:12px; border:1px solid var(--line); border-radius:999px; padding:3px 9px; color:var(--muted); text-decoration:none; }
+  main { padding:14px 18px 24px; max-width:1200px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:12px; }
+  h2 { font-size:14px; margin:0 0 8px; }
+  .muted { color:var(--muted); font-size:12px; }
+  .rows { width:100%; border-collapse:collapse; }
+  .rows th, .rows td { text-align:left; padding:7px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+  .rows th { color:var(--muted); font-weight:600; font-size:12px; }
+  .identity { font-family:ui-monospace,SFMono-Regular,monospace; font-size:12px; overflow-wrap:anywhere; }
+  .health-available { color:var(--ok); } .health-unavailable { color:var(--bad); } .health-unknown { color:var(--warn); }
+  .chip { display:inline-block; border:1px solid var(--line); border-radius:999px; padding:1px 7px; margin:1px 3px 1px 0; font-size:11.5px; }
+  .chain { margin:0; padding-left:18px; }
+  .chain li { margin:4px 0; }
+  textarea { width:100%; min-height:58px; border:1px solid var(--line); border-radius:7px; padding:7px 8px; background:var(--bg); color:var(--ink); font:inherit; }
+  button { border:1px solid var(--line); border-radius:7px; padding:6px 10px; background:var(--panel); color:var(--ink); font:inherit; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button:disabled { opacity:.45; cursor:default; }
+  .result { white-space:pre-wrap; overflow-wrap:anywhere; background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:9px; min-height:40px; }
+  .attempt { border:1px solid var(--line); border-radius:7px; padding:6px 8px; margin:5px 0; }
+  .attempt.failed { color:var(--bad); } .attempt.used { color:var(--ok); }
+  .error { color:var(--bad); min-height:18px; font-size:12.5px; margin:8px 0; }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>模型信息 · 路由 · 健康</h1>
+  <span class="badge">M08 · 原版模型入口</span>
+  <a class="badge" href="/">返回主页面</a>
+  <span class="muted" id="status">加载中…</span>
+</header>
+<main>
+  <section class="panel" id="login-required" hidden>
+    <h2>需要登录</h2>
+    <p class="muted">请在主页面使用本次配对码登录，再回到本页查看模型信息与执行显式辅助链。</p>
+    <a href="/">返回登录</a>
+  </section>
+  <section class="panel" id="catalog-panel" hidden>
+    <h2>模型目录与规格来源</h2>
+    <div class="muted" id="catalog-summary"></div>
+    <table class="rows">
+      <thead><tr><th>模型身份</th><th>规格</th><th>上下文 / 输出</th><th>可用档位</th><th>健康</th><th>来源</th></tr></thead>
+      <tbody id="model-catalog"></tbody>
+    </table>
+  </section>
+  <section class="panel" id="chain-panel" hidden>
+    <h2>显式辅助模型链</h2>
+    <div class="muted">顺序固定；第一个真实失败后才会尝试下一个，全部失败不会调用默认付费模型。</div>
+    <ol class="chain" id="chain-list"></ol>
+    <div class="row"><textarea id="prompt" data-testid="model-prompt">Reply with exactly M08_UI_OK and nothing else.</textarea></div>
+    <div class="row"><button class="primary" id="execute" data-testid="model-execute">执行一次</button><span class="muted" id="execute-state"></span></div>
+    <div class="error" id="model-error"></div>
+    <div id="execute-result" data-testid="model-result" class="result" hidden></div>
+    <div id="attempts" data-testid="model-attempts"></div>
+    <div class="muted" id="selected-effort" data-testid="selected-effort"></div>
+  </section>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const state = { catalog: null, chain: [] };
+  function text(value) { return String(value ?? ''); }
+  function chip(value) { const span = document.createElement('span'); span.className = 'chip'; span.textContent = text(value); return span; }
+  async function getJson(url) {
+    const response = await fetch(url, { credentials: 'same-origin', redirect: 'error' });
+    let value = null;
+    try { value = await response.json(); } catch { value = null; }
+    if (response.status === 401 || response.status === 403) {
+      $('login-required').hidden = false; $('catalog-panel').hidden = true; $('chain-panel').hidden = true;
+      return null;
+    }
+    if (!response.ok) throw new Error(value?.error?.code || 'REQUEST_FAILED');
+    return value;
+  }
+  function render() {
+    const models = state.catalog?.catalog?.models || [];
+    $('catalog-summary').textContent = `${models.length} 个模型条目；目录状态 ${state.catalog?.catalog?.catalog?.state || 'unknown'}；同名模型按 provider:model 保留独立规格。`;
+    const tbody = $('model-catalog'); tbody.replaceChildren();
+    for (const model of models) {
+      const tr = document.createElement('tr'); tr.dataset.testid = 'model-row'; tr.dataset.identity = text(model.identity);
+      const identity = document.createElement('td'); identity.className = 'identity'; identity.textContent = text(model.identity);
+      const spec = document.createElement('td'); spec.textContent = `${text(model.providerName || model.providerId)} · ${text(model.name || model.modelId)}`;
+      const limits = document.createElement('td'); limits.textContent = `${text(model.contextWindow ?? 'unknown')} / ${text(model.maxOutputTokens ?? 'unknown')}`;
+      const efforts = document.createElement('td'); for (const effort of model.efforts || []) efforts.appendChild(chip(effort)); if (!model.efforts?.length) efforts.textContent = '无可调档';
+      const health = document.createElement('td'); health.dataset.testid = 'model-health'; health.className = 'health-' + text(model.health?.state || 'unknown'); health.textContent = `${text(model.health?.state || 'unknown')} · ${text(model.health?.category || 'unobserved')}`;
+      const source = document.createElement('td'); source.className = 'muted'; source.textContent = `context:${text(model.contextWindowSource)} efforts:${text(model.effortsSource)}`;
+      tr.append(identity, spec, limits, efforts, health, source); tbody.appendChild(tr);
+    }
+    const list = $('chain-list'); list.replaceChildren();
+    for (const item of state.chain) {
+      const li = document.createElement('li'); li.dataset.testid = 'chain-item';
+      li.textContent = `${text(item.providerId)}:${text(item.model)}${item.effort ? ' · ' + item.effort : ''}`; list.appendChild(li);
+    }
+    $('catalog-panel').hidden = false; $('chain-panel').hidden = false; $('status').textContent = '已加载';
+  }
+  async function load() {
+    try {
+      const payload = await getJson('/api/models/catalog');
+      if (!payload) return;
+      state.catalog = payload; state.chain = payload.chain || []; render();
+    } catch (error) { $('status').textContent = '加载失败'; $('model-error').textContent = String(error.message || error); }
+  }
+  $('execute').addEventListener('click', async () => {
+    const prompt = $('prompt').value;
+    $('execute').disabled = true; $('execute-state').textContent = '执行中…'; $('model-error').textContent = '';
+    $('execute-result').hidden = true; $('attempts').replaceChildren(); $('selected-effort').textContent = '';
+    try {
+      const response = await fetch('/api/models/execute', { method: 'POST', credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt }), redirect: 'error' });
+      let payload = null; try { payload = await response.json(); } catch { payload = null; }
+      if (!response.ok || !payload?.ok) throw new Error(payload?.error?.code || 'EXECUTION_FAILED');
+      const route = payload.route || {};
+      $('selected-effort').textContent = `选中 ${route.identity || ''} · effort=${route.effort || 'none'} · ${route.effortAdaptation?.reason || ''}`;
+      const attempts = $('attempts'); attempts.replaceChildren();
+      for (const attempt of payload.attempts || []) {
+        const div = document.createElement('div'); div.className = 'attempt ' + (attempt.state || ''); div.dataset.testid = 'attempt';
+        div.textContent = `${attempt.index}: ${attempt.identity} → ${attempt.state}${attempt.errorCode ? ' · ' + attempt.errorCode : ''}`; attempts.appendChild(div);
+      }
+      $('execute-result').hidden = false;
+      $('execute-result').textContent = `结果：${payload.execution?.text ?? '(empty)'}\n成本 USD：${payload.execution?.costUsd ?? 'unknown'}\n会话：${payload.execution?.sessionId ?? 'none'}`;
+      $('execute-state').textContent = '完成';
+    } catch (error) {
+      $('model-error').textContent = String(error.message || error); $('execute-state').textContent = '失败';
+    } finally { $('execute').disabled = false; }
+  });
+  load();
+})();
+</script>
+</body>
+</html>

@@ -1225,7 +1225,10 @@ def start_ui(home, config, base, record, args):
             )
         return {"enabled": False, "running": False, "fallback": False,
                 "reason": "未找到 Node 18+；只启动了后端。用 --no-ui 可显式关闭界面尝试。"}
+    model_page = ROOT / "selfhost" / "deploy" / "model-health.html"
+    model_page_module = ROOT / "selfhost" / "deploy" / "model-health-page.mjs"
     for path, label in ((UI_SERVER, "preview-ui-server.mjs"), (UI_PAGE, "preview-ui.html"),
+                        (model_page, "model-health.html"), (model_page_module, "model-health-page.mjs"),
                         (WEB_ADAPTER, "selfhost-web-groups.mjs")):
         if not path.is_file():
             raise PreviewError(f"缺少浏览器后备界面文件：{path}（{label}）")

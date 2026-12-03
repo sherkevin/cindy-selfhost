@@ -315,6 +315,16 @@ class EngineTests(unittest.TestCase):
         self.assertNotIn("provider.invalid", route)
         self.assertIn("baseUrlSha256", route)
 
+    def test_effort_list_and_invalid_values_are_structured(self) -> None:
+        runner = _ok_runner()
+        engine = nc.NativeClaudeEngine(binary=self.binary, runner=runner)
+        for bad in ([], ["low"], "invalid", 4, True):
+            with self.subTest(bad=bad):
+                with self.assertRaises(nc.EngineError) as caught:
+                    engine.start(self.config, "hello", state_dir=self.state_dir, effort=bad)
+                self.assertEqual(caught.exception.code, "INVALID_ARGUMENT")
+        self.assertEqual(runner.calls, [])
+
     def test_resume_uses_same_session_and_transcript(self) -> None:
         start_runner = _ok_runner(text="SAVED")
         engine = nc.NativeClaudeEngine(binary=self.binary, runner=start_runner)
@@ -502,6 +512,15 @@ class ServiceTests(unittest.TestCase):
         )
         self.assertEqual(resumed["result"]["sessionId"], session)
         self.assertNotIn(SECRET, json.dumps(resumed))
+
+    def test_service_effort_list_is_structured(self) -> None:
+        engine = nc.NativeClaudeEngine(binary=self.binary, runner=_ok_runner())
+        service = ModelService(self.config_dir, engine=engine, environ={"UNIT_TOKEN": SECRET})
+        for bad in ([], ["low"], "invalid"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(nc.EngineError) as caught:
+                    service.start("deepseek-preview", "hello", state_dir=self.state_dir, effort=bad)
+                self.assertEqual(caught.exception.code, "INVALID_ARGUMENT")
 
     def test_service_errors_are_explicit(self) -> None:
         service = ModelService(self.config_dir, environ={"UNIT_TOKEN": SECRET})

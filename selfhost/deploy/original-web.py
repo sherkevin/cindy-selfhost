@@ -667,9 +667,10 @@ def _command_start_locked(args):
                     **({"CINDY_WORKTREE_TEST_PAUSE_MS": os.environ["CINDY_WORKTREE_TEST_PAUSE_MS"]}
                        if os.environ.get("CINDY_WORKTREE_TEST_PAUSE_MS") else {}),
                     "NODE_EXTRA_CA_CERTS": str(host_ca)}
+        host_entry = os.environ.get("CINDY_SELFHOST_HOST_ENTRY") or "apps/host/src/main.ts"
         host = spawn_detached([node, "--import", "tsx",
                                "--import", "./apps/host/src/loaders/register-raw.mjs",
-                               "apps/host/src/main.ts", "serve"],
+                               host_entry, "serve"],
                               cwd=repo, env=host_env, log_path=logs / "host.log")
         record(host, "host")
         # Cold TypeScript imports on shared storage can outlast four minutes.

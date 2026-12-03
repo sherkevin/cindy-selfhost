@@ -1874,7 +1874,14 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
           await flushInboxQueue();
           const result = await call('taskInboxList', [{ accountId }]);
           if (!result?.ok || inboxOwner() !== accountId) return [];
-          const rows = result.tasks;
+          let rows = result.tasks;
+          try {
+            const tags = await call('taskTagsExecute', [{ action: 'get', sessionIds: rows.map(row => row.id) }]);
+            if (tags?.ok) {
+              const byId = new Map((tags.sessions || []).map(row => [row.sessionId, row.tags]));
+              rows = rows.map(row => ({ ...row, tags: byId.get(row.id) || [] }));
+            }
+          } catch { /* tags are optional decoration */ }
           try { localStorage.setItem(cacheKey(accountId), JSON.stringify(rows)); } catch {}
           return overlayPending(rows, accountId);
         } catch (error) {
@@ -1895,6 +1902,70 @@ import { installAnalyticsRegionGuard } from './analytics-region-guard.js';
       'localDb.sessions.restoreIfArchived':(args)=>patchWebTask(args?.[0],
         {status:'active',archivedAt:null,snoozedUntil:null,snoozedAt:null}),
       'localDb.sessions.touchUserSend':async()=>{},
+      // Project settings and task tags are stored on the self-hosted Host profile,
+      // scoped to the signed-in account. The original renderer consumes these routes.
+      'localDb.recentWorkdirs.list': async () => {
+        const result = await call('projectInfoSnapshot');
+        if (!result?.ok) return [];
+        const now = new Date().toISOString();
+        const seen = new Set();
+        const out = [];
+        for (const [projectKey, rows] of Object.entries(result.directories || {})) {
+          const primary = Array.isArray(rows) ? rows[0]?.path : null;
+          if (!primary || seen.has(primary)) continue;
+          const alias = (result.aliases || []).find(row => row.projectKey === projectKey)?.alias || null;
+          seen.add(primary);
+          out.push({ path: primary, lastUsedAt: now, exists: true,
+            knownAgentKinds: ['cc'], ...(alias ? { projectKey, displayName: alias } : {}) });
+        }
+        return out;
+      },
+      'localDb.projectAliases.snapshot': async () => {
+        const result = await call('projectInfoSnapshot');
+        if (!result?.ok) throw Object.assign(new Error(result?.errorCode || 'PROJECT_INFO_FAILED'), { code: result?.errorCode });
+        const { ok, ...snapshot } = result;
+        return snapshot;
+      },
+      'localDb.projectAliases.list': async () => {
+        const result = await call('projectAliasList');
+        if (!result?.ok) throw Object.assign(new Error(result?.errorCode || 'PROJECT_ALIAS_FAILED'), { code: result?.errorCode });
+        return result.aliases || [];
+      },
+      'localDb.projectAliases.set': async (args) => {
+        const result = await call('projectAliasSet', [args?.[0] || {}]);
+        if (!result?.ok) throw Object.assign(new Error(result?.errorCode || 'PROJECT_ALIAS_FAILED'), { code: result?.errorCode });
+        emit('localDb.projectAliases.onChanged');
+        return result.alias;
+      },
+      'localDb.projectAliases.delete': async (args) => {
+        const result = await call('projectAliasDelete', [{ projectKey: args?.[0] }]);
+        if (!result?.ok) throw Object.assign(new Error(result?.errorCode || 'PROJECT_ALIAS_FAILED'), { code: result?.errorCode });
+        emit('localDb.projectAliases.onChanged');
+      },
+      'localDb.projectAliases.updateInfo': async (args) => {
+        const result = await call('projectInfoUpdate', [args?.[0] || {}]);
+        if (!result?.ok) throw Object.assign(new Error(`[${result?.errorCode || 'PROJECT_UPDATE_FAILED'}] project update failed`), { code: result?.errorCode || 'PROJECT_UPDATE_FAILED' });
+        emit('localDb.projectAliases.onChanged');
+        if (result.createdRoomId) emit('maker.onBotGroupChanged', { groupId: result.createdRoomId, change: 'created' });
+        const { ok, ...snapshot } = result;
+        return snapshot;
+      },
+      'localDb.projectAliases.autoIcon': async (args) => {
+        const result = await call('projectAutoIcon', [args?.[0] || {}]);
+        return result?.result ?? null;
+      },
+      'localDb.projectAliases.iconImage': async (args) => {
+        const result = await call('projectIconImage', [args?.[0] || {}]);
+        return result?.result ?? null;
+      },
+      'localDb.taskTags.execute': async (args) => {
+        const result = await call('taskTagsExecute', [args?.[0] || {}]);
+        if (!result?.ok) throw Object.assign(new Error(`[${result?.errorCode || 'TASK_TAG_FAILED'}] task tag failed`), { code: result?.errorCode || 'TASK_TAG_FAILED' });
+        const { ok, ...payload } = result;
+        emit('localDb.taskTags.onChanged', { tags: payload.tags || [] }, ownerStamp());
+        for (const session of payload.sessions || []) emit('localDb.sessions.onPatched', { sessionId: session.sessionId, patch: { tags: session.tags } });
+        return payload;
+      },
       // History, search and the portable Web task package. The original search box,
       // export dialog and share-import wizard drive these entries; nothing grants access.
       'localDb.conversations.search': async (args) => {

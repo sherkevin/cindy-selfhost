@@ -1,5 +1,6 @@
 import WebSocket from 'ws';
 import { createHash, randomUUID } from 'node:crypto';
+import path from 'node:path';
 import { CindyAuthClient } from '@cindy/auth-client';
 import { mapMembershipToAuthUser } from '../../desktop/src/shared/authUser.ts';
 import fs from 'node:fs';
@@ -10,6 +11,12 @@ import { accountState, applyPatch, buildTasks, parseTaskId, rememberOperation, s
 import { buildExportPackage, buildSearchResponse, validateImportPackage } from './selfhost-web-history.mjs';
 import { runImport } from './selfhost-web-import.mjs';
 import { cleanupStaleTokens, deliveryDetail, deliveryRoom, listDeliveries, submitReview } from './selfhost-web-worktree.mjs';
+import {
+  createProjectRecord, deleteProjectAlias, ensureRoomProject, listProjectAliases,
+  loadProjectStore, projectForRoom, projectInfoSnapshot, selfhostProjectRoot,
+  setProjectAlias, updateProjectInfo,
+} from './selfhost-web-projects.mjs';
+import { executeTaskTags } from './selfhost-web-tags.mjs';
 
 let inboxTail = Promise.resolve();
 let importTail = Promise.resolve();
@@ -47,6 +54,34 @@ function withInboxLock(run) {
   const job = inboxTail.then(run, run);
   inboxTail = job.catch(() => {});
   return job;
+}
+
+function projectStoreFor(accountId) {
+  const profile = process.env.CINDY_SELFHOST_PROFILE_DIR;
+  if (!profile) throw new Error('PROJECT_STORE_UNAVAILABLE');
+  return loadProjectStore(profile, accountId);
+}
+
+function ensureProjects(store, groups) {
+  for (const room of Array.isArray(groups) ? groups : []) {
+    if (room && typeof room.id === 'string') ensureRoomProject(store, room.id, String(room.name || 'Project'));
+  }
+  return new Map((Array.isArray(groups) ? groups : []).map((room) => [room.id, projectForRoom(store, room.id)]));
+}
+
+async function roomsForProjectStore(request) {
+  const rooms = [];
+  let after = '';
+  for (;;) {
+    const page = await request('/v1/conversations?limit=100&after=' + encodeURIComponent(after));
+    if (!Array.isArray(page)) break;
+    rooms.push(...page);
+    if (page.length < 100) break;
+    const next = page.at(-1)?.id;
+    if (!next || next === after) break;
+    after = next;
+  }
+  return rooms;
 }
 
 let grantDbPromise;
@@ -239,7 +274,9 @@ export function createSelfhostWeb(
       const groups = listed.groups || [];
       const state = readInboxState();
       const account = accountState(state, accountId);
-      const rows = buildTasks({ groups, accountId,
+      const projectStore = projectStoreFor(accountId);
+      const projects = ensureProjects(projectStore, groups);
+      const rows = buildTasks({ groups, accountId, projects,
                                 approvedModel: process.env.CINDY_SELFHOST_APPROVED_MODEL || '',
                                 state: account });
       if (action === 'taskSearch') {
@@ -358,6 +395,71 @@ export function createSelfhostWeb(
         }
       });
     }
+    if (action === 'projectInfoSnapshot' || action === 'projectInfoUpdate'
+        || action === 'projectAliasList' || action === 'projectAliasSet' || action === 'projectAliasDelete'
+        || action === 'projectAutoIcon' || action === 'projectIconImage' || action === 'taskTagsExecute') {
+      const accountId = s.pair.membership.id;
+      const input = args?.[0] || {};
+      const profile = process.env.CINDY_SELFHOST_PROFILE_DIR;
+      if (!profile) return { ok: false, errorCode: 'PROJECT_STORE_UNAVAILABLE' };
+      if (action === 'taskTagsExecute') {
+        try { return { ok: true, ...executeTaskTags(profile, accountId, input) }; }
+        catch (error) { return { ok: false, errorCode: String(error?.message || 'TASK_TAG_FAILED') }; }
+      }
+      const store = projectStoreFor(accountId);
+      const rooms = await roomsForProjectStore(request);
+      ensureProjects(store, rooms);
+      if (action === 'projectInfoSnapshot') {
+        return { ok: true, ...projectInfoSnapshot(store, accountId, 1) };
+      }
+      if (action === 'projectAliasList') {
+        return { ok: true, aliases: listProjectAliases(store) };
+      }
+      if (action === 'projectAliasSet') {
+        try { return { ok: true, alias: setProjectAlias(store, input.projectKey, input.alias) }; }
+        catch (error) { return { ok: false, errorCode: String(error?.message || 'PROJECT_ALIAS_FAILED') }; }
+      }
+      if (action === 'projectAliasDelete') {
+        try { return { ok: true, ...deleteProjectAlias(store, input.projectKey) }; }
+        catch (error) { return { ok: false, errorCode: String(error?.message || 'PROJECT_ALIAS_FAILED') }; }
+      }
+      if (action === 'projectAutoIcon') return { ok: true, result: null };
+      if (action === 'projectIconImage') return { ok: true, result: null };
+      if (action === 'projectInfoUpdate') {
+        if (input.ownerStamp && input.ownerStamp.dataOwnerId !== accountId)
+          return { ok: false, errorCode: 'ACCOUNT_CHANGED' };
+        try {
+          if (input.create) {
+            const requested = input?.value?.directories?.[0]?.path;
+            let directory = typeof requested === 'string' && path.isAbsolute(requested)
+              ? requested : '';
+            if (!directory) {
+              const name = typeof input?.value?.name === 'string' && input.value.name.trim()
+                ? input.value.name.trim() : 'project';
+              directory = path.join(selfhostProjectRoot(profile),
+                name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40)
+                + '-' + randomUUID().slice(0, 8));
+            }
+            fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+            const actors = await request('/v1/actors');
+            const bot = Array.isArray(actors) ? actors.find((actor) => actor.kind === 'bot') : null;
+            if (!bot) return { ok: false, errorCode: 'PROJECT_NO_BOT' };
+            const roomName = typeof input?.value?.name === 'string' && input.value.name.trim()
+              ? input.value.name.trim() : path.basename(directory);
+            const room = await request('/v1/conversations', 'POST', {
+              kind: 'group', operationId: 'web-project:' + randomUUID(),
+              name: roomName.slice(0, 100), participants: [bot.id],
+            });
+            const project = createProjectRecord(store, room.id, roomName, directory, input.value || {});
+            return { ok: true, ...projectInfoSnapshot(store, accountId, 1),
+              createdProjectKey: project.projectKey, createdRoomId: room.id };
+          }
+          return { ok: true, ...updateProjectInfo(store, input, accountId) };
+        } catch (error) {
+          return { ok: false, errorCode: String(error?.message || 'PROJECT_UPDATE_FAILED') };
+        }
+      }
+    }
     if (action === 'worktreeList' || action === 'worktreeDetail' || action === 'worktreeReview') {
       const cli = process.env.CINDY_SELFHOST_WORKTREE_CLI;
       const python = process.env.CINDY_SELFHOST_PYTHON;
@@ -420,7 +522,9 @@ export function createSelfhostWeb(
         if (!listed.ok) return listed;
         const state = readInboxState();
         const account = accountState(state, accountId);
-        return { ok: true, tasks: buildTasks({ groups: listed.groups || [], accountId,
+        const projectStore = projectStoreFor(accountId);
+        const projects = ensureProjects(projectStore, listed.groups || []);
+        return { ok: true, tasks: buildTasks({ groups: listed.groups || [], accountId, projects,
                                               approvedModel, state: account }) };
       }
       const parsed = parseTaskId(input.taskId);
@@ -433,7 +537,9 @@ export function createSelfhostWeb(
         const listed = await groupAction('groups', [], s.pair.membership, request);
         if (!matchesAccount()) return { ok: false, errorCode: 'ACCOUNT_CHANGED' };
         if (!listed.ok) return listed;
-        const before = buildTasks({ groups: listed.groups || [], accountId, approvedModel,
+        const projectStore = projectStoreFor(accountId);
+        const projects = ensureProjects(projectStore, listed.groups || []);
+        const before = buildTasks({ groups: listed.groups || [], accountId, projects, approvedModel,
                                     state: account });
         const task = before.find((row) => row.id === input.taskId) || null;
         if (!task) return { ok: false, errorCode: 'NOT_FOUND' };
@@ -447,7 +553,7 @@ export function createSelfhostWeb(
           });
           writeInboxState(state);
         }
-        const after = buildTasks({ groups: listed.groups || [], accountId, approvedModel,
+        const after = buildTasks({ groups: listed.groups || [], accountId, projects, approvedModel,
                                    state: account });
         const current = after.find((row) => row.id === input.taskId)
           || { ...task, ...(account.tasks[input.taskId] || {}) };

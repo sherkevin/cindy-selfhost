@@ -44,21 +44,22 @@ function planPreview(plan) {
   return [plan.status, label, current?.task, notes].filter(Boolean).join(' · ');
 }
 
-export function sessionRow({ plan, room, accountId, approvedModel, state, now }) {
+export function sessionRow({ plan, room, accountId, approvedModel, state, now, project }) {
   const id = taskIdFor(room.id, plan.id);
   const meta = state?.tasks?.[id] || {};
   const updatedAt = Number.isFinite(plan.updatedAt) ? plan.updatedAt : now;
   const createdAt = Number.isFinite(plan.createdAt) ? plan.createdAt : updatedAt;
+  const directory = project?.directory ?? null;
   return {
     id,
     userId: accountId,
     title: meta.title || planTitle(plan),
     preview: planPreview(plan),
-    workingDir: null,
-    projectDir: null,
-    projectKey: 'selfhost:' + room.id,
-    projectName: room.name,
-    workspaceKind: 'dialogue',
+    workingDir: directory,
+    projectDir: directory,
+    projectKey: project?.projectKey ?? 'selfhost:' + room.id,
+    projectName: project?.alias || project?.name || room.name,
+    workspaceKind: directory ? 'project' : 'dialogue',
     model: approvedModel || 'selfhost',
     effort: 'high',
     permissionMode: 'ask',
@@ -71,7 +72,7 @@ export function sessionRow({ plan, room, accountId, approvedModel, state, now })
     fastMode: false,
     clearedAt: null,
     pinnedAt: typeof meta.pinnedAt === 'string' ? meta.pinnedAt : null,
-    userSendAt: null,
+    userSendAt: new Date(updatedAt).toISOString(),
     agentKind: 'cc',
     source: 'selfhost',
     orcaRole: null,
@@ -97,7 +98,7 @@ export function sessionRow({ plan, room, accountId, approvedModel, state, now })
   };
 }
 
-export function buildTasks({ groups, accountId, approvedModel, state, now = Date.now() }) {
+export function buildTasks({ groups, accountId, approvedModel, state, projects = new Map(), now = Date.now() }) {
   const tasks = [];
   const seen = new Set();
   const allowedRooms = new Set();
@@ -107,7 +108,8 @@ export function buildTasks({ groups, accountId, approvedModel, state, now = Date
     for (const plan of plans) {
       // Only the plan's own request/steps/note_message_ids are progress. An unrelated
       // room message is never attributed to a task, even when the room has one plan.
-      const row = sessionRow({ plan, room, accountId, approvedModel, state, now });
+      const row = sessionRow({ plan, room, accountId, approvedModel, state,
+        project: projects.get(room.id), now });
       tasks.push(row);
       seen.add(row.id);
     }
@@ -117,14 +119,18 @@ export function buildTasks({ groups, accountId, approvedModel, state, now = Date
     if (seen.has(id) || meta.status !== 'archived') continue;
     const parsed = parseTaskId(id);
     if (!parsed || !allowedRooms.has(parsed.roomId)) continue;
+    const project = projects.get(parsed.roomId);
     tasks.push({
       id, userId: accountId, title: meta.title || '任务', preview: meta.preview || '',
-      workingDir: null, projectDir: null, projectKey: 'selfhost:' + parsed.roomId,
-      projectName: meta.roomName || '', workspaceKind: 'dialogue',
+      workingDir: project?.directory ?? null, projectDir: project?.directory ?? null,
+      projectKey: project?.projectKey ?? 'selfhost:' + parsed.roomId,
+      projectName: project?.alias || project?.name || meta.roomName || '',
+      workspaceKind: project?.directory ? 'project' : 'dialogue',
       model: approvedModel || 'selfhost', effort: 'high', permissionMode: 'ask',
       status: 'archived', sdkSessionId: null, totalTokenUsage: 0, totalCostUsd: 0,
       contextTokens: 0, contextWindow: 0, fastMode: false, clearedAt: null,
-      pinnedAt: typeof meta.pinnedAt === 'string' ? meta.pinnedAt : null, userSendAt: null,
+      pinnedAt: typeof meta.pinnedAt === 'string' ? meta.pinnedAt : null,
+      userSendAt: meta.updatedAt || meta.createdAt || new Date(now).toISOString(),
       agentKind: 'cc', source: 'selfhost', orcaRole: null, parentSessionId: null,
       forkedAtMessageId: null, worktreePath: null, usedProjectContext: false, extraDirs: [],
       createdAt: meta.createdAt || new Date(now).toISOString(),

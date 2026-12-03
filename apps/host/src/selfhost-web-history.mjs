@@ -145,8 +145,17 @@ export function buildExportPackage({ task, group, exportedAt = new Date().toISOS
       role: message.id === sourceId ? 'source'
         : noteIds.has(message.id) ? 'note'
           : resultIds.has(message.id) ? 'result' : 'plan',
+      attachments: (Array.isArray(message.attachments) ? message.attachments : [])
+        .filter((attachment) => attachment && typeof attachment.id === 'string')
+        .map((attachment) => ({
+          mediaId: attachment.id,
+          name: typeof attachment.name === 'string' ? attachment.name : 'attachment',
+          mimeType: typeof attachment.mimeType === 'string' ? attachment.mimeType : 'application/octet-stream',
+          category: typeof attachment.category === 'string' ? attachment.category : 'file',
+          size: Number.isSafeInteger(attachment.size) ? attachment.size : 0,
+        })),
     }))
-    .filter((message) => message.text);
+    .filter((message) => message.text || message.attachments.length > 0);
   const steps = (Array.isArray(plan.steps) ? plan.steps : []).map((step) => ({
     position: step.position,
     botName: step.botName || '',
@@ -182,11 +191,34 @@ export function validateImportPackage(value) {
   if (!Array.isArray(value.messages) || value.messages.length > MAX_MESSAGES) return 'INVALID_PACKAGE';
   for (const message of value.messages) {
     if (!message || typeof message !== 'object' || typeof message.text !== 'string'
-        || !message.text || message.text.length > MAX_TEXT) return 'INVALID_PACKAGE';
+        || message.text.length > MAX_TEXT) return 'INVALID_PACKAGE';
     if (!['user', 'assistant', 'system'].includes(message.authorKind)) return 'INVALID_PACKAGE';
     if (typeof message.authorName !== 'string' || message.authorName.length > 200) return 'INVALID_PACKAGE';
     if (message.role !== undefined && !['source', 'note', 'result', 'plan'].includes(message.role)) return 'INVALID_PACKAGE';
     if (message.seq !== undefined && (!Number.isInteger(message.seq) || message.seq < 0)) return 'INVALID_PACKAGE';
+    const attachments = message.attachments === undefined ? [] : message.attachments;
+    if (!Array.isArray(attachments) || attachments.length > 20) return 'INVALID_PACKAGE';
+    let bytes = 0;
+    for (const attachment of attachments) {
+      if (!attachment || typeof attachment !== 'object' || Array.isArray(attachment)) return 'INVALID_PACKAGE';
+      if (!['mediaId', 'name', 'mimeType', 'category', 'size', 'data'].every(
+        (key) => attachment[key] !== undefined)) return 'INVALID_PACKAGE';
+      if (typeof attachment.mediaId !== 'string' || !/^[0-9a-f-]{36}$/i.test(attachment.mediaId))
+        return 'INVALID_PACKAGE';
+      if (typeof attachment.name !== 'string' || !attachment.name || attachment.name.length > 255)
+        return 'INVALID_PACKAGE';
+      if (typeof attachment.mimeType !== 'string' || !attachment.mimeType
+          || attachment.mimeType.length > 255) return 'INVALID_PACKAGE';
+      if (!['image', 'pdf', 'text', 'office', 'file'].includes(attachment.category))
+        return 'INVALID_PACKAGE';
+      if (!Number.isInteger(attachment.size) || attachment.size < 0
+          || attachment.size > 100 * 1024 * 1024) return 'INVALID_PACKAGE';
+      if (typeof attachment.data !== 'string' || !attachment.data
+          || !/^[A-Za-z0-9+/]*={0,2}$/.test(attachment.data)) return 'INVALID_PACKAGE';
+      bytes += attachment.size;
+    }
+    if (bytes > 20 * 1024 * 1024) return 'INVALID_PACKAGE';
+    if (!message.text && attachments.length === 0) return 'INVALID_PACKAGE';
   }
   if (!Array.isArray(value.steps) || value.steps.length > 12) return 'INVALID_PACKAGE';
   for (const step of value.steps) {
@@ -233,6 +265,14 @@ export function canonicalImportPackage(value) {
       text: normalizeText(message.text),
       createdAt: message.createdAt ?? null,
       role: message.role ?? null,
+      attachments: (Array.isArray(message.attachments) ? message.attachments : []).map((attachment) => ({
+        mediaId: attachment.mediaId,
+        name: normalizeText(attachment.name),
+        mimeType: String(attachment.mimeType),
+        category: attachment.category,
+        size: Number(attachment.size),
+        data: String(attachment.data),
+      })),
     })),
   };
   return JSON.stringify(stableValue(canonical));

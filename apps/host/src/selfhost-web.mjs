@@ -257,6 +257,24 @@ export function createSelfhostWeb(
         const group = task ? groups.find((item) => item.id === task.roomId) : null;
         const pack = task && group ? buildExportPackage({ task, group }) : null;
         if (!pack) return { ok: false, errorCode: 'NOT_FOUND' };
+        // A package carries the exact bytes its media blocks reference, so an import
+        // elsewhere reproduces the same attachments instead of dangling ids.
+        try {
+          for (const message of pack.messages) {
+            for (const attachment of message.attachments || []) {
+              const meta = await request('/v1/conversations/' + group.id + '/media/'
+                + attachment.mediaId);
+              if (!meta || typeof meta.url !== 'string') return { ok: false, errorCode: 'EXPORT_ATTACHMENT_FAILED' };
+              const bytes = await fetchImpl(meta.url, { redirect: 'error',
+                signal: AbortSignal.timeout(30000) });
+              if (!bytes.ok) return { ok: false, errorCode: 'EXPORT_ATTACHMENT_FAILED' };
+              attachment.data = Buffer.from(await bytes.arrayBuffer()).toString('base64');
+              attachment.size = Buffer.from(attachment.data, 'base64').length;
+            }
+          }
+        } catch {
+          return { ok: false, errorCode: 'EXPORT_ATTACHMENT_FAILED' };
+        }
         return { ok: true, package: pack, filename: 'cindy-web-task-' + String(input.taskId).split(':').at(-1) + '.json' };
       }
       // Import delegates to the journaled core; target authorization is checked here
@@ -286,6 +304,52 @@ export function createSelfhostWeb(
             target: { room: target.id, botId: bot.actorId, name: target.name },
             createPlan: (body) => request('/v1/conversations/' + encodeURIComponent(target.id) + '/plans',
               'POST', body),
+            uploadAttachment: async (attachment) => {
+              const bytes = Buffer.from(String(attachment.data || ''), 'base64');
+              if (!bytes.length || bytes.length > 100 * 1024 * 1024) throw new Error('INVALID_ATTACHMENT');
+              // Deterministic per source attachment id: a retry or concurrent import
+              // reserves the same room/actor/op row instead of creating a second upload.
+              const operationId = 'import-media:' + String(attachment.mediaId || randomUUID());
+              const reserved = await request('/v1/conversations/' + encodeURIComponent(target.id) + '/media',
+                'POST', { operationId, name: String(attachment.name || 'attachment').slice(0, 255),
+                  type: String(attachment.mimeType || 'application/octet-stream').slice(0, 255),
+                  size: bytes.length });
+              if (!reserved || typeof reserved.uploadUrl !== 'string') throw new Error('ATTACHMENT_RESERVE_FAILED');
+              const put = await fetchImpl(reserved.uploadUrl, { method: 'PUT',
+                headers: { 'content-type': String(attachment.mimeType || 'application/octet-stream') },
+                body: bytes, signal: AbortSignal.timeout(60000) });
+              if (!put.ok) throw new Error('ATTACHMENT_UPLOAD_FAILED');
+              await request('/v1/conversations/' + encodeURIComponent(target.id) + '/media/'
+                + reserved.id + '/complete', 'POST', { operationId });
+              return reserved.id;
+            },
+            // Link only after the import has a plan and still-authorized target. The
+            // operation id is the media reservation op, so no other media can be linked.
+            linkAttachment: async (mediaId) => {
+              if (process.env.CINDY_HOST_IMPORT_FAIL_LINK === '1')
+                throw new Error('injected link failure');
+              // The link route verifies the reservation operation id. The Host owns this
+              // database, so read the exact op instead of guessing from the new media id.
+              if (!dbFile) throw new Error('IMPORT_UNAVAILABLE');
+              const { DatabaseSync } = await import('node:sqlite');
+              const media = new DatabaseSync(dbFile, { readOnly: true });
+              let operationId;
+              try {
+                operationId = media.prepare('SELECT op FROM chat_media WHERE id=? AND room=?')
+                  .get(mediaId, target.id)?.op;
+              } finally { media.close(); }
+              if (typeof operationId !== 'string') throw new Error('ATTACHMENT_OPERATION_MISSING');
+              await request('/v1/conversations/' + encodeURIComponent(target.id) + '/media/'
+                + mediaId + '/link', 'POST', { operationId });
+            },
+            // Synthetic race used by the import acceptance: the last link has just
+            // returned, then the target bot membership disappears before final recheck.
+            afterLink: async () => {
+              if (process.env.CINDY_HOST_IMPORT_REVOKE_AFTER_LINK !== '1') return;
+              await request('/v1/conversations/' + encodeURIComponent(target.id) + '/members',
+                'POST', { operationId: 'import-race:' + randomUUID(),
+                  actorId: bot.actorId, action: 'remove' });
+            },
             env: process.env,
           });
         } catch (error) {
@@ -528,6 +592,73 @@ export function createSelfhostWeb(
         finish();
       });
       return close;
+    },
+    /** Same-origin media bytes for the signed-in caller; the Chat Server re-checks
+     * the caller's current membership on every metadata and byte request. */
+    async mediaRead(caller, room, mediaId, range) {
+      const s = sessions.get(caller);
+      if (!s?.pair) throw Object.assign(new Error('Sign in required'), { status: 401 });
+      if (!/^[0-9a-f-]{36}$/i.test(room) || !/^[0-9a-f-]{36}$/i.test(mediaId))
+        throw Object.assign(new Error('Invalid media address'), { status: 400 });
+      const metadata = async () => {
+        let res = await fetchImpl(new URL('/v1/conversations/' + room + '/media/' + mediaId, base), {
+          headers: { authorization: 'Bearer ' + s.pair.accessToken },
+          redirect: 'error', signal: AbortSignal.timeout(12000),
+        });
+        if (res.status === 401) {
+          try { s.pair = await s.client.refresh(s.pair.refreshToken); }
+          catch (error) {
+            if (error?.statusCode === 401) clearAccount(s);
+            throw error;
+          }
+          res = await fetchImpl(new URL('/v1/conversations/' + room + '/media/' + mediaId, base), {
+            headers: { authorization: 'Bearer ' + s.pair.accessToken },
+            redirect: 'error', signal: AbortSignal.timeout(12000),
+          });
+        }
+        if (!res.ok) {
+          const body = await res.json().catch(() => null);
+          throw Object.assign(new Error('media metadata failed'), {
+            status: res.status,
+            code: typeof body?.error?.code === 'string' ? body.error.code : null,
+          });
+        }
+        return res.json();
+      };
+      const meta = await metadata();
+      if (!meta || typeof meta.url !== 'string')
+        throw Object.assign(new Error('Invalid media metadata'), { status: 502 });
+      const bytes = await fetchImpl(meta.url, {
+        headers: range ? { range } : {}, redirect: 'error',
+        signal: AbortSignal.timeout(30000),
+      });
+      if (!bytes.ok && bytes.status !== 206)
+        throw Object.assign(new Error('media bytes failed'), { status: bytes.status || 502 });
+      // Never forward the uploader's declared type to the browser. The Chat Server
+      // download route already turns every non-image into an octet-stream attachment;
+      // enforce the same allowlist here so a proxy or misconfigured store cannot make
+      // HTML/SVG active on the Host origin.
+      const safeImage = /^(image\/(png|jpeg|gif|webp|avif))(;|$)/i
+        .test(bytes.headers.get('content-type') || '');
+      const contentType = safeImage
+        ? bytes.headers.get('content-type').split(';', 1)[0].trim().toLowerCase()
+        : 'application/octet-stream';
+      return {
+        status: bytes.status,
+        body: bytes.body,
+        headers: {
+          'content-type': contentType,
+          'content-length': bytes.headers.get('content-length') || '',
+          'content-range': bytes.headers.get('content-range') || '',
+          'accept-ranges': 'bytes',
+          'content-disposition': safeImage ? 'inline' : 'attachment',
+          'content-security-policy': "sandbox; default-src 'none'",
+          'referrer-policy': 'no-referrer',
+          'cache-control': 'private, no-store',
+          'x-content-type-options': 'nosniff',
+        },
+        name: typeof meta.name === 'string' ? meta.name : 'attachment',
+      };
     },
     forget(caller) {
       const session = sessions.get(caller);

@@ -29,6 +29,10 @@
 | `usage_ledger_cli.py` | S08 稳定 JSON CLI（`import/list/summary/show/prices`）；无网络、无模型调用。 |
 | `USAGE-LEDGER.zh-CN.md` | 回执格式、价格/币种/缺失值语义、持久化/去重/重启、复用与边界。 |
 | `usage-receipt.example.json` | 合成 S08 回执示例（无凭证/消息/私有路径）。 |
+| `billing_ledger.py` | M07 本地模拟积分/礼品卡账本：余额、幂等兑换、用量扣减和明细；无支付/网络。 |
+| `billing_ledger_cli.py` | M07 稳定 JSON CLI（`seed/preview/redeem/balance/usage/entries/charge`）。 |
+| `BILLING.zh-CN.md` | 礼品卡去向、兑换幂等、余额/用量口径、面板与边界。 |
+| `gift-cards.example.json` | 合成礼品卡示例（赠送与购买各一张，无真实支付）。 |
 | `provider_sharing.py` | M05/N09 共享供应商授权、成员 token/成本预算、撤销/到期、无密钥模型选择 route 和本地账本。 |
 | `provider_sharing_cli.py` | 共享供应商/成员预算稳定 JSON CLI（`share-set/member-set/select/record/status/usage/revoke/run`）。 |
 | `provider_sharing_runner.py` | 最小 owner-local Runner 适配器：验证 ticket、调用私有 profile 原生引擎、回执入账；不返回凭据。 |
@@ -51,6 +55,8 @@
 | `../tests/model_preview_auxiliary.py` | M08 辅助链 schema/effort/同名规格/失败回退/最低强度/CLI 测试（10 项）。 |
 | `../tests/m01_product_e2e.mjs` | M01 原版 Web 正常产品链：Claude Code/DeepSeek 目录、真实 artifact.md 工具、runner 重启同会话续跑；截图和回执。 |
 | `../tests/usage_price_browser.mjs` | 真实 Chromium 正常 preview 入口：固定用量多实例/多引擎逐轮回执、币种汇总、价格快照、重复导入不重记。 |
+| `../tests/test_billing_ledger.py` | M07 离线积分/礼品卡账本测试：幂等兑换、跨账号拒绝、过期、余额/用量、无网络路径（10 项）。 |
+| `../tests/billing_browser.mjs` | 真实 Chromium 正常 preview 入口：从主页面进入 `/billing`，重复兑换只记一次、余额与明细、非回环/支付请求为零。 |
 | `../tests/provider_settings_browser.mjs` | 真实 Chromium 正常 preview 入口：保存/重开自有 API、两条已批准模型切换、真实请求模型核对、失败提示和密钥不落盘。 |
 | `../tests/model_health_browser.mjs` | 真实 Chromium 经正常 `preview-release init/start` 打开原 Web `/models`，验证同名规格、价格单位/币种/来源、上下文、健康、授权、显式链失败回退、最低强度和默认无配置引导。 |
 | `../tests/model_preview_release_model_ui.py` | `runner/model-settings.json` 投影默认 `/models`、无配置引导及不落真实 token 的测试（2 项）。 |

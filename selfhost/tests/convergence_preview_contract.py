@@ -37,7 +37,7 @@ class ConvergenceContracts(unittest.TestCase):
             pkg._required_files({"runtime": {"requiredFilesVersion": 8}})
         self.assertEqual(pkg._required_files({'version':'0.1.0-preview.2','runtime':{'requiredFilesVersion':2}}),pkg.V2_REQUIRED_FILES)
         self.assertTrue(set(web.ADAPTER_FILES)<=set(pkg.CURRENT_REQUIRED_FILES))
-        for name in pkg.CONVERGENCE_REQUIRED_FILES + pkg.DRAIN_REQUIRED_FILES + pkg.CLOSE_REQUIRED_FILES + pkg.MODEL_UI_REQUIRED_FILES + pkg.V6_ADDITIONS + pkg.V7_ADDITIONS:
+        for name in pkg.CONVERGENCE_REQUIRED_FILES + pkg.DRAIN_REQUIRED_FILES + pkg.CLOSE_REQUIRED_FILES + pkg.MODEL_UI_REQUIRED_FILES + pkg.V6_ADDITIONS + pkg.V7_ADDITIONS + pkg.BILLING_UI_REQUIRED_FILES:
             self.assertTrue((ROOT/name).is_file(),name)
             self.assertTrue(pkg._allowed_source(name),name)
     def test_v7_checks_full_adapter_set_without_changing_v4_to_v6(self):

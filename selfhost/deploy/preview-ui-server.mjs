@@ -22,6 +22,7 @@ import { promisify } from 'node:util';
 import { MODEL_PAGE, modelCatalog, modelExecute, modelUiConfigured } from './model-health-page.mjs';
 import { PROVIDER_PAGE, providerUiConfigured, listProviders, saveProvider, activateProvider, testProvider } from './provider-settings-page.mjs';
 import { USAGE_PAGE, usageUiConfigured, usageList, usageSummary, usagePrices, importUsage } from './usage-price-page.mjs';
+import { BILLING_PAGE, billingUiConfigured, billingBalance, billingUsage, billingEntries, previewGiftCard, redeemGiftCard, billingError } from './billing-page.mjs';
 let groupAction = null;
 try {
   ({ groupAction } = await import('../../apps/host/src/selfhost-web-groups.mjs'));
@@ -76,6 +77,9 @@ try {
     usagePrices: argument('--usage-prices', false),
     usagePython: argument('--usage-python', false),
     usageCli: argument('--usage-cli', false),
+    billingDir: argument('--billing-dir', false),
+    billingPython: argument('--billing-python', false),
+    billingCli: argument('--billing-cli', false),
     modelConfigDir: argument('--model-config-dir', false),
     modelProfile: argument('--model-profile', false),
     modelChain: argument('--model-chain', false),
@@ -614,6 +618,32 @@ const server = createServer(async (request, response) => {
       if (!authenticated(request) || !sameOrigin(request)) { send(response, 403, { ok: false, error: { code: 'PAIRED_SAME_ORIGIN_REQUIRED' } }); return; }
       if (!usageUiConfigured(options)) { send(response, 503, { ok: false, error: { code: 'USAGE_UI_UNAVAILABLE' } }); return; }
       const body = await jsonBody(request, 1024 * 1024); send(response, 200, await importUsage(options, body)); return;
+    }
+    if (request.method === 'GET' && url.pathname === '/billing') {
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer',
+        'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" });
+      response.end(readFileSync(BILLING_PAGE)); return;
+    }
+    if (request.method === 'GET' && ['/api/billing/balance', '/api/billing/usage', '/api/billing/entries'].includes(url.pathname)) {
+      if (!authenticated(request)) { send(response, 403, { ok: false, error: { code: 'PAIRED_REQUIRED' } }); return; }
+      if (!billingUiConfigured(options)) { send(response, 503, { ok: false, error: { code: 'BILLING_UI_UNAVAILABLE' } }); return; }
+      try {
+        if (url.pathname === '/api/billing/balance') send(response, 200, await billingBalance(options, account.actorId));
+        else if (url.pathname === '/api/billing/usage') send(response, 200, await billingUsage(options, account.actorId));
+        else send(response, 200, await billingEntries(options, account.actorId, Object.fromEntries(url.searchParams)));
+      } catch (error) { throw billingError(error); }
+      return;
+    }
+    if (request.method === 'POST' && ['/api/billing/gift-cards/preview', '/api/billing/gift-cards/redeem'].includes(url.pathname)) {
+      if (!authenticated(request) || !sameOrigin(request)) { send(response, 403, { ok: false, error: { code: 'PAIRED_SAME_ORIGIN_REQUIRED' } }); return; }
+      if (!billingUiConfigured(options)) { send(response, 503, { ok: false, error: { code: 'BILLING_UI_UNAVAILABLE' } }); return; }
+      const body = await jsonBody(request, 2048);
+      try {
+        if (url.pathname === '/api/billing/gift-cards/preview') send(response, 200, await previewGiftCard(options, body.code, account.actorId));
+        else send(response, 200, await redeemGiftCard(options, body.code, account.actorId));
+      } catch (error) { throw billingError(error); }
+      return;
     }
     if (request.method === 'GET' && url.pathname === '/api/health') {
       send(response, 200, {

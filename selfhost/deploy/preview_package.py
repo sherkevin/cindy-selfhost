@@ -152,7 +152,13 @@ V7_ADDITIONS = (
     "apps/host/src/auth-state.ts",
     "apps/host/src/credentials/store.mjs",
 )
-CURRENT_REQUIRED_FILES = V6_REQUIRED_FILES + V7_ADDITIONS
+BILLING_UI_REQUIRED_FILES = (
+    "selfhost/deploy/billing.html",
+    "selfhost/deploy/billing-page.mjs",
+    "selfhost/models/billing_ledger.py",
+    "selfhost/models/billing_ledger_cli.py",
+)
+CURRENT_REQUIRED_FILES = V6_REQUIRED_FILES + V7_ADDITIONS + BILLING_UI_REQUIRED_FILES
 LEGACY_REQUIRED_FILES = (
     "LICENSE", "NOTICE",
     "selfhost/deploy/preview-release.py",

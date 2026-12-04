@@ -1,0 +1,24 @@
+{
+  "cards": [
+    {
+      "code": "C000000000000001",
+      "currency": "CNY",
+      "amount": "25.00",
+      "faceCode": "warm",
+      "senderName": "Synthetic Sender A",
+      "message": "Synthetic test card",
+      "destination": "PROMOTIONAL",
+      "claimDeadline": "2027-12-31T00:00:00Z",
+      "validityDays": 365
+    },
+    {
+      "code": "C000000000000002",
+      "currency": "CNY",
+      "amount": "100.00",
+      "faceCode": "cool",
+      "senderName": "Synthetic Sender B",
+      "message": null,
+      "destination": "PURCHASED"
+    }
+  ]
+}

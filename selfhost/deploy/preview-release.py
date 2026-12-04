@@ -1343,9 +1343,12 @@ def start_ui(home, config, base, record, args):
     model_page_module = ROOT / "selfhost" / "deploy" / "model-health-page.mjs"
     provider_page = ROOT / "selfhost" / "deploy" / "provider-settings.html"
     provider_page_module = ROOT / "selfhost" / "deploy" / "provider-settings-page.mjs"
+    billing_page = ROOT / "selfhost" / "deploy" / "billing.html"
+    billing_page_module = ROOT / "selfhost" / "deploy" / "billing-page.mjs"
     for path, label in ((UI_SERVER, "preview-ui-server.mjs"), (UI_PAGE, "preview-ui.html"),
                         (model_page, "model-health.html"), (model_page_module, "model-health-page.mjs"),
                         (provider_page, "provider-settings.html"), (provider_page_module, "provider-settings-page.mjs"),
+                        (billing_page, "billing.html"), (billing_page_module, "billing-page.mjs"),
                         (WEB_ADAPTER, "selfhost-web-groups.mjs")):
         if not path.is_file():
             raise PreviewError(f"缺少浏览器后备界面文件：{path}（{label}）")
@@ -1376,6 +1379,10 @@ def start_ui(home, config, base, record, args):
     ensure_private(usage_dir)
     command += ["--usage-dir", str(usage_dir), "--usage-python", sys.executable,
                 "--usage-cli", str(ROOT / "selfhost" / "models" / "usage_ledger_cli.py")]
+    billing_dir = runner_dir(home) / "billing"
+    ensure_private(billing_dir)
+    command += ["--billing-dir", str(billing_dir), "--billing-python", sys.executable,
+                "--billing-cli", str(ROOT / "selfhost" / "models" / "billing_ledger_cli.py")]
     if model_ui:
         command += ["--model-python", model_ui["modelPython"],
                     "--model-cli", model_ui["modelCli"],

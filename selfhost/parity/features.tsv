@@ -4,7 +4,7 @@ A02	身份	账号登录、刷新与退出	source	packages/auth-client/src/client
 A06	身份	预登记个人邮箱登录与群聊身份（原版 SDK）	source	packages/auth-client/src/emailLoginDiscovery.ts	个人邮箱发现、验证码、刷新及退出接口	本机测试 SMTP、自有 HTTPS 认证与群聊、原版 SDK	发现个人登录、从 SMTP 取码、登录、刷新后群聊返回同一成员，退出后三种旧凭据调用均返回 401	已验	tests/UPSTREAM-AUTH.zh-CN.md
 A03	身份	桌面回调与手机扫码	release	packages/auth-client/src/client.ts	桌面登录页和扫码入口	桌面、手机、测试账号	验证授权、手机领取、超时和取消，以及重复领取被拒	局部	chat/QR-LOGIN.zh-CN.md
 A04	身份	区域、版本和组织 SSO	source	docs/auth-realm-routing.md	登录页切换区域或组织	两套 issuer 与测试组织	发现组织、切区、退出，验证端点及原区域凭据边界	未验	-
-A05	身份	凭据保存与账号恢复	source	apps/desktop/src/main/authCredentialStoreHealth.ts	登录后重启客户端	隔离系统凭据存储	凭据重新装载，失效时重新验证而不丢失账号归属	局部	chat/AUTH.md
+A05	身份	凭据保存与账号恢复	source	apps/desktop/src/main/authCredentialStoreHealth.ts	登录后重启客户端	隔离系统凭据存储	凭据重新装载，失效时重新验证而不丢失账号归属	已验	chat/AUTH.md
 C01	聊天	建群、邀请、退出与读权限	source	docs/product-rules/bot-group-chat.md	伙伴区发起群聊	两个人类账号、两个伙伴	创建两群，移除成员后验证历史和后续消息读取	已验	tests/NATIVE-CHAT-PROTOCOL.zh-CN.md
 C02	聊天	文本收发、历史、读位与离线补取	source	apps/mobile/src/chat/chatServerClient.ts	群聊消息区	两个测试客户端、持久库	发消息，另一端接收，断线期间发新消息，重连后一次补齐	已验	tests/NATIVE-CHAT-PROTOCOL.zh-CN.md
 C03	聊天	群实时订阅、重连与授权范围	source	apps/mobile/src/chat/chatServerSubscription.ts	群详情实时事件	自有 HTTPS 与 WSS 服务	订阅、断线、重连，检查事件游标、补取与房间隔离	已验	tests/NATIVE-CHAT-PROTOCOL.zh-CN.md

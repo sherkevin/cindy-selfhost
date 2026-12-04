@@ -336,3 +336,24 @@ A05 由「未验」升为「局部」，矩阵 **10 已验 / 13 局部 / 57 未�
 验证（最终代码）：`test_group_assistant` 14/14，连同复核模块 16/16（77.965 秒）；固定 v0.1.150 未修改移动客户端 47 次请求 PASS（新增：绑定后另一台电脑领取时收到一次 `offline` 提示，`requesterId` 与 `actingFor` 均为请求人）；完整后端 **32 模块 / 257 项全部通过，0 失败、0 跳过（1673.829 秒）**。
 
 边界：在线判据是「最近一次探测」而不是真实网络状态；90 秒窗口按客户端最大空闲探测间隔的 1.5 倍取，属服务端选择；提示只由领取或探测事件触发，账号完全没有任何客户端活动时不会产生提示；`needs_input` 仍无超时。真实桌面/手机图形界面、真机、真实模型与人工验收未做；矩阵维持 **10 已验 / 13 局部 / 57 未验**。
+
+## 2026-12-04 客户端重启后凭据重新装载与失效重新验证（A05 已验）
+
+A05 的判据是「凭据重新装载，失效时重新验证而不丢失账号归属」，操作入口为登录后重启客户端，所需环境为隔离系统凭据存储。此前的 2026-12-02 证据只覆盖服务进程重启；本轮补上客户端凭据库与客户端进程重启。
+
+在私有 D-Bus 会话中启动全新的 GNOME Keyring 登录集合，`XDG_DATA_HOME` 指向本轮临时目录；使用 Host 的真实 safeStorage 边界（`apps/host/src/credentials/store.mjs`、`session.mjs`、`auth/refresh.mjs`）和固定 v0.1.150 原版认证客户端，账号与流量均为 `example.invalid` 合成数据。每个客户端阶段是独立 Node 进程，因此重新装载发生在真实客户端重启后；服务进程也在同一个 SQLite 库上停止并重启。
+
+| 步骤 | 观察结果 |
+| --- | --- |
+| 验证码登录 | 会话经钥匙串支持的边界写成桌面 `safeStorage` 的 `v11` 密文，权限 0600；`/api/me` 与群聊 `/v1/me` 是同一 actor。 |
+| 重启客户端并重启服务 | 客户端从钥匙串重新装载会话，向重启后的服务刷新并轮换刷新凭据，仍是同一账号。 |
+| 服务撤销该登录 | 刷新存储的凭据得到确定性 401。 |
+| 等待真实一分钟限制后重新验证同一地址 | 回到原成员与原群聊 actor，没有新建账号。 |
+| 再次重启客户端 | 重新验证后的凭据再次装载并刷新成功。 |
+| 移除钥匙串条目 | 存储以 `CREDENTIAL_STORE_UNAVAILABLE` 拒绝，不回退明文。 |
+
+五个客户端阶段共 14 次认证与群聊请求，结果 PASS。A05 由「局部」升为「已验」；按 `selfhost/parity/check.py` 当前为 **18 已验 / 24 局部 / 38 未验**。认证相关模块 `test_auth`、`test_signup`、`test_qr_login` 共 **15/15 通过（378.158 秒）**，其中包含控制器指定的 `test_auth.PersonalLogin.test_refresh_survives_service_restart`。完整后端套件在共享高负载主机上启动后未在本次窗口内跑完，已停止，不据此声明全量回归。[机器可读结果](../tests/client-credential-restart-20261204.json)
+
+边界：Electron 图形界面及其 `safeStorage` 调用、macOS Keychain、Windows DPAPI、丢失邮箱后的账号恢复、组织 SSO 与账号切换未验；A05 源码中的连续不可读升级状态机未单独驱动。证据记录的是 Host 对桌面 safeStorage 布局的真实读写，不是 Electron API 本身。
+
+复跑：在仓库根执行 `python selfhost/tests/client_credential_restart.py --upstream . --esbuild <esbuild> --zod <zod@4.3.6> [--secret-tool <secret-tool>]`；需要 `dbus-run-session`、`gnome-keyring-daemon`、`libsecret-tools` 与 `aiosmtpd==1.4.6`。

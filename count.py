@@ -1,2 +1,2 @@
 def count_open(items):
-    return sum(i.lower() == "open" for i in items)
+    return sum(i == "open" for i in items)

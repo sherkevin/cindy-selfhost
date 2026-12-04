@@ -34,3 +34,13 @@
   代码见候选 SHA 中的 `selfhost/models/billing_ledger.py`、
   `selfhost/deploy/billing.html`、`selfhost/tests/test_billing_ledger.py`、
   `selfhost/tests/billing_browser.mjs`。
+
+## 2026-12-04 · 独立验收
+
+- 固定候选 `76b210c60ee39167d683852ea799339d6e67156d` 通过 D12-02 全部必需判据：
+  重复兑换只记账一次、显示余额与明细、不产生真实付款；受控反例（跨账号拒绝、过期）
+  符合预期。
+- 独立证据：离线账本测试 10/10、契约回归 4/4、绑定回归 1/1、真实 Chromium 旅程
+  PASS（`duplicateNotCredited`/`detailRows`/`reload`/`loopbackOnly`/`noPayment`
+  均为 true），并发 8 路仅 1 次入账。
+- 结论：无 P0/P1 缺陷，合入目标主干 `selfhost`。详见[独立验收报告](ACCEPTANCE.md)。

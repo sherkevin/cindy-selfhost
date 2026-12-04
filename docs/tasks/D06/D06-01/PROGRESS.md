@@ -16,3 +16,9 @@
 - 阻塞：无。
 - 候选完整 SHA：`e9be2776b0a762c16e2a232dff5a55be246e9877`
 - 可复核证据：`selfhost/chat/AUTH.md` 新增「Client credential store across a client restart」、`selfhost/docs/VERIFICATION.zh-CN.md` 同日条目、`selfhost/tests/client-credential-restart-20261204.json`。
+
+## 2026-12-04 · 交件候选说明
+
+- 被验代码提交：`e9be2776b0a762c16e2a232dff5a55be246e9877`。修改后专项再次 PASS（5 个客户端阶段、14 次认证与群聊请求）；该提交包含客户端凭据专项、机器可读证据和产品代码。
+- 交件候选：`09db3f3790ed888d6635913c531905c520594b34`。两提交的 `selfhost/tests` 无差异；后者仅在其上追加可公开证据文档和 parity 状态。
+- 采用该候选的原因：交件规则要求候选之后的提交只能改动本任务文档目录；已推送的证据文档提交同时包含 `selfhost/` 文档，若直接以被验代码提交交件会被判为后续改动越界。为避免改写已推送历史，以包含同一被验代码树的顶端提交交件。

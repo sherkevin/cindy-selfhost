@@ -56,3 +56,16 @@ changes_required。固定候选 5d1d6d2c307f6e3559a2d9a0d2bc55750799171d 存在 
 ## 结论
 
 必需验收全部通过，无 P0/P1/P2 未决项，进入合入流程。
+
+## 合入记录（2026-12-04 21:39 CST）
+
+- 已验候选：a7e39b8e8d491de3413beb1e17319e8e1b342d68
+- 源分支：codex/aindy-loop-dev-SNDX2lTd
+- 目标主干：codex/aindy-loop-test-SNDX2lTd
+- 合入方式：`task-result merge`，在一次性克隆的真实合并树上执行回归
+- 合入提交：7560b8f045cadbd3cc6e0dbc618db4b3f9bf001c
+- 回归结果：`4 cases passed`，checks=1，passed
+- 远端核实：`git ls-remote origin refs/heads/codex/aindy-loop-test-SNDX2lTd` 返回 7560b8f045cadbd3cc6e0dbc618db4b3f9bf001c，与合入提交一致
+- 核验时间：2026-12-04 21:39 CST
+
+结论：accepted。必需验收通过，已验成果已正式合入目标主干且远端结果核实。

@@ -25,3 +25,10 @@
 - 核对：check.py 与目标主干基线 423ed9a 的 SHA-256 一致（未改测试）；count.py 为严格比较 `i == "open"`
 - 结论：必需验收全部通过，D91-01-D1 已修复，进入合入流程
 
+## 2026-12-04 21:39 CST 合入完成
+
+- 候选 a7e39b8e8d491de3413beb1e17319e8e1b342d68 已合入 codex/aindy-loop-test-SNDX2lTd
+- 合入提交：7560b8f045cadbd3cc6e0dbc618db4b3f9bf001c（远端主干核实一致）
+- 合并树回归：`4 cases passed`
+- 结论：accepted
+

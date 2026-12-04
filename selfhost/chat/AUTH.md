@@ -82,3 +82,39 @@ The pinned `@cindy/auth-client` v0.1.150 was run against two successive server p
 This is the server side of "stored credentials reload and a lapsed sign-in re-verifies without losing the account". The client's own credential store is an operating-system keychain, which this loopback service does not run; account recovery for a lost mailbox (a second address, a recovery key) is not implemented, and no graphical client was driven.
 
 Rerun from the repository root with `python selfhost/tests/upstream_credential_recovery.py --upstream <v0.1.150 source> --node <node> --esbuild <esbuild> --zod <zod@4.3.6>`. The fixture installs `aiosmtpd==1.4.6` and uses a real service restart; the scenario waits out the real one-minute code limit before re-verifying.
+
+### Client credential store across a client restart (2026-12-04)
+
+The keychain side of the same statement was exercised with the Host's production
+safeStorage boundary and the unmodified `@cindy/auth-client` v0.1.150. A fresh
+GNOME Keyring login collection was created in a private D-Bus session with a
+temporary `XDG_DATA_HOME`; the account and all traffic were synthetic. Every
+client phase ran as a new Node process, so the reload is a real client restart,
+and the service was also stopped and started again on the same SQLite database.
+
+| Step | Observed |
+| --- | --- |
+| Sign in with a one-time code | The session was stored through the keyring-backed boundary as Desktop `safeStorage` `v11` ciphertext with mode 600; `/api/me` and the chat `/v1/me` named the same actor. |
+| New client process; service restarted | The client adopted the stored record, renewed it against the restarted service with a rotated refresh credential, and named the same account. |
+| Service revokes the sign-in | Refreshing the stored credential returned a definitive `401`. |
+| Same address verified again after the real one-minute cooldown | The same membership and chat actor returned; no second account was created. |
+| Another client process | The re-verified record loaded and refreshed again. |
+| Keyring entry unavailable | The store refused with `CREDENTIAL_STORE_UNAVAILABLE`; it did not fall back to plaintext. |
+
+The five client phases made 14 authentication and chat requests. The evidence is
+recorded in [the machine-readable result](../tests/client-credential-restart-20261204.json).
+
+This exercises the Host's adapter over the Desktop safeStorage layout, not the
+Electron GUI or its `safeStorage` call; macOS Keychain and Windows DPAPI are not
+covered, the credential-health escalation state machine was not driven, and
+account recovery for a lost mailbox, organization SSO and account switching
+remain outside this service. Run from the repository root:
+
+```sh
+python selfhost/tests/client_credential_restart.py --upstream . \
+  --esbuild <esbuild> --zod <zod@4.3.6> [--secret-tool <secret-tool>]
+```
+
+The fixture needs `dbus-run-session`, `gnome-keyring-daemon`, `libsecret-tools`
+(`secret-tool`) and `aiosmtpd==1.4.6`; it starts its own private bus and keyring
+and waits out the one-minute code limit before re-verifying.

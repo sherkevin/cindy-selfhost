@@ -214,6 +214,26 @@ class Delivery:
         finally:
             os.close(directory)
 
+    def gate(self, grant, work, body):
+        """Refuse a file tool whose group grant is not `tools`, before the request transaction.
+
+        The notice has to commit on its own: the caller's failed request transaction rolls
+        back, so a notice written inside it would disappear before the owner could see it.
+        """
+        if not isinstance(body, dict):
+            return
+        executor, epoch = body.get("executorId"), body.get("epoch")
+        if not isinstance(executor, str) or type(epoch) is not int:
+            return
+        job = self.runner.lease(grant, work, executor, epoch)
+        room, actor = job["room"], grant["bot"]
+        if self.store.access(room, actor)[0] == "tools":
+            return
+        with self.store.transaction(True):
+            self.store.work.capability_notice(
+                room, actor, work, job["epoch"], "GROUP_AUTHORIZATION_REQUIRED")
+        check(False, "GROUP_AUTHORIZATION_REQUIRED", 403)
+
     def actions(self, grant, work, body):
         check(set(body) == {"executorId", "epoch", "operationId", "tool", "arguments"})
         check(
@@ -221,6 +241,7 @@ class Delivery:
         )
         job = self.runner.lease(grant, work, body["executorId"], body["epoch"])
         room, actor = job["room"], grant["bot"]
+        check(self.store.access(room, actor)[0] == "tools", "GROUP_AUTHORIZATION_REQUIRED", 403)
         key = self.db.execute(
             "SELECT key FROM recruit_templates WHERE project=? AND bot=? AND enabled=1",
             (grant["project"], actor),

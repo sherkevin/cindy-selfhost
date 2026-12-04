@@ -1948,6 +1948,21 @@ import { installSelfhostRuntimeControl } from './selfhost-runtime-control.js';
     }
     if (typeof setInterval === 'function') setInterval(() => { void refreshWorktreeEntry(); }, 1800);
     window.addEventListener('hashchange', () => { void refreshWorktreeEntry(); });
+    // The self-hosted server posts a companion's authorization failure as its own text
+    // notice; the original renderer draws the capability card only for `kind: 'notice'`.
+    const CAPABILITY_NOTICE_TEXT = [
+      [/ could not run this tool: group authorization has expired or does not allow this action\.$/, 'GROUP_AUTHORIZATION_REQUIRED'],
+      [/ could not be verified, so this tool did not run\. Try again after the connection recovers\.$/, 'GROUP_AUTHORIZATION_UNAVAILABLE'],
+    ];
+    function projectCapabilityNotices(group) {
+      for (const message of Array.isArray(group?.messages) ? group.messages : []) {
+        if (message?.authorKind !== 'bot' || message.deleted === true
+          || typeof message.content !== 'string') continue;
+        const match = CAPABILITY_NOTICE_TEXT.find(([text]) => text.test(message.content));
+        if (match) { message.kind = 'notice'; message.capabilityNoticeCode = match[1]; }
+      }
+      return group;
+    }
     Object.assign(routes,{
       // Normal message links use the same external-open contract as the Desktop preload.
       // Keep the Web bridge to web/mail URLs; never navigate the privileged page itself.
@@ -1972,11 +1987,16 @@ import { installSelfhostRuntimeControl } from './selfhost-runtime-control.js';
         return result;
       },
       authLogout:async()=>{await call('logout');receiveSelfhostAuth(null);location.reload();},
-      'maker.listBotGroups':()=>call('groups'),
+      'maker.listBotGroups':async()=>{
+        const result=await call('groups');
+        if(result?.ok) for(const group of result.groups||[]) projectCapabilityNotices(group);
+        return result;
+      },
       'maker.getBotGroup':async args=>{
         const epoch = roomEpoch;
         const result=await call('group',args);
         if (epoch !== roomEpoch) return { ok: false, errorCode: 'AUTH_REQUIRED' };
+        if(result.ok) projectCapabilityNotices(result.group);
         if(result.ok && watched!==args[0]) {
           watched=args[0];lastCursor=result.group.selfhostCursor||'0';connect();
         }

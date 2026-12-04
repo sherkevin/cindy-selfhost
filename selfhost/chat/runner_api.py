@@ -342,6 +342,12 @@ def install_runner(app, store):
             except (ValueError, UnicodeError, RecursionError):
                 raise ApiError(400, "INVALID_JSON") from None
             check(isinstance(body, dict))
+        if write and request.match_info.route.name == "project-file-tool":
+            # A denied tool call must leave its group notice even though the request itself
+            # rolls back; gate outside the request transaction, then re-check inside actions.
+            grant = api.identify(token)
+            api.authorize(grant)
+            delivery.gate(grant, request.match_info.get("execution"), body)
         with store.transaction(write):
             if write:
                 milestones.sweep()

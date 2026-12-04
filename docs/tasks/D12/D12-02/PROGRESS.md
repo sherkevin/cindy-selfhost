@@ -44,3 +44,9 @@
   PASS（`duplicateNotCredited`/`detailRows`/`reload`/`loopbackOnly`/`noPayment`
   均为 true），并发 8 路仅 1 次入账。
 - 结论：无 P0/P1 缺陷，合入目标主干 `selfhost`。详见[独立验收报告](ACCEPTANCE.md)。
+
+### 合入完成
+
+- 目标主干 `selfhost` 已合入固定候选，合入提交 `e1f5507785a7c8970b8be776b90696e9f759708b`。
+- 绑定回归通过，合入差异 17 文件均在授权路径；远端 `refs/heads/selfhost` 读回一致。
+- 结论：accepted。详见[独立验收报告](ACCEPTANCE.md)。

@@ -46,3 +46,15 @@
 ### 结论
 
 必需验收项全部通过，无阻塞交付的缺陷，建议合入固定候选 `09db3f3790ed888d6635913c531905c520594b34`。合入提交与合入后回归见下方追加。
+
+### 合入结果 · 2026-12-04 23:20
+
+- 目标主干：`selfhost`
+- 合入提交：`afab3e2711f2c06462068f23535c6563703bb988`
+- 被验候选：`09db3f3790ed888d6635913c531905c520594b34`
+- 源分支：`codex/aindy-d06-goal-20261204`
+- 远端核实：`git ls-remote origin refs/heads/selfhost` 返回 `afab3e2711f2c06462068f23535c6563703bb988`；合入提交的补丁由候选的三个提交（`3880909f`、`e9be2776`、`09db3f37`）组成，未夹带验收文档提交。
+- 内容核实：合入提交中的 `selfhost/tests/client_credential_restart.py`、`selfhost/tests/client_credential_restart.mjs`、`selfhost/tests/client-credential-restart-20261204.json` 与 `selfhost/chat/AUTH.md`，其 Git blob 哈希与被验候选完全一致。
+- 回归证据：控制器合入返回 `regression: passed`、`checks: 1`；合入前独立回归为专项 PASS（5 阶段、14 次请求）与认证模块 15/15。合入树与候选的关键文件逐字节一致，故上述独立回归结果适用于合入范围。
+- 核验时间：2026-12-04 23:20 CST。
+- 最终结论：验收与合入均完成，结果 `accepted`。

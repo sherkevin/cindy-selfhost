@@ -35,3 +35,11 @@
 - 剩余工作：执行合入，回填实际合入 SHA 与合入后回归证据，再次发布并提交 `accepted`。
 - 阻塞：无。
 - 验收报告：`docs/tasks/D06/D06-01/ACCEPTANCE.md`。
+
+## 2026-12-04 23:20 · 合入完成（accepted）
+
+- 合入目标：`selfhost`；合入提交 `afab3e2711f2c06462068f23535c6563703bb988`；被验候选 `09db3f3790ed888d6635913c531905c520594b34`。
+- 远端核实：`git ls-remote origin refs/heads/selfhost` 返回上述合入 SHA；合入补丁仅含候选的三个提交（`3880909f`、`e9be2776`、`09db3f37`），未包含验收文档提交。
+- 内容核实：合入提交中的专项测试、机器可读证据与 `selfhost/chat/AUTH.md` 的 Git blob 哈希与候选完全一致。
+- 回归证据：控制器合入返回 `regression: passed`、`checks: 1`；合入前独立专项 PASS（5 阶段、14 次请求）与认证模块 15/15 通过。
+- 结论：必需验收项与合入均完成，结果 `accepted`；无剩余工作，无阻塞。

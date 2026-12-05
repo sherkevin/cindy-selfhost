@@ -24,3 +24,19 @@
 ## 迁移时的直接依赖
 
 前置任务为 D08-01、D14-03、D16-01。后续变动见[完成情况](PROGRESS.md)。
+
+
+## 2026-12-05 第六批需求澄清与复用原则
+
+**优先级仅决定实施先后，后续功能仍须实现；不取消原需求、不降低完整验收、不把阶段成果标为整项已完成。** 原判据及历史保留，只有完整实际验收并正式合入后才标记已完成。
+
+**统一复用原则：** Aindy 是伙伴、设备、任务和自动化的统一产品管理层，不是第二套 Claude Code/Codex/DeepSeek Harness 运行时。先审计现有 Aindy/Cindy 调度、CLI/SDK/app-server、Goal/持久会话、运行控制、事件接口及可直接复用的成熟调度组件；有现成且获准的接口就直接调用，缺口才写最小适配层。不能仅因某官方桌面端/云端有功能便宣称本地 CLI、自有模型、VIP 自托管环境已具备同等功能；不得以外部厂商托管服务取代用户明确要求的自有执行环境，不擅自开通订阅或付费服务。工程师按 Claude Code→Codex→DeepSeek Harness 既定顺序核对实际版本、接口、权限、会话与自托管兼容性，提供逐项复用证据、差距及验证结果，不重复造轮子。
+
+- P0：复用现有执行引擎的持久会话、Goal、续跑/暂停/恢复和现有调度器，Aindy 仅统一自动化配置与展示、伙伴/执行设备/原 Session 绑定、远程状态与结果回报，保持唯一调度归属和去重。显示客户端关闭不影响在线执行机器；不擅自切换伙伴主力电脑，不把 Goal 运行循环当作完整定时调度接口。
+- 原版默认语义：Cindy 普通定时任务错过的轮次不默认补跑；普通对话归档不等于暂停自动化，绑定自动化可恢复原任务。保留默认行为及明确的归档提示、暂停/恢复；“归档并停止自动化”应是用户显式选择，不隐式停掉仍需运行的任务。
+- 后续补足原矩阵：离线补执行和归档停止触发的原完整验收条件不删除。优先复用已有持久队列、补排或原生选项；仅缺失时做必要适配，例如显式启用离线补排、显式归档并暂停，验证恢复后只补一次、暂停/归档停止未来触发、结果返回绑定会话。该分阶段口径依据既有 1:1 复刻原则与用户本轮复用要求，具体底层实现由工程师核实；若实际证据表明原行为与完整验收无法兼容，记录差异再请求产品裁决，不能擅自删改原标准。
+- 完整验收：两台真实获准执行机与掉线窗口，验证关显示端、在线/离线、去重、暂停恢复、明确归档停止触发、任务归属与结果回报。局部原生功能存在不代表 Aindy 已集成。
+
+依据：[Cindy scheduler 帮助](https://github.com/sherkevin/cindy-selfhost/blob/44b81b5b23ea225689f91365d2a2c8f17b3715bf/apps/desktop/help-knowledge/scheduler.md)、[归档与自动化](https://github.com/sherkevin/cindy-selfhost/blob/44b81b5b23ea225689f91365d2a2c8f17b3715bf/docs/product-rules/archive-pauses-automations.md)、[运行位置](https://github.com/sherkevin/cindy-selfhost/blob/44b81b5b23ea225689f91365d2a2c8f17b3715bf/docs/dev-rules/protocol-compatibility/schedule-agent-location.md)；[Claude Code 官方能力](https://code.claude.com/docs/en/overview)、[Codex 开放 harness 接口](https://developers.openai.com/blog/codex-as-a-platform)、[Codex Goals](https://developers.openai.com/cookbook/examples/codex/using_goals_in_codex)。官方资料仅证明文档所述能力存在，未在本轮实测当前本机/自托管配置。
+
+需求澄清完成；直接前置任务尚未完成，按现行表格规范标记阻塞中。工程师自行解决普通技术问题，实际尝试后确需外部资源、授权或重新裁决时记录证据退回待澄清。本轮未实际启动开发或通过验收。

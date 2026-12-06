@@ -105,7 +105,13 @@ class StageTests(unittest.IsolatedAsyncioTestCase):
             )
         )["assignment"]
         role = offered["runnerToken"]
-        return role, await self.claim(role)
+        job = await self.claim(role)
+        access, revision = self.store.access(self.room, job["bot_id"])
+        if access != "tools":
+            self.store.set_bot_access(self.room, self.owner, job["bot_id"], {
+                "operationId": uid(), "actorId": job["bot_id"],
+                "access": "tools", "expectedRevision": revision})
+        return role, job
 
     async def tool(self, role, job, name, args):
         return await self.api(

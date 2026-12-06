@@ -50,6 +50,11 @@ class DeliveryTest(unittest.IsolatedAsyncioTestCase):
         slot = await self.assignment(self.host)
         self.token = slot["runnerToken"]
         self.job = await self.claim(self.token)
+        access, revision = self.store.access(self.room, self.job["bot_id"])
+        if access != "tools":
+            self.store.set_bot_access(self.room, self.owner, self.job["bot_id"], {
+                "operationId": uid(), "actorId": self.job["bot_id"],
+                "access": "tools", "expectedRevision": revision})
         self.route = "runner/executions/" + self.job["id"] + "/files"
         self.getter = "projects/" + self.project + "/rooms/" + self.room + "/delivery"
         _, self.reader = self.ctl.grant(self.project, "outside", "reader", 1)

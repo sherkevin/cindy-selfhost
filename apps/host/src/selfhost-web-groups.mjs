@@ -173,6 +173,32 @@ const memberName = (members, id) => {
 };
 
 /** The profile row `normalizeDbProfile` (renderer/features/bots/botStore.ts) expects. */
+const companionImportResults = new Map();
+function avatarMime(value) {
+  const raw = value.startsWith('data:image/') ? value.slice(value.indexOf(',') + 1) : value;
+  const head = Buffer.from(raw.slice(0, 32), 'base64');
+  if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return 'jpeg';
+  if (head.subarray(0, 4).toString('hex') === '89504e47') return 'png';
+  if (head.subarray(0, 4).toString('ascii') === 'RIFF'
+      && head.subarray(8, 12).toString('ascii') === 'WEBP') return 'webp';
+  throw new Error('UNSUPPORTED_AVATAR');
+}
+const dataAvatar = (value) => {
+  if (typeof value !== 'string') throw new Error('UNSUPPORTED_AVATAR');
+  const raw = value.startsWith('data:image/') ? value.slice(value.indexOf(',') + 1) : value;
+  return `data:image/${avatarMime(value)};base64,${raw}`;
+};
+function companionSource() {
+  const root = process.env.CINDY_SELFHOST_IMPORT_DIR;
+  if (!root) return null;
+  const file = path.join(root, 'source.json');
+  const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (!manifest || typeof manifest.name !== 'string' || !manifest.name.trim()) throw new Error('INVALID_IMPORT_SOURCE');
+  const externalId = typeof manifest.externalId === 'string' && manifest.externalId
+    ? manifest.externalId : 'synthetic:' + manifest.name.trim();
+  return { root, manifest, externalId,
+    source: { id: 'synthetic-directory', kind: 'openclaw', name: manifest.name.trim() } };
+}
 function partnerRow(actor, local) {
   const avatar = actor.avatar || local?.avatar || '🤖';
   return {
@@ -764,6 +790,9 @@ export async function groupAction(action, args, account, request) {
             name: actor.name,
             avatar: actor.avatar ?? null,
             homeDeviceId: actor.homeDeviceId ?? null,
+            enabled: actor.disabled !== true,
+            disabled: actor.disabled === true,
+            status: actor.disabled ? 'archived' : 'active',
             capabilities: capabilitiesFor(actor.id),
           })),
       };
@@ -779,8 +808,15 @@ export async function groupAction(action, args, account, request) {
         name: input.name,
         operationId: 'create-partner:' + input.id,
       });
+      if (input.avatarImageBase64 !== undefined || input.avatar !== undefined) {
+        await request('/v1/actors/' + actor.id + '/profile', 'POST', {
+          name: typeof input.name === 'string' ? input.name : actor.name,
+          avatar: input.avatarImageBase64 !== undefined ? dataAvatar(input.avatarImageBase64) : input.avatar,
+          avatarSource: null,
+        });
+      }
       if (input.capabilities !== undefined) writePartnerCapabilities(actor.id, input.capabilities);
-      return { ok: true, partner: partnerRow(actor) };
+      return { ok: true, partner: partnerRow((await request('/v1/actors')).find((row) => row.id === actor.id) || actor) };
     }
     if (action === 'getPartner') {
       const [botId] = args;
@@ -795,9 +831,12 @@ export async function groupAction(action, args, account, request) {
       const actor = (Array.isArray(actors) ? actors : []).find((row) => row.kind === 'bot' && row.id === input.id);
       if (!actor) return { ok: false, errorCode: 'NOT_FOUND' };
       let updated = actor;
-      if (typeof input.name === 'string') {
+      const nextName = typeof input.name === 'string' ? input.name : actor.name;
+      const nextAvatar = input.avatarImageBase64 !== undefined ? dataAvatar(input.avatarImageBase64)
+        : typeof input.avatar === 'string' ? input.avatar : actor.avatar;
+      if (nextName !== actor.name || nextAvatar !== actor.avatar) {
         updated = await request('/v1/actors/' + input.id + '/profile', 'POST', {
-          name: input.name, avatar: actor.avatar ?? null, avatarSource: null,
+          name: nextName, avatar: nextAvatar ?? null, avatarSource: null,
         });
       }
       if (input.enabled !== undefined) {
@@ -811,6 +850,53 @@ export async function groupAction(action, args, account, request) {
       }
       if (input.capabilities !== undefined) writePartnerCapabilities(updated.id, input.capabilities);
       return { ok: true, partner: partnerRow(updated) };
+    }
+    if (action === 'companionImportSources') {
+      const found = companionSource();
+      return { ok: true, sources: found ? [found.source] : [] };
+    }
+    if (action === 'companionImportPreview') {
+      const found = companionSource();
+      if (!found) return { ok: false, errorCode: 'IMPORT_UNAVAILABLE' };
+      const entryId = 'bot:' + found.externalId;
+      return { ok: true, preview: {
+        id: 'preview:' + found.externalId,
+        source: found.source,
+        name: found.manifest.name,
+        ...(found.manifest.avatarBase64 ? { avatarImageBase64: found.manifest.avatarBase64 } : {}),
+        entries: [{ id: entryId, category: 'bots', name: found.manifest.name,
+          description: found.manifest.description || '', selected: true, enabled: true }],
+      } };
+    }
+    if (action === 'companionImportStart') {
+      const found = companionSource();
+      if (!found) return { ok: false, errorCode: 'IMPORT_UNAVAILABLE' };
+      const [input] = args;
+      const requestId = String(input?.requestId || crypto.randomUUID());
+      const existing = companionImportResults.get(requestId);
+      if (existing) return { ok: true, result: existing };
+      const before = (await request('/v1/actors')).find((row) => row.kind === 'bot'
+        && row.externalId === found.externalId);
+      const actor = await request('/v1/actors', 'POST', {
+        kind: 'bot', externalId: found.externalId,
+        name: String(input?.name || found.manifest.name),
+        operationId: 'import-partner:' + found.externalId,
+      });
+      if (found.manifest.avatarBase64) {
+        await request('/v1/actors/' + actor.id + '/profile', 'POST', {
+          name: String(input?.name || found.manifest.name),
+          avatar: dataAvatar(found.manifest.avatarBase64), avatarSource: null,
+        });
+      }
+      const entryId = 'bot:' + found.externalId;
+      const result = { requestId, botId: actor.id, status: 'complete', saved: true,
+        duplicate: Boolean(before), checks: [{ entryId, status: 'verified' }], savedEntryIds: [entryId] };
+      companionImportResults.set(requestId, result);
+      return { ok: true, result };
+    }
+    if (action === 'companionImportStatus') {
+      const [requestId] = args;
+      return { ok: true, result: companionImportResults.get(String(requestId)) || null };
     }
     if (action === 'status') {
       // A paired browser reaches this only after the Host verified the account against the

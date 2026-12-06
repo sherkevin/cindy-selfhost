@@ -1514,6 +1514,57 @@ import { installSelfhostRuntimeControl } from './selfhost-runtime-control.js';
     return 'cindy-selfhost-bot-model-chain:' + encodeURIComponent(owner);
   }
 
+  function canonicalSessionMapKey() {
+    const owner = boot.auth?.ownerId;
+    return 'cindy-selfhost-bot-canonical:' + encodeURIComponent(owner || '');
+  }
+  function canonicalSessionMap() {
+    try {
+      const value = JSON.parse(localStorage.getItem(canonicalSessionMapKey()) || '{}');
+      return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+    } catch { return {}; }
+  }
+  function canonicalBotForSession(sessionId) {
+    const map = canonicalSessionMap();
+    return Object.keys(map).find((botId) => map[botId] === sessionId) || null;
+  }
+  function canonicalSessionIdFor(botId) {
+    const value = canonicalSessionMap()[botId];
+    return typeof value === 'string' && value ? value : undefined;
+  }
+  function ensureCanonicalSession(botId) {
+    const found = canonicalSessionIdFor(botId);
+    if (found) return found;
+    const id = 'bot-session-' + crypto.randomUUID();
+    const map = canonicalSessionMap();
+    map[botId] = id;
+    try { localStorage.setItem(canonicalSessionMapKey(), JSON.stringify(map)); } catch {}
+    return id;
+  }
+  function showPartnerDenied() {
+    let node=document.querySelector('[data-selfhost-partner-denied]');
+    if(!node){
+      node=document.createElement('div');
+      node.setAttribute('data-selfhost-partner-denied','');
+      node.textContent='无权访问这个伙伴（NOT_FOUND）';
+      node.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483647;background:#7f1d1d;color:#fff;padding:10px 14px;border-radius:10px;font:13px system-ui;box-shadow:0 8px 30px rgba(0,0,0,.3)';
+      document.body.append(node);
+      setTimeout(()=>node.remove(),9000);
+    }
+  }
+  function canonicalSessionRow(botId) {
+    const id = ensureCanonicalSession(botId);
+    const now = Date.now();
+    return {
+      id, userId: boot.auth?.ownerId ?? null, title: '伙伴任务', workingDir: null,
+      projectDir: null, workspaceKind: 'dialogue', model: '', effort: 'medium',
+      permissionMode: 'default', sdkSessionId: null, totalTokenUsage: 0,
+      totalCostUsd: 0, contextTokens: 0, contextWindow: 0, fastMode: false,
+      status: 'active', createdAt: now, updatedAt: now, tags: [],
+      runtimeGeneration: 1,
+    };
+  }
+
   function readSelfhostBotModelChain() {
     try {
       const stored=JSON.parse(localStorage.getItem(botModelChainKey())||'null');
@@ -1948,6 +1999,21 @@ import { installSelfhostRuntimeControl } from './selfhost-runtime-control.js';
     }
     if (typeof setInterval === 'function') setInterval(() => { void refreshWorktreeEntry(); }, 1800);
     window.addEventListener('hashchange', () => { void refreshWorktreeEntry(); });
+    // The self-hosted server posts a companion's authorization failure as its own text
+    // notice; the original renderer draws the capability card only for `kind: 'notice'`.
+    const CAPABILITY_NOTICE_TEXT = [
+      [/ could not run this tool: group authorization has expired or does not allow this action\.$/, 'GROUP_AUTHORIZATION_REQUIRED'],
+      [/ could not be verified, so this tool did not run\. Try again after the connection recovers\.$/, 'GROUP_AUTHORIZATION_UNAVAILABLE'],
+    ];
+    function projectCapabilityNotices(group) {
+      for (const message of Array.isArray(group?.messages) ? group.messages : []) {
+        if (message?.authorKind !== 'bot' || message.deleted === true
+          || typeof message.content !== 'string') continue;
+        const match = CAPABILITY_NOTICE_TEXT.find(([text]) => text.test(message.content));
+        if (match) { message.kind = 'notice'; message.capabilityNoticeCode = match[1]; }
+      }
+      return group;
+    }
     Object.assign(routes,{
       // Normal message links use the same external-open contract as the Desktop preload.
       // Keep the Web bridge to web/mail URLs; never navigate the privileged page itself.
@@ -1972,11 +2038,16 @@ import { installSelfhostRuntimeControl } from './selfhost-runtime-control.js';
         return result;
       },
       authLogout:async()=>{await call('logout');receiveSelfhostAuth(null);location.reload();},
-      'maker.listBotGroups':()=>call('groups'),
+      'maker.listBotGroups':async()=>{
+        const result=await call('groups');
+        if(result?.ok) for(const group of result.groups||[]) projectCapabilityNotices(group);
+        return result;
+      },
       'maker.getBotGroup':async args=>{
         const epoch = roomEpoch;
         const result=await call('group',args);
         if (epoch !== roomEpoch) return { ok: false, errorCode: 'AUTH_REQUIRED' };
+        if(result.ok) projectCapabilityNotices(result.group);
         if(result.ok && watched!==args[0]) {
           watched=args[0];lastCursor=result.group.selfhostCursor||'0';connect();
         }
@@ -2026,12 +2097,24 @@ import { installSelfhostRuntimeControl } from './selfhost-runtime-control.js';
         }
       },
       'localDb.sessions.get':async args=>{
+        const id=args?.[0];
+        const botId=canonicalBotForSession(id);
+        if(botId){
+          const bot=(await routes['localDb.bots.list']().catch(()=>[])).find(row=>row.id===botId);
+          return {...canonicalSessionRow(botId),title:bot?.name||'伙伴任务'};
+        }
         const rows=await routes['localDb.sessions.list']();
-        return rows.find(row=>row.id===args?.[0])??null;
+        return rows.find(row=>row.id===id)??null;
       },
       'localDb.sessions.getMany':async args=>{
         const ids=new Set(Array.isArray(args?.[0])?args[0]:[]);
-        return (await routes['localDb.sessions.list']()).filter(row=>ids.has(row.id));
+        const rows=(await routes['localDb.sessions.list']()).filter(row=>ids.has(row.id));
+        for(const id of ids){
+          if(rows.some(row=>row.id===id)) continue;
+          const botId=canonicalBotForSession(id);
+          if(botId){ const bot=(await routes['localDb.bots.list']().catch(()=>[])).find(row=>row.id===botId); rows.push({...canonicalSessionRow(botId),title:bot?.name||'伙伴任务'}); }
+        }
+        return rows;
       },
       'localDb.sessions.patchMeta':(args)=>patchWebTask(args?.[0],args?.[1]||{}),
       'localDb.sessions.update':(args)=>patchWebTask(args?.[0],pickInboxPatch(args?.[1]||{})),
@@ -2215,19 +2298,28 @@ import { installSelfhostRuntimeControl } from './selfhost-runtime-control.js';
           const exec=executions[bot.actorId];
           return {
             id:bot.actorId,name:bot.name,description:executionDescription(exec),
-            avatar:bot.avatar||'🤖',avatarColor:'violet',enabled:true,status:'active',
+            avatar:bot.avatar||'🤖',avatarColor:'violet',
+            enabled:bot.enabled!==false,status:bot.status||(bot.enabled===false?'archived':'active'),
+            canonicalSessionId:canonicalSessionIdFor(bot.actorId),
             needsAttention:Boolean(exec&&exec.state!=='runnable'),
             skills:[],capabilities:bot.capabilities??{},createdAt:0,
           };
         });
       },
+      'localDb.bots.createCanonicalSession':async args=>{
+        const input=args?.[0]??{};
+        const id=ensureCanonicalSession(input.botId);
+        return {session:{...canonicalSessionRow(input.botId),id}};
+      },
       'localDb.bots.get':async args=>{
         const result=await call('getPartner',[args?.[0]]);
+        if(!result.ok && result.errorCode==='NOT_FOUND') showPartnerDenied();
         return result.ok ? await withExecution(result.partner) : null;
       },
       'localDb.bots.create':async args=>{
         const result=await call('createPartner',[args?.[0]??{}]);
         if(!result.ok) throw Object.assign(new Error(result.errorCode||'CREATE_FAILED'),{code:result.errorCode});
+        ensureCanonicalSession(result.partner.id);
         return await withExecution(result.partner);
       },
       'localDb.bots.update':async args=>{
@@ -2235,6 +2327,49 @@ import { installSelfhostRuntimeControl } from './selfhost-runtime-control.js';
         if(!result.ok) throw Object.assign(new Error(result.errorCode||'UPDATE_FAILED'),{code:result.errorCode});
         // The association is keyed by actor id, so a rename keeps the same execution link.
         return await withExecution(result.partner);
+      },
+      // The original portrait picker reads a local file and then sends cropped bytes. In the
+      // browser the picker is a normal file input; the Host stores the bounded data image.
+      'localDb.bots.chooseAvatarSource':()=>new Promise(resolve=>{
+        const input=document.createElement('input');
+        input.type='file'; input.accept='image/png,image/jpeg,image/webp';
+        input.onchange=()=>{
+          const file=input.files&&input.files[0];
+          if(!file){resolve({canceled:true});return;}
+          const reader=new FileReader();
+          reader.onload=()=>resolve({canceled:false,previewDataUrl:String(reader.result||'')});
+          reader.onerror=()=>resolve({canceled:true});
+          reader.readAsDataURL(file);
+        };
+        input.click();
+      }),
+      'localDb.bots.chooseAvatar':async args=>{
+        const input=args?.[0]??{};
+        const result=await call('updatePartner',[{id:input.botId,avatarImageBase64:input.avatarImageBase64}]);
+        if(!result.ok) throw Object.assign(new Error(result.errorCode||'UPDATE_FAILED'),{code:result.errorCode});
+        return {canceled:false,profile:await withExecution(result.partner)};
+      },
+      'companionImport.sources':async()=>{
+        const result=await call('companionImportSources');
+        if(!result.ok) throw Object.assign(new Error(result.errorCode||'IMPORT_UNAVAILABLE'),{code:result.errorCode});
+        return result.sources;
+      },
+      'companionImport.preview':async args=>{
+        const result=await call('companionImportPreview',[args?.[0]]);
+        if(!result.ok) throw Object.assign(new Error(result.errorCode||'IMPORT_UNAVAILABLE'),{code:result.errorCode});
+        return result.preview;
+      },
+      'companionImport.start':async args=>{
+        const result=await call('companionImportStart',[args?.[0]??{}]);
+        if(!result.ok) throw Object.assign(new Error(result.errorCode||'IMPORT_FAILED'),{code:result.errorCode});
+        const canonicalSessionId=ensureCanonicalSession(result.result.botId);
+        if(result.result.duplicate) webImportNotice('该目录已导入过，复用已有伙伴');
+        return {...result.result,canonicalSessionId};
+      },
+      'companionImport.status':async args=>{
+        const result=await call('companionImportStatus',[args?.[0]]);
+        if(!result.ok) throw Object.assign(new Error(result.errorCode||'IMPORT_FAILED'),{code:result.errorCode});
+        return result.result||undefined;
       },
       // Bot model-chain settings are per-owner rows in the Desktop's local database. This
       // self-hosted Web profile has no Desktop database, so the operator-configured chain is

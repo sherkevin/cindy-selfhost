@@ -1,0 +1,95 @@
+{
+  "observedDate": "2026-12-04",
+  "base": "4a9317a744092e298c1909c2b8693f03a85dc2dd",
+  "upstreamTarget": "v0.1.150",
+  "scope": "Two synthetic email accounts, one real partner bot, the real Chat Server and the unmodified v0.1.150 renderer over loopback. The group tool grant is changed in the original group settings sheet; the partner runner, its workspace manifest and the two accounts are controlled fixtures. Not a real model run.",
+  "implemented": [
+    "a companion reports a live group tool denial as its own text notice; the original web adapter renders it as the cindy.capability-notice card, revision 1, code GROUP_AUTHORIZATION_REQUIRED",
+    "the file-tool route refuses with 403 GROUP_AUTHORIZATION_REQUIRED unless the room grant is tools",
+    "the denial notice commits outside the refused request transaction and is deduplicated per execution attempt",
+    "the notice opens no new work and a revoked or expired attempt cannot borrow it",
+    "the original web adapter maps the notice to kind notice with capabilityNoticeCode and the card fallback"
+  ],
+  "matrix": {
+    "allow": {
+      "originalUi": "owner selects 可以用工具和资料 and confirms 继续 in the group settings sheet",
+      "http": "the same running attempt then lists index.html with 200",
+      "group": "both accounts see D02 tool result: index.html"
+    },
+    "deny": {
+      "originalUi": "grant stays at 只在群里交流; the group shows the authorization prompt",
+      "http": "file tool is refused with 403 GROUP_AUTHORIZATION_REQUIRED",
+      "group": "both accounts see the companion's 工具调用未执行 notice"
+    },
+    "expiry": {
+      "http": "expired runner credential is refused with 401",
+      "group": "no authorization notice is invented for credential expiry"
+    },
+    "revokeRetry": {
+      "originalUi": "owner selects 只有你能用",
+      "http": "the running attempt is cancelled; a retried mention queues no work",
+      "retry": "after restoring 只在群里交流 a fresh attempt is refused again, then allowed after 可以用工具和资料",
+      "group": "the second notice and D02 retry result: index.html are visible to both accounts"
+    }
+  },
+  "originalUiRun": {
+    "users": 2,
+    "settings": ["只有你能用", "只在群里交流", "可以用工具和资料", "继续"],
+    "accessSequence": ["chat", "tools", "none", "chat", "tools"],
+    "deniedCalls": 2,
+    "cancelledExecutions": 1,
+    "revokedRetryQueuedNothing": true,
+    "resultMessages": 2,
+    "screenshots": 11,
+    "result": "PASS"
+  },
+  "httpContract": {
+    "GROUP_AUTHORIZATION_REQUIRED": {
+      "deniedStatus": 403,
+      "allowedStatus": 200,
+      "files": ["index.html"],
+      "noticeCountPerAttempt": 1
+    },
+    "expiredRunnerCredential": {
+      "status": 401,
+      "noticeCount": 0
+    },
+    "nonOwnerSettingsWrite": {
+      "status": 403
+    }
+  },
+  "regression": {
+    "suites": 11,
+    "tests": 75,
+    "passed": 75,
+    "results": [
+      {"module": "test_capability_authorization", "tests": 3, "passed": true},
+      {"module": "test_delivery", "tests": 3, "passed": true},
+      {"module": "test_milestones", "tests": 17, "passed": true},
+      {"module": "test_runner_grant_management", "tests": 6, "passed": true},
+      {"module": "test_runner_scoped_grant", "tests": 7, "passed": true},
+      {"module": "test_bot_access", "tests": 6, "passed": true},
+      {"module": "test_member_cards", "tests": 7, "passed": true},
+      {"module": "test_personal_mask", "tests": 11, "passed": true},
+      {"module": "test_group_management", "tests": 5, "passed": true},
+      {"module": "test_group_members", "tests": 4, "passed": true},
+      {"module": "test_supervisor", "tests": 6, "passed": true}
+    ],
+    "webAdapter": {"module": "apps/web/shim.js", "verifiedBy": "originalUiRun"}
+  },
+  "commands": [
+    "python -m unittest -v test_capability_authorization test_delivery test_milestones test_runner_grant_management",
+    "python -m unittest -v test_runner_scoped_grant",
+    "python -m unittest -v test_bot_access test_member_cards test_personal_mask test_group_management test_group_members test_supervisor",
+    "python selfhost/tests/harness/d02_authorization_run.py --dir <isolated-scratch>"
+  ],
+  "environment": {
+    "python": "3.12.16",
+    "node": "24.23.0"
+  },
+  "notCovered": [
+    "real accounts, native desktop or mobile clients, and a real model",
+    "group tool authorization has no time-based expiry of its own; expiry is the runner credential matrix row",
+    "the loopback profile keeps its delivery/worktree operator paths unconfigured, so the original renderer shows an unrelated worktreeList request failure"
+  ]
+}

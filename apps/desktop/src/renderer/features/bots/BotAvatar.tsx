@@ -110,7 +110,7 @@ export interface BotAvatarProps {
 export function BotAvatar({ bot, size = 'md', className }: BotAvatarProps) {
   const emoji = (bot.avatar ?? '').trim();
   const bundledArtwork = BUNDLED_AVATAR_BY_SENTINEL[emoji.toLowerCase()] ?? null;
-  const publicArtwork = [bot.avatarUrl, emoji].find((value) => value?.startsWith('https://')) ?? null;
+  const publicArtwork = [bot.avatarUrl, emoji].find((value) => value?.startsWith('https://') || value?.startsWith('data:image/')) ?? null;
   // Avatars held elsewhere (another computer, the cloud) are read from this computer's copy first.
   const remoteManaged = !publicArtwork && !bundledArtwork && !!bot.deviceId && isManagedBotAvatarUrl(emoji);
   const cacheSource: CompanionAvatarSource | null = publicArtwork ? { avatar: publicArtwork, deviceId: null }

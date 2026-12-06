@@ -6,10 +6,16 @@ from urllib.parse import urlsplit
 from store import check
 
 
-def accepts_avatar(value):
+def accepts_avatar(value, *, allow_data=False):
     if value is None:
         return True
-    if not isinstance(value, str) or len(value) > 2048:
+    if not isinstance(value, str):
+        return False
+    # The original Web roster uploads a cropped PNG through the local Host. Keep the
+    # stored value self-describing and bounded; never accept SVG or markup.
+    if allow_data and re.fullmatch(r'data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+', value):
+        return len(value) <= 300_000
+    if len(value) > 2048:
         return False
     if re.fullmatch(r'cindy://avatar/(?:preset/)?[a-zA-Z0-9_-]{1,64}', value):
         return True
@@ -37,7 +43,7 @@ def update(store, user, ident, body):
     check(set(body) == {"name","avatar","avatarSource"})
     name = string(body["name"], 100, True)
     avatar, source = body["avatar"], body["avatarSource"]
-    check(accepts_avatar(avatar), "UNSUPPORTED_AVATAR")
+    check(accepts_avatar(avatar, allow_data=True), "UNSUPPORTED_AVATAR")
     check(source is None or (avatar and isinstance(source,str) and re.fullmatch("[0-9a-f]{64}",source)),
           "INVALID_AVATAR_SOURCE")
     previous = store.actor_view(current)

@@ -3,6 +3,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import sqlite3
 from pathlib import Path
 
@@ -166,6 +167,29 @@ def route(store, user, actor, method, parts, query, body, device=None, desktop=F
 
 
 @web.middleware
+async def body_limits(request, handler):
+    # Partner profile uploads need room for a bounded data image; the existing task import
+    # keeps its 256 KiB route budget; every other route keeps the original 128 KiB ceiling.
+    if re.fullmatch(r"/v1/actors/[^/]+/profile", request.path):
+        limit = 512 * 1024
+    elif re.fullmatch(r"/v1/conversations/[^/]+/import", request.path):
+        limit = 256 * 1024
+        # Give the existing direct-import route its original 256 KiB budget before any
+        # middleware read; the clone retains a readable cached body for the handler.
+        request = request.clone(client_max_size=limit)
+    else:
+        limit = 128 * 1024
+    if request.content_length is not None:
+        if request.content_length > limit:
+            return web.json_response({"error": {"code": "PAYLOAD_TOO_LARGE"}}, status=413)
+    elif request.method in ("POST", "PATCH"):
+        body = await request.read()
+        if len(body) > limit:
+            return web.json_response({"error": {"code": "PAYLOAD_TOO_LARGE"}}, status=413)
+    return await handler(request)
+
+
+@web.middleware
 async def errors(request, handler):
     try:
         return await handler(request)
@@ -187,7 +211,7 @@ async def errors(request, handler):
 
 def build_app(path, *, delivery=None, region=None, objects=None, share_config=None):
     store = Store(path)
-    app = web.Application(middlewares=[errors], client_max_size=128*1024)
+    app = web.Application(middlewares=[errors, body_limits], client_max_size=512*1024)
     sockets = set()
 
     async def handle(request):
@@ -238,8 +262,7 @@ def build_app(path, *, delivery=None, region=None, objects=None, share_config=No
         elif write:
             check(request.content_type == "application/json", "INVALID_CONTENT_TYPE", 415)
             try:
-                source = request.clone(client_max_size=256*1024) if len(parts) == 3 and parts[2] == "import" else request
-                body = await source.json()
+                body = await request.json()
             except (ValueError, UnicodeError, RecursionError):
                 raise ApiError(400, "INVALID_JSON") from None
             check(isinstance(body,dict))

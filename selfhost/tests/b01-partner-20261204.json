@@ -1,0 +1,208 @@
+{
+  "date": "2026-12-04",
+  "package": "B01 partner create/profile/avatar/role/directory-import/archive on the original Web entry",
+  "formalBaseline": "e411f7aefc9d5f4860a86d52513a494f954f388c",
+  "mergeCommit": "9ed6478bf127325cac2d5ec93515dcc538c82980",
+  "candidate": "4517e3f867a1faa726543560a44243e314bfdc2f",
+  "finalHarnessCommit": "4517e3f867a1faa726543560a44243e314bfdc2f",
+  "changes": [
+    "host avatar MIME sniff and bounded data-image profile path",
+    "route-specific body limits with chunked checks; direct import keeps 256 KiB and now clones before middleware read",
+    "partner history chunked import regression added and passing",
+    "canonical companion sessions stay out of task inbox and import opens/refreshes correctly",
+    "duplicate import notice and distinct screenshots; second-account NOT_FOUND notice",
+    "B01 browser restart and task-inbox regression; normal merge of formal e411"
+  ],
+  "tests": {
+    "browserB01": {
+      "command": "python selfhost/tests/harness/b01_partner_web_run.py --dir /media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t38-b01-final2 --email b01-owner@example.test",
+      "exitCode": 0,
+      "candidate": "4517e3f867a1faa726543560a44243e314bfdc2f",
+      "user": "QA Owner",
+      "created": {
+        "id": "d1ce27a8-7ee0-47cb-8508-7514116e0a84",
+        "name": "B01 Partner 170169",
+        "avatar": "data:image/png"
+      },
+      "profileAfterReload": {
+        "name": "B01 Partner 170169 Renamed",
+        "avatarPrefix": "data:image/jpeg;base64,/9j/4AA"
+      },
+      "role": "admin",
+      "import": {
+        "id": "ba8d0718-0831-4b13-8f49-665dac88fc8e",
+        "name": "B01 synthetic directory",
+        "opened": true
+      },
+      "duplicate": {
+        "count": 1,
+        "sameActor": true,
+        "notice": "该目录已导入过，复用已有伙伴"
+      },
+      "archive": "status archived; same actor id",
+      "restore": "status active; same actor id/name/avatar",
+      "restart": {
+        "created": "same actor/name/data:image/jpeg avatar",
+        "imported": "same actor id",
+        "seeded": "active"
+      },
+      "secondAccount": {
+        "user": "Other Owner",
+        "updatePartner": "NOT_FOUND",
+        "owns": false,
+        "notice": "无权访问这个伙伴（NOT_FOUND）"
+      },
+      "taskInbox": {
+        "count": 0,
+        "partnerSynthetic": 0
+      },
+      "screenshots": 9,
+      "historicalAvatar": {
+        "screenshot": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t37-b01-final2/b01-evidence/03-profile-avatar-refresh.png",
+        "receipt": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t37-b01-final2/b01-evidence/b01.json",
+        "code": "d816a14214797fe95b7dbabe44c1274e9c6a4f94",
+        "identity": "B01 Partner 892187",
+        "reason": "final2 profile panel/avatar rendered; current 3-frame boot captured loading overlay"
+      },
+      "receipt": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t38-b01-final2/b01-evidence/b01.json",
+      "signedIn": "02-model-open capture: QA Owner sidebar and logged-in model picker (not boot splash)"
+    },
+    "serverPartner": {
+      "command": "CINDY_TEST_ROOT=<data3 tmp> python -m unittest -v test_runtime_partner_convergence test_partner_history",
+      "tests": 9,
+      "passed": 9,
+      "seconds": 48.17,
+      "exitCode": 0,
+      "breakdown": "8 partner convergence + 1 real 40-message chunked history import/replay",
+      "evidence": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t38-partner-history.log",
+      "testedTree": "22918224 (server/import repair; final 4517 harness-only)"
+    },
+    "hostShim": {
+      "command": "node --import tsx --test apps/host/src/web-shim.test.mjs",
+      "tests": 30,
+      "passed": 30,
+      "seconds": 4.095,
+      "exitCode": 0,
+      "evidence": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/agent/turn038-b01-final/t38-web-shim-4517.log",
+      "testedTree": "4517e3f8",
+      "historical": {
+        "tree": "d816a142",
+        "tests": 30,
+        "passed": 30,
+        "seconds": 6.396,
+        "evidence": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/agent/turn037-b01-final/t37-web-shim.log"
+      }
+    },
+    "existingOriginalBrowser": {
+      "command": "CINDY_PYTHON=<venv> CINDY_CHROME=<headless-shell> CINDY_PREVIEW_BOT_MODEL=synthetic-model node --test selfhost/tests/task_preview_browser.mjs",
+      "tests": 1,
+      "passed": 1,
+      "seconds": 121.381,
+      "exitCode": 0,
+      "evidence": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t38-preview.log",
+      "testedTree": "22918224"
+    },
+    "convergence": {
+      "command": "CINDY_TEST_ROOT=<data3 tmp> python -m unittest -v test_contract test_group_management test_runtime_partner_convergence",
+      "tests": 21,
+      "passed": 21,
+      "seconds": 69.027,
+      "exitCode": 0,
+      "evidence": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t38-convergence.log",
+      "testedTree": "22918224"
+    },
+    "queuePlansRunner": {
+      "command": "CINDY_TEST_ROOT=<data3 tmp> python -m unittest -v test_runner_api test_work_control test_plans test_work_queue test_owned_running_stop test_owned_queue_skip",
+      "tests": 76,
+      "passed": 76,
+      "seconds": 375.961,
+      "exitCode": 0,
+      "evidence": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t38-queue.log",
+      "testedTree": "22918224"
+    },
+    "rendererBuild": {
+      "command": "apps/desktop: vite build --config vite.renderer.config.ts",
+      "exitCode": 0,
+      "log": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t37-renderer-build.log",
+      "testedTree": "9ed6478b"
+    },
+    "bodyLimits": {
+      "command": "python TestClient content-length and chunked profile/import/other matrix",
+      "exitCode": 0,
+      "result": {
+        "profile_300k": 401,
+        "import_200k": 401,
+        "other_200k": 413,
+        "other_100k": 401,
+        "chunked_other_200k": 413,
+        "chunked_other_100k": 401,
+        "chunked_import_200k": 401,
+        "chunked_import_300k": 413,
+        "chunked_profile_300k": 401,
+        "chunked_profile_600k": 413
+      },
+      "evidence": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t38-body-all.log",
+      "testedTree": "22918224"
+    },
+    "merge": {
+      "command": "git merge e411f7ae; git merge-base --is-ancestor e411f7ae 9ed6478b",
+      "formalAncestor": true,
+      "evidence": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/tmp/t37-merge-success.log"
+    },
+    "partnerHistory": {
+      "command": "CINDY_TEST_ROOT=<data3 tmp> python -m unittest -v test_partner_history",
+      "tests": 1,
+      "passed": 1,
+      "seconds": 4.424,
+      "exitCode": 0,
+      "result": "40 messages ~200KB chunked import added 40; same operationId replay added 0",
+      "evidence": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/agent/turn038-b01-final/t38-history-final.log",
+      "testedTree": "22918224"
+    }
+  },
+  "acceptance": {
+    "G1": "original creation/naming/avatar upload and refresh, MIME matches bytes, role admin read-back; restart retains actor id, name, avatar",
+    "G2": "original import dialog opens the imported partner and refreshes the sidebar; duplicate import same actor; archive/restore same identity; second account shows explicit NOT_FOUND denial",
+    "G3": "formal merge, renderer build, server/Host/original-browser/21/76 regressions, restart receipt, screenshots and SHA-bound evidence"
+  },
+  "evidence": {
+    "browserReceipt": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/agent/turn038-b01-final/evidence/current-b01.json",
+    "signedInShot": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/agent/turn039-b01-final/evidence/signed-in-model-open.png",
+    "createdShot": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/agent/turn038-b01-final/evidence/02-partner-created.png",
+    "importedShot": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/agent/turn038-b01-final/evidence/04-imported.png",
+    "duplicateShot": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/agent/turn038-b01-final/evidence/05-import-duplicate.png",
+    "archivedShot": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/agent/turn038-b01-final/evidence/05-partner-archived.png",
+    "restoredShot": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/agent/turn038-b01-final/evidence/06-partner-restored.png",
+    "otherAccountShot": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/agent/turn038-b01-final/evidence/07-other-account-rejected.png",
+    "afterRestartShot": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/agent/turn038-b01-final/evidence/08-after-restart.png",
+    "historicalAvatarShot": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/agent/turn038-b01-final/evidence/03-profile-avatar-refresh-d816.png",
+    "historicalAvatarReceipt": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/agent/turn038-b01-final/evidence/b01-d816.json",
+    "restartEvidence": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/agent/turn038-b01-final/evidence/restart.json",
+    "serverPartnerLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/agent/turn038-b01-final/t38-partner-history.log",
+    "hostShimLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/agent/turn038-b01-final/t38-web-shim-4517.log",
+    "existingBrowserLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/agent/turn038-b01-final/t38-preview.log",
+    "convergenceLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/agent/turn038-b01-final/t38-convergence.log",
+    "queueLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/agent/turn038-b01-final/t38-queue.log",
+    "bodyLimitsLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/agent/turn038-b01-final/t38-body-all.log",
+    "rendererBuildLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/agent/turn038-b01-final/t37-renderer-build.log",
+    "mergeSuccessLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/agent/turn038-b01-final/t37-merge-success.log",
+    "documentation": "selfhost/tests/PARTNER-B01.zh-CN.md",
+    "partnerHistoryLog": "/media/data3/dengkw/projects/cindy-selfhost-work/verify/direct-claude-20261202/jobs/agent/turn038-b01-final/t38-history-final.log"
+  },
+  "notRun": [
+    "real model completion for B01 (not required; synthetic model catalog)",
+    "two-hour endurance",
+    "physical two-host/mobile gates",
+    "publish"
+  ],
+  "boundary": "Original Host/renderer and Chromium interactions are real; profile/avatar/import clicks are normal UI. Role and archive/restore are invoked through the same signed-in page's Host actions and verified in the roster state; the group role read-back uses the authenticated product action. No real credentials, external network, table changes, publication, D04/M08 edits or other worktrees.",
+  "historicalCandidate": "9189a33c32d27493817ced9ce290b677f323748d",
+  "shaBinding": {
+    "9189a33c": "historical code before formal e411 merge",
+    "9ed6478b": "normal merge of formal e411",
+    "9f485734": "code candidate with duplicate notice and task-inbox assertion",
+    "22918224": "chunked import repair/history regression code",
+    "4517e3f8": "browser B01 and host shim candidate; server/history/queue/convergence/body tests ran on 22918224; merge/build on 9ed6478b; historical avatar screenshot/receipt on d816a142; final reports commit is a child and is not claimed as any evidence hash"
+  },
+  "restartNote": "restart.json start hostRuntime.state=error/HOST_START_FAILED and keyring detail; stop/start status 0, ok=true, and the original Web selfhost-web channel rendered/logged in and showed created/imported/seeded state, so the keyring diagnostic did not affect B01 Web verification. The signed-in evidence for this review is the 02-model-open capture with QA Owner/sidebar; the earlier boot splash is not used."
+}

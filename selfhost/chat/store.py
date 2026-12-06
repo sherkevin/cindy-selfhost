@@ -102,6 +102,10 @@ CREATE TABLE IF NOT EXISTS room_bans (
     room TEXT NOT NULL REFERENCES rooms(id), actor TEXT NOT NULL REFERENCES actors(id),
     PRIMARY KEY(room,actor)
 );
+CREATE TABLE IF NOT EXISTS capability_notices (
+    work TEXT NOT NULL REFERENCES group_work(id), epoch INTEGER NOT NULL,
+    code TEXT NOT NULL, message TEXT NOT NULL, PRIMARY KEY(work,epoch,code)
+);
 CREATE TABLE IF NOT EXISTS member_access (
     room TEXT NOT NULL REFERENCES rooms(id), actor TEXT NOT NULL REFERENCES actors(id),
     access TEXT NOT NULL CHECK(access IN ('none','chat','tools')),

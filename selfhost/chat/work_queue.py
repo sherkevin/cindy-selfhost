@@ -179,6 +179,36 @@ class GroupWork:
         self.store.emit("conversation:"+room, "execution.changed", work,
                         {"status": status, "botId": bot, "conversationId": room})
 
+    def capability_notice(self, room, bot, work, epoch, code):
+        """Post the companion's own authorization prompt once per execution attempt.
+
+        The fixed fallback is what the original web adapter turns into the same
+        `cindy.capability-notice` card the Desktop draws; a denied server-side tool call
+        has to leave that evidence in the group, and a retry of the same epoch must not
+        stack duplicate notices.
+        """
+        prior = self.db.execute(
+            "SELECT message FROM capability_notices WHERE work=? AND epoch=? AND code=?",
+            (work, epoch, code)).fetchone()
+        if prior is not None:
+            return prior["message"]
+        name = self.store.actor(bot)["name"]
+        text = (
+            f"{name} could not run this tool: group authorization has expired "
+            "or does not allow this action."
+            if code == "GROUP_AUTHORIZATION_REQUIRED"
+            else f"{name}'s group authorization could not be verified, so this tool "
+                 "did not run. Try again after the connection recovers."
+        )
+        message = self.store.post(
+            room, bot,
+            {"operationId": f"capability:{work}:{epoch}:{code}",
+             "content": [{"type": "text", "text": text}], "mentions": []},
+            quiet=True)
+        self.db.execute("INSERT INTO capability_notices VALUES(?,?,?,?)",
+                        (work, epoch, code, message["id"]))
+        return message["id"]
+
     def enqueue(self, room, message, depth=0, origin=None, *, targets=None, source_round="", slot=""):
         # The room's reply mode decides whether a message that names nobody wakes anyone;
         # explicit mentions are passed through unchanged.

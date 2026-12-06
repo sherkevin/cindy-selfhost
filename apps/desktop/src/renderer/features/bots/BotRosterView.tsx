@@ -105,7 +105,7 @@ export function BotRosterView({ onCreated, onClose, restoreFocus, inline = false
           </Button>
         )}
     </div>
-    {importing ? <BotImportForm key={dataOwnerId} onBusy={setCreating} onBack={() => setImporting(false)} onCreated={botId => { const bot = bots.find(bot => bot.id === botId); if (onCreated && bot) onCreated(bot); else navigate(`/bots/${botId}`); onClose?.(); }} /> : <form onSubmit={event => { event.preventDefault(); void create(); }}>
+    {importing ? <BotImportForm key={dataOwnerId} onBusy={setCreating} onBack={() => setImporting(false)} onCreated={botId => { const bot = bots.find(bot => bot.id === botId); if (onCreated && bot) onCreated(bot); else { /* The import completion can arrive before the roster projection refreshes; reload the target route so the new identity is visible in the normal sidebar. */ window.location.hash = `#/bots/${encodeURIComponent(botId)}`; window.location.reload(); } onClose?.(); }} /> : <form onSubmit={event => { event.preventDefault(); void create(); }}>
       <div className="flex items-center gap-5">
         <BotPortraitPicker value={portrait} disabled={creating} onChange={setPortrait} />
         <label className="min-w-0 flex-1 text-13 text-[var(--text-secondary)]">

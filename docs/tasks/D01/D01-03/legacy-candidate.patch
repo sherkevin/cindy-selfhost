@@ -1,0 +1,650 @@
+diff --git a/apps/desktop/src/renderer/components/settings/AboutSection.tsx b/apps/desktop/src/renderer/components/settings/AboutSection.tsx
+index 4ce49f5d0ef7f3c36a6975517cc1f6516950eb41..399b508c296f8094ba05e6b4f3fd8f6114fbbd37 100644
+--- a/apps/desktop/src/renderer/components/settings/AboutSection.tsx
++++ b/apps/desktop/src/renderer/components/settings/AboutSection.tsx
+@@ -29,6 +29,7 @@ import { useAnalyticsSettings } from '@/hooks/useAnalyticsSettings';
+ import { useLogUploadSettings } from '@/hooks/useLogUploadSettings';
+ import { OpenLogsRow, UploadLogsRow } from '@/components/log-support/LogSupportActions';
+ import { PiKernelVersionRow } from './PiKernelVersionRow';
++import { aboutLogsSurface } from './aboutSurface';
+ import {
+   HARNESS_MENU_ITEM_CLASS,
+   HarnessMenuFootnote,
+@@ -368,13 +369,15 @@ export function AboutSection() {
+           />
+         )}
+         <AutoUpdateToggleRow />
+-        {nativeEndpointProfile
+-          ? <p role="note" className="px-4 py-2 text-12 text-[var(--settings-section-sublabel)]">{nativeServiceStatus(i18n.language)}</p>
+-          : <AnalyticsToggleRow />}
++        {nativeEndpointProfile ? (
++          <p role="note" className="px-4 py-2 text-12 text-[var(--settings-section-sublabel)]">{nativeServiceStatus(i18n.language)}</p>
++        ) : null}
++        <AnalyticsToggleRow />
+         <AgentVersionsRows />
+         <DebugLogToggleRow />
+         <SettingsBlock id={aboutSettings.logsDirLabel.targetId} className="p-0">
+-          <OpenLogsRow />
++          {aboutLogsSurface((window as unknown as { __CINDY_HOST_WEB__?: boolean }).__CINDY_HOST_WEB__)
++            === 'host-diagnostics' ? <DiagnosticsRow /> : <OpenLogsRow />}
+         </SettingsBlock>
+         {!nativeEndpointProfile && <>
+           <CrashAutoUploadToggleRow />
+@@ -391,6 +394,29 @@ export function AboutSection() {
+   );
+ }
+ 
++function DiagnosticsRow() {
++  const { t } = useTranslation();
++  const open = async () => {
++    try {
++      const result = await window.electronAPI.openLogsDir();
++      if (!result.success) toast.error(t('settings.about.openLogsDirError'));
++    } catch {
++      toast.error(t('settings.about.openLogsDirError'));
++    }
++  };
++  return (
++    <div className="flex flex-col gap-1.5 px-4 py-4">
++      <div className="flex items-start justify-between gap-3">
++        <div className="flex min-w-0 flex-col gap-1">
++          <span className="text-13 font-medium text-[var(--settings-section-sublabel)]">问题反馈与本地诊断</span>
++          <p className="text-12 leading-[1.4] text-[var(--text-secondary)]">先预览全部脱敏记录，再取消或导出本地诊断文件；不会上传。</p>
++        </div>
++        <Button variant="secondary" size="sm" type="button" data-testid="diagnostics-open" onClick={() => void open()} className="-mr-1 px-2.5">预览 / 导出</Button>
++      </div>
++    </div>
++  );
++}
++
+ /** 关于页框架:页标题 + 信息卡片(card)+ 卡片下方内容(children)。云实例设置复用同一框架。 */
+ export function AboutSectionView({
+   card,
+diff --git a/apps/desktop/src/renderer/components/settings/aboutSurface.ts b/apps/desktop/src/renderer/components/settings/aboutSurface.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..78f8169635d1cb837c6731dab3cb6dd11d610d80
+--- /dev/null
++++ b/apps/desktop/src/renderer/components/settings/aboutSurface.ts
+@@ -0,0 +1,4 @@
++/** The log row's surface: desktop opens its folder, Host web opens local diagnostics. */
++export function aboutLogsSurface(hostWeb: boolean | undefined): 'desktop-logs' | 'host-diagnostics' {
++  return hostWeb === true ? 'host-diagnostics' : 'desktop-logs';
++}
+diff --git a/apps/host/src/about-surface.test.mjs b/apps/host/src/about-surface.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..c45100a2de3b63ca9abe0101615acc2d430c7211
+--- /dev/null
++++ b/apps/host/src/about-surface.test.mjs
+@@ -0,0 +1,9 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++import { aboutLogsSurface } from '../../desktop/src/renderer/components/settings/aboutSurface.ts';
++
++test('About logs row keeps the desktop folder action and gives Host web local diagnostics', () => {
++  assert.equal(aboutLogsSurface(false), 'desktop-logs');
++  assert.equal(aboutLogsSurface(undefined), 'desktop-logs');
++  assert.equal(aboutLogsSurface(true), 'host-diagnostics');
++});
+diff --git a/apps/host/src/analytics-gate.mjs b/apps/host/src/analytics-gate.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..8e8965a9d6bcbbfdfbdf614a947c5aa85b815a4b
+--- /dev/null
++++ b/apps/host/src/analytics-gate.mjs
+@@ -0,0 +1,11 @@
++/** The Host's copy of the Desktop reporting-build and consent gate. */
++export function analyticsAllowed({
++  localMode = false,
++  packaged = false,
++  devOptIn = false,
++  privacyConsentAccepted = false,
++  analyticsEnabled = false,
++} = {}) {
++  return !localMode && (packaged || devOptIn)
++    && privacyConsentAccepted === true && analyticsEnabled === true;
++}
+diff --git a/apps/host/src/analytics-gate.test.mjs b/apps/host/src/analytics-gate.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..76033c91278a0893f0a5110bc8f2276ecb05fc9f
+--- /dev/null
++++ b/apps/host/src/analytics-gate.test.mjs
+@@ -0,0 +1,13 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++import { analyticsAllowed } from './analytics-gate.mjs';
++
++test('analytics gate matches the Desktop build, local-mode and consent rules', () => {
++  const base = { packaged: false, devOptIn: false, privacyConsentAccepted: true, analyticsEnabled: true };
++  assert.equal(analyticsAllowed(base), false, 'source/dev build without opt-in');
++  assert.equal(analyticsAllowed({ ...base, devOptIn: true }), true, 'dev opt-in');
++  assert.equal(analyticsAllowed({ ...base, packaged: true }), true, 'packaged Host without XDT_TAPDB_DEV');
++  assert.equal(analyticsAllowed({ ...base, packaged: true, localMode: true }), false, 'local mode never reports');
++  assert.equal(analyticsAllowed({ ...base, packaged: true, privacyConsentAccepted: false }), false, 'consent first');
++  assert.equal(analyticsAllowed({ ...base, packaged: true, analyticsEnabled: false }), false, 'user switch off');
++});
+diff --git a/apps/host/src/analytics-settings.test.mjs b/apps/host/src/analytics-settings.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..b14673bbc408999a61597ae6c151ef9a8c3bce13
+--- /dev/null
++++ b/apps/host/src/analytics-settings.test.mjs
+@@ -0,0 +1,37 @@
++import assert from 'node:assert/strict';
++import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
++import os from 'node:os';
++import path from 'node:path';
++import { test } from 'node:test';
++import { acceptAnalyticsPrivacyConsent, readProfileSettings, resetAnalyticsEnabled, writeAnalyticsEnabled } from './profile-settings.mjs';
++
++test('analytics override persists and reset removes only the override', () => {
++  const dir = mkdtempSync(path.join(os.tmpdir(), 'analytics-settings-'));
++  try {
++    writeAnalyticsEnabled({ dataDir: dir, ownerId: null }, false);
++    let settings = readProfileSettings({ dataDir: dir, ownerId: null });
++    assert.equal(settings.analytics.analyticsEnabled, false);
++    assert.equal(settings.sources.analytics.customized, true);
++    resetAnalyticsEnabled({ dataDir: dir, ownerId: null });
++    settings = readProfileSettings({ dataDir: dir, ownerId: null });
++    assert.equal(settings.analytics.analyticsEnabled, true);
++    assert.equal(settings.sources.analytics.customized, false);
++    assert.equal(settings.analytics.privacyConsentAccepted, false);
++    assert.equal(Object.prototype.hasOwnProperty.call(JSON.parse(readFileSync(path.join(dir, 'analytics-settings.json'), 'utf8')), 'analyticsEnabled'), false);
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test('recording login consent preserves the usage switch and its override', () => {
++  const dir = mkdtempSync(path.join(os.tmpdir(), 'analytics-consent-'));
++  try {
++    writeAnalyticsEnabled({ dataDir: dir, ownerId: null }, false);
++    acceptAnalyticsPrivacyConsent({ dataDir: dir, ownerId: null });
++    const settings = readProfileSettings({ dataDir: dir, ownerId: null });
++    assert.equal(settings.analytics.privacyConsentAccepted, true);
++    assert.equal(settings.analytics.analyticsEnabled, false);
++    assert.equal(settings.sources.analytics.customized, true);
++    assert.deepEqual(JSON.parse(readFileSync(path.join(dir, 'analytics-settings.json'), 'utf8')), {
++      analyticsEnabled: false, privacyConsentAccepted: true,
++    });
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
+diff --git a/apps/host/src/diagnostics-service.test.mjs b/apps/host/src/diagnostics-service.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..5d5e48a30afcc08e1828d98dbe64f414ee211107
+--- /dev/null
++++ b/apps/host/src/diagnostics-service.test.mjs
+@@ -0,0 +1,38 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++import { createHostService } from './service.mjs';
++
++function service() {
++  let snapshot = null;
++  const calls = [];
++  const invoke = createHostService({
++    analyticsSettings: () => ({ privacyConsentAccepted: true, analyticsEnabled: true, allowed: true }),
++    setAnalyticsEnabled: enabled => { calls.push(['set', enabled]); return { analyticsEnabled: enabled }; },
++    resetAnalyticsEnabled: () => ({ analyticsEnabled: true }),
++    acceptPrivacyConsent: () => { calls.push(['consent']); return { privacyConsentAccepted: true }; },
++    diagnosticsPreview: async () => {
++      snapshot = 'snapshot-1';
++      return { ok: true, snapshotId: snapshot, records: [{ msg: 'kept' }] };
++    },
++    diagnosticsExport: async id => {
++      if (snapshot !== id) throw new Error('DIAGNOSTICS_SNAPSHOT_MISSING');
++      return { records: [{ msg: 'kept' }] };
++    },
++    diagnosticsCancel: id => { if (snapshot === id) snapshot = null; return { ok: true, cancelled: true }; },
++  });
++  return { invoke, calls };
++}
++
++test('diagnostics service validates snapshots, cancels them and exposes analytics writes', async () => {
++  const { invoke, calls } = service();
++  assert.equal((await invoke('/api/diagnostics/preview', {})).status, 200);
++  assert.equal((await invoke('/api/diagnostics/export', {})).status, 400);
++  assert.equal((await invoke('/api/diagnostics/export', { snapshotId: 'other' })).status, 409);
++  assert.equal((await invoke('/api/diagnostics/cancel', {})).status, 400);
++  assert.equal((await invoke('/api/diagnostics/cancel', { snapshotId: 'snapshot-1' })).status, 200);
++  assert.equal((await invoke('/api/diagnostics/export', { snapshotId: 'snapshot-1' })).status, 409);
++  assert.equal((await invoke('/api/analytics/consent', {})).status, 200);
++  assert.equal((await invoke('/api/analytics/set', { enabled: 'no' })).status, 400);
++  assert.equal((await invoke('/api/analytics/set', { enabled: false })).status, 200);
++  assert.deepEqual(calls, [['consent'], ['set', false]]);
++});
+diff --git a/apps/host/src/diagnostics.mjs b/apps/host/src/diagnostics.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..8e7bcf15e30ee2e4dd45a1bccf0bc756d37c9d9f
+--- /dev/null
++++ b/apps/host/src/diagnostics.mjs
+@@ -0,0 +1,36 @@
++/** Local-only diagnostic export over the desktop's existing redacted log collector. */
++import crypto from 'node:crypto';
++import os from 'node:os';
++import { collectLogsFromDisk } from '../../desktop/src/main/log-upload/collectRuntime.ts';
++import { redact } from '../../desktop/src/main/log-upload/redact.ts';
++
++function records(result) {
++  return result.records.map(record => ({ ...record, msg: redact(record.msg, os.homedir()) }));
++}
++async function collect() {
++  return collectLogsFromDisk({ reason: 'manual', anchors: [] });
++}
++export function createDiagnostics(collector = collect) {
++  let snapshot = null;
++  return {
++    async preview() {
++      const data = await collector();
++      const sanitized = records(data);
++      snapshot = { id: crypto.randomUUID(), generatedAt: new Date().toISOString(), records: sanitized, stats: data.stats };
++      return { ok: true, snapshotId: snapshot.id, generatedAt: snapshot.generatedAt, records: snapshot.records, stats: snapshot.stats };
++    },
++    async export(snapshotId) {
++      if (!snapshot || snapshot.id !== snapshotId) throw new Error('DIAGNOSTICS_SNAPSHOT_MISSING');
++      return { schemaVersion: 1, generatedAt: snapshot.generatedAt, records: snapshot.records, stats: snapshot.stats,
++        note: 'Local diagnostic export; secrets and personal identifiers are redacted.' };
++    },
++    cancel(snapshotId) {
++      if (snapshot && snapshot.id === snapshotId) snapshot = null;
++      return { ok: true, cancelled: true };
++    },
++  };
++}
++const local = createDiagnostics();
++export const previewDiagnostics = (...args) => local.preview(...args);
++export const exportDiagnostics = (...args) => local.export(...args);
++export const cancelDiagnostics = (...args) => local.cancel(...args);
+diff --git a/apps/host/src/diagnostics.test.mjs b/apps/host/src/diagnostics.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..a0ad4a38d2fdf54b7d1eb851bbdcec9c826380b4
+--- /dev/null
++++ b/apps/host/src/diagnostics.test.mjs
+@@ -0,0 +1,31 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++import { createDiagnostics } from './diagnostics.mjs';
++
++test('diagnostic preview and export use one snapshot and cancel invalidates it', async () => {
++  const rows = [{ ts: '2026-12-04T00:00:00Z', level: 'INFO', src: 'main', scope: 'logger', msg: 'ok' }];
++  const diagnostics = createDiagnostics(async () => ({ records: rows, stats: { kept: 1 } }));
++  const preview = await diagnostics.preview();
++  assert.equal(preview.records.length, 1);
++  const exported = await diagnostics.export(preview.snapshotId);
++  assert.deepEqual(exported.records, preview.records);
++  diagnostics.cancel(preview.snapshotId);
++  await assert.rejects(diagnostics.export(preview.snapshotId), /DIAGNOSTICS_SNAPSHOT_MISSING/);
++});
++
++test('diagnostic export runs the Desktop redactor over each collected record', async () => {
++  const rows = [{
++    ts: '2026-12-04T00:00:00Z', level: 'ERROR', scope: 'synthetic',
++    msg: 'request failed token=sk-ant-SYNTHETIC0123456789abcdef email=synthetic@example.test home=/home/synthetic-user path=/tmp/kept.log',
++  }];
++  const diagnostics = createDiagnostics(async () => ({ records: rows, stats: { kept: 1, filesRead: 1 } }));
++  const preview = await diagnostics.preview();
++  const exported = await diagnostics.export(preview.snapshotId);
++  const message = exported.records[0].msg;
++  assert.match(message, /<redacted:(?:sensitive-field|sk-key)>/);
++  assert.match(message, /s\*\*\*@example\.test/);
++  assert.match(message, /<user>/);
++  assert.match(message, /path=\/tmp\/kept\.log/);
++  assert.doesNotMatch(message, /sk-ant-SYNTHETIC|synthetic@example\.test|synthetic-user/);
++  assert.deepEqual(exported.records, preview.records);
++});
+diff --git a/apps/host/src/main.ts b/apps/host/src/main.ts
+index e3657ac1c1bf58464cc18612eecacee218ea9566..bab54076485bc8d3b255a38a34c761fb5f96bb43 100644
+--- a/apps/host/src/main.ts
++++ b/apps/host/src/main.ts
+@@ -163,10 +163,15 @@ import { listActiveSessions, listRunningSessions } from './sessions.mjs';
+ import {
+   readProfileSettings,
+   writeAppearanceSettingsPatch,
++  writeAnalyticsEnabled,
++  resetAnalyticsEnabled,
++  acceptAnalyticsPrivacyConsent,
+   writeAppShortcutOverrides,
+   writeLayout,
+   writeSidebarSettings,
+ } from './profile-settings.mjs';
++import { analyticsAllowed } from './analytics-gate.mjs';
++import { previewDiagnostics, exportDiagnostics, cancelDiagnostics } from './diagnostics.mjs';
+ import { createCredentialStore } from './credentials/store.mjs';
+ import { createHostServer } from './server.mjs';
+ import { createPlatformClientBridge } from './platform/client-bridge.js';
+@@ -1903,8 +1908,42 @@ async function enterLocalSession() {
+   }
+   return projectAuthState();
+ }
++function analyticsPayload(settings: { analytics: { privacyConsentAccepted: boolean; analyticsEnabled: boolean; legacyConsentMigrationClosed: boolean }; sources: { analytics: { status: string; customized?: boolean } } }) {
++  const state = settings.analytics;
++  return { ...state, analyticsEnabledCustomized: settings.sources.analytics.status === 'ok'
++      && settings.sources.analytics.customized === true,
++    allowed: analyticsAllowed({
++      localMode: LOCAL_MODE,
++      packaged: hostRuntimeLayout().packaged,
++      devOptIn: process.env.XDT_TAPDB_DEV === '1',
++      privacyConsentAccepted: state.privacyConsentAccepted,
++      analyticsEnabled: state.analyticsEnabled,
++    }) };
++}
+ const serverDeps = {
+   enterLocal: enterLocalSession,
++  analyticsSettings: () => analyticsPayload(currentProfileSettings()),
++  setAnalyticsEnabled: (enabled: boolean) => {
++    const value = writeAnalyticsEnabled(hostProfileInput(), enabled);
++    const payload = analyticsPayload({ ...currentProfileSettings(), analytics: value });
++    eventHub.publish({ type: 'plugin_push', channel: 'analytics:settings-change', payload });
++    return payload;
++  },
++  resetAnalyticsEnabled: () => {
++    const value = resetAnalyticsEnabled(hostProfileInput());
++    const payload = analyticsPayload({ ...currentProfileSettings(), analytics: value });
++    eventHub.publish({ type: 'plugin_push', channel: 'analytics:settings-change', payload });
++    return payload;
++  },
++  acceptPrivacyConsent: () => {
++    const value = acceptAnalyticsPrivacyConsent(hostProfileInput());
++    const payload = analyticsPayload({ ...currentProfileSettings(), analytics: value });
++    eventHub.publish({ type: 'plugin_push', channel: 'analytics:settings-change', payload });
++    return payload;
++  },
++  diagnosticsPreview: previewDiagnostics,
++  diagnosticsExport: exportDiagnostics,
++  diagnosticsCancel: cancelDiagnostics,
+   configureLocalProvider: async (action: string, args: unknown[], paired: () => boolean) => {
+     const local = localProvider;
+     const authorized = () => LOCAL_MODE && local === localProvider && paired() && account.authenticated
+diff --git a/apps/host/src/profile-settings.mjs b/apps/host/src/profile-settings.mjs
+index 06c062eaf52a74f19707f1fffc9e897bf7789e67..d79c9272ac430e981ccce79402ea0a0ea5ab67e9 100644
+--- a/apps/host/src/profile-settings.mjs
++++ b/apps/host/src/profile-settings.mjs
+@@ -135,7 +135,9 @@ export function readProfileSettings(input) {
+ 
+   sources.appearance = { status: appearanceFile.status, file: paths.appearance };
+   sources.layout = { status: layoutFile.status, file: paths.layout };
+-  sources.analytics = { status: analyticsFile.status, file: paths.analytics };
++  sources.analytics = { status: analyticsFile.status, file: paths.analytics,
++    customized: Boolean(analyticsFile.value && typeof analyticsFile.value === 'object'
++      && Object.prototype.hasOwnProperty.call(analyticsFile.value, 'analyticsEnabled')) };
+   sources.shortcuts = { status: shortcutsFile.status, file: paths.shortcuts };
+   sources.sidebar = { status: sidebarFile.status, file: paths.sidebar };
+   sources.voiceInput = { status: voiceFile.status, file: paths.voiceInputData };
+@@ -208,3 +210,35 @@ export function writeAppShortcutOverrides(input, overrides, platform = process.p
+     platform,
+   };
+ }
++
++export function writeAnalyticsEnabled(input, enabled) {
++  if (typeof enabled !== 'boolean') throw new Error('analyticsEnabled must be boolean');
++  const paths = profileSettingPaths(input.dataDir, input.ownerId);
++  const current = readJsonFile(paths.analytics);
++  const merged = { ...(current.value && typeof current.value === 'object' ? current.value : {}),
++    analyticsEnabled: enabled };
++  const normalized = normalizeAnalytics(merged);
++  writeJsonAtomic(paths.analytics, merged);
++  return normalized;
++}
++
++export function resetAnalyticsEnabled(input) {
++  const paths = profileSettingPaths(input.dataDir, input.ownerId);
++  const current = readJsonFile(paths.analytics);
++  const merged = { ...(current.value && typeof current.value === 'object' ? current.value : {}) };
++  delete merged.analyticsEnabled;
++  const normalized = normalizeAnalytics(merged);
++  writeJsonAtomic(paths.analytics, merged);
++  return normalized;
++}
++
++/** Record the login page's explicit privacy agreement without changing the usage switch. */
++export function acceptAnalyticsPrivacyConsent(input) {
++  const paths = profileSettingPaths(input.dataDir, input.ownerId);
++  const current = readJsonFile(paths.analytics);
++  const merged = { ...(current.value && typeof current.value === 'object' ? current.value : {}),
++    privacyConsentAccepted: true };
++  const normalized = normalizeAnalytics(merged);
++  writeJsonAtomic(paths.analytics, merged);
++  return normalized;
++}
+diff --git a/apps/host/src/server.mjs b/apps/host/src/server.mjs
+index 3affbf01935222b7fa9bd5af15b817f31248100e..30e5303379db9f00a254c56dfce2a66e819f9302 100644
+--- a/apps/host/src/server.mjs
++++ b/apps/host/src/server.mjs
+@@ -171,10 +171,28 @@ export function createHostServer(input) {
+         send(response, 200, deps.ipcRoute.manifest());
+         return;
+       }
++      if (request.method === 'POST' && url.pathname.startsWith('/api/') && !isWebAuthorized(request, deps)) {
++        send(response, 401, { error: 'unauthorized' });
++        return;
++      }
+       const ownerRequest = (url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/auth/') && url.pathname !== '/api/me')
+         || ['/control/platform', '/control/remote', '/control/telegram', '/events', '/chat', '/sessions', '/plugins'].includes(url.pathname) || url.pathname.startsWith('/sessions/');
++      // The original Web preview signs in to its own Chat Server, while the
++      // native Host owner may remain signed out. A paired, authenticated
++      // self-host account may still read and change its own privacy and local
++      // diagnostics; all other owner data stays behind the native owner gate.
++      let selfhostPrivacy = false;
++      if (selfhost && deps.webAuth.caller && /^\/api\/(?:analytics|diagnostics)\//.test(url.pathname)) {
++        const caller = deps.webAuth.caller(request.headers.cookie);
++        if (caller) {
++          if (url.pathname === '/api/analytics/consent') selfhostPrivacy = true;
++          else {
++            try { selfhostPrivacy = (await selfhost.run(caller, 'state', []))?.canEnterApp === true; } catch {}
++          }
++        }
++      }
+       if (ownerRequest) {
+-        if (ownerPaused || logoutFlight || deps.isOwnerReady?.() === false) {
++        if (ownerPaused || logoutFlight || (deps.isOwnerReady?.() === false && !selfhostPrivacy)) {
+           // Why, when the Host can say it (coexistence plan A: its start was refused because a desktop
+           // uses this profile): a reason code and a sentence for the window. Older clients read only `error`.
+           send(response, 409, { error: 'owner_runtime_unavailable', ...(deps.ownerUnavailableReason?.() ?? {}) }); return;
+diff --git a/apps/host/src/service.mjs b/apps/host/src/service.mjs
+index 9fee74f2c53bd60cdc135b75b2761668d36bdd7d..e0c7adcf662b499af6fd3ff83fedd5fc89906102 100644
+--- a/apps/host/src/service.mjs
++++ b/apps/host/src/service.mjs
+@@ -277,6 +277,31 @@ export function createHostService(deps) {
+     if (url.pathname === '/api/providers') {
+         return { status: 200, body: await deps.providers() };
+     }
++    if (url.pathname === '/api/analytics/settings') {
++        return { status: 200, body: await deps.analyticsSettings() };
++    }
++    if (url.pathname === '/api/analytics/set') {
++        if (typeof body.enabled !== 'boolean') return { status: 400, body: { error: 'invalid_analytics_setting' } };
++        return { status: 200, body: await deps.setAnalyticsEnabled(body.enabled) };
++    }
++    if (url.pathname === '/api/analytics/reset') {
++        return { status: 200, body: await deps.resetAnalyticsEnabled() };
++    }
++    if (url.pathname === '/api/analytics/consent') {
++        return { status: 200, body: await deps.acceptPrivacyConsent() };
++    }
++    if (url.pathname === '/api/diagnostics/preview') {
++        return { status: 200, body: await deps.diagnosticsPreview() };
++    }
++    if (url.pathname === '/api/diagnostics/export') {
++        if (typeof body.snapshotId !== 'string') return { status: 400, body: { error: 'snapshot_required' } };
++        try { return { status: 200, body: await deps.diagnosticsExport(body.snapshotId) }; }
++        catch { return { status: 409, body: { error: 'DIAGNOSTICS_SNAPSHOT_MISSING' } }; }
++    }
++    if (url.pathname === '/api/diagnostics/cancel') {
++        if (typeof body.snapshotId !== 'string') return { status: 400, body: { error: 'snapshot_required' } };
++        return { status: 200, body: deps.diagnosticsCancel?.(body.snapshotId) ?? { ok: true, cancelled: true } };
++    }
+     if (url.pathname === '/api/agents/auth-state') {
+         return { status: 200, body: await deps.agentAuthState(body.agentKind) };
+     }
+diff --git a/apps/host/src/web-shim.test.mjs b/apps/host/src/web-shim.test.mjs
+index 773d662fc309890410088e1e8b7adca0f408526b..541b6f4cde239aa01c6ee8710504686d4912fe10 100644
+--- a/apps/host/src/web-shim.test.mjs
++++ b/apps/host/src/web-shim.test.mjs
+@@ -529,6 +529,23 @@ test('Host web usage statistics leave only for the signed-in account region', as
+ // 并存方案 A 的 W（审核方 2026-11-17 定）：网页端把 Host 的 typed 错误体还原成 `[CODE] message`（带 code），
+ // 让 renderer 共用的解码（公共映射、发送失败横幅）按窗口那样认出“桌面版占用数据”的拒绝；之前用户看到的是
+ // 一段 JSON。启动被拒的 409 带原因码时与窗口的 host-ipc-proxy 同样加标记。其余错误体与之前完全相同。
++test('Host web analytics consent, settings and reset use the same-origin Host routes', async () => {
++  const response = { privacyConsentAccepted: true, analyticsEnabled: true, allowed: true };
++  const b = browser((url, body) => url === '/analytics/set'
++    ? { ...response, analyticsEnabled: body.enabled, allowed: body.enabled }
++    : response);
++  assert.equal((await b.api.getAnalyticsSettings()).allowed, true);
++  await b.api.setAnalyticsEnabled(false);
++  await b.api.resetAnalyticsEnabled();
++  await b.api.acceptPrivacyConsent();
++  assert.deepEqual(b.calls.map(call => ({ url: call.url, body: call.body })), [
++    { url: '/api/analytics/settings', body: null },
++    { url: '/api/analytics/set', body: { enabled: false } },
++    { url: '/api/analytics/reset', body: null },
++    { url: '/api/analytics/consent', body: null },
++  ]);
++});
++
+ test('typed Host errors reach the renderer as [CODE] message; other failures as before', async () => {
+   let reply;
+   const b = browser(() => reply());
+diff --git a/apps/web/shim.js b/apps/web/shim.js
+index bd38fe7bf06447dfc1c50bf9a86415f580ab1f64..b7e93d103609c5a16c6f2bb515cb8d9ad79ce2e7 100644
+--- a/apps/web/shim.js
++++ b/apps/web/shim.js
+@@ -752,6 +752,13 @@ import { installSelfhostRuntimeControl } from './selfhost-runtime-control.js';
+       };
+     },
+     'localThemes.listSync': () => STATIC.localThemes,
++    'getAnalyticsSettings': () => rpc('/analytics/settings'),
++    'setAnalyticsEnabled': args => rpc('/analytics/set', { enabled: args?.[0] === true }),
++    'resetAnalyticsEnabled': () => rpc('/analytics/reset'),
++    'acceptPrivacyConsent': () => rpc('/analytics/consent'),
++    'onAnalyticsSettingsChange': args => subscribeEvent('analytics.onSettingsChange', args),
++    'openLogsDir': () => { openDiagnosticsDialog(); return { success: true }; },
++    'uploadLogsNow': () => { openDiagnosticsDialog(); return { success: false, code: 'UPLOAD_NOT_CONFIGURED' }; },
+     'authHasPersistedSessionHintSync': () => Boolean(boot.auth?.user),
+     // Appearance comes from <dataDir>/appearance-settings.json, the Desktop's file.
+     'appearanceSettings.getSync': () => settingsMirror.appearance,
+@@ -767,13 +774,11 @@ import { installSelfhostRuntimeControl } from './selfhost-runtime-control.js';
+       return settingsMirror.appearance;
+     },
+     // Consent + opt-out live in <dataDir>/analytics-settings.json.
+-    'getAnalyticsSettings': () => ({
+-      ...settingsMirror.analytics,
+-      allowed:
+-        settingsMirror.analytics?.privacyConsentAccepted === true &&
+-        settingsMirror.analytics?.analyticsEnabled === true,
+-      analyticsEnabledCustomized: false,
+-    }),
++    'getAnalyticsSettings': async () => {
++      const state = await rpc('/analytics/settings');
++      settingsMirror.analytics = { ...state };
++      return { ...state, allowed: state.allowed === true };
++    },
+     'voiceInput.setGlobalShortcut': () => ({ ok: false }),
+     'worktreeListAll': () => STATIC.emptyList,
+     'localDb.bots.list': () => STATIC.emptyList,
+@@ -1244,6 +1249,7 @@ import { installSelfhostRuntimeControl } from './selfhost-runtime-control.js';
+   const signedInRealm = (state) => (state?.authenticated === true ? state.realm ?? null : null);
+   function rememberHostAuth(auth) {
+     boot.auth = { user: auth.user, ownerId: auth.dataOwnerId, ownerGeneration: auth.ownerGeneration, realm: signedInRealm(auth) };
++    mountDiagnosticsEntry();
+     return auth;
+   }
+   let connectionState = { status: 'connecting', connection: 0, recovery: 0 };
+@@ -1307,6 +1313,7 @@ import { installSelfhostRuntimeControl } from './selfhost-runtime-control.js';
+             'ghosts:install-consent:request': 'ghosts.onInstallConsentRequest',
+             'ghosts:install-consent:dismissed': 'ghosts.onInstallConsentDismissed',
+             'maker:provider:changed': 'maker.onProvidersChanged',
++            'analytics:settings-change': 'analytics.onSettingsChange',
+             'maker:auth:state-changed': 'maker.auth.onStateChanged',
+             'maker:auth:login-progress': 'maker.auth.onLoginProgress',
+             'model-access:status-change': 'modelAccess.onStatusChange',
+@@ -2371,6 +2378,95 @@ import { installSelfhostRuntimeControl } from './selfhost-runtime-control.js';
+   }
+   window.addEventListener('pagehide', event => { if (!event.persisted) eventConnection?.stop(); });
+   window.addEventListener('pageshow', event => { if (event.persisted) eventConnection?.reconnect(); });
++  function mountDiagnosticsEntry() {
++    if (!window.__cindyBoot?.auth?.user || !document.body
++        || document.querySelector('[data-testid=diagnostics-entry]')) return;
++    const button = document.createElement('button');
++    button.type = 'button'; button.textContent = '日志与反馈';
++    button.setAttribute('data-testid', 'diagnostics-entry');
++    button.style.cssText = 'position:fixed;left:16px;bottom:16px;z-index:2147482000;padding:6px 10px;border-radius:8px;border:1px solid #d0d5dd;background:#fff;color:#344054;font-size:12px;cursor:pointer';
++    button.onclick = () => openDiagnosticsDialog();
++    document.body.appendChild(button);
++  }
++
++  function openDiagnosticsDialog() {
++    document.querySelector('[data-cindy-diagnostics]')?.remove();
++    const dialog = document.createElement('dialog');
++    dialog.setAttribute('data-cindy-diagnostics', '');
++    dialog.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2147483600;max-width:min(720px,92vw);max-height:88vh;border-radius:14px;border:1px solid #d0d5dd;padding:18px;color:#101828;background:#fff';
++    const title = document.createElement('h2');
++    title.textContent = '日志与反馈（本地诊断）';
++    title.style.cssText = 'margin:0 0 8px;font-size:18px';
++    const status = document.createElement('p');
++    status.textContent = '正在检查本地日志…';
++    status.setAttribute('data-cindy-diagnostics-status', '');
++    status.style.cssText = 'font-size:13px;color:#475467';
++    const preview = document.createElement('pre');
++    preview.setAttribute('data-cindy-diagnostics-preview', '');
++    preview.style.cssText = 'max-height:42vh;overflow:auto;background:#f8fafc;border:1px solid #e4e7ec;border-radius:8px;padding:10px;font-size:11px;white-space:pre-wrap';
++    const actions = document.createElement('div');
++    actions.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;margin-top:12px';
++    const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = '重试预览';
++    retry.setAttribute('data-cindy-diagnostics-retry', ''); retry.hidden = true;
++    const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = '取消';
++    cancel.setAttribute('data-cindy-diagnostics-cancel', '');
++    const exportButton = document.createElement('button'); exportButton.type = 'button'; exportButton.textContent = '导出诊断';
++    exportButton.setAttribute('data-cindy-diagnostics-export', ''); exportButton.disabled = true;
++    let current = null;
++    const loadPreview = async () => {
++      current = null;
++      exportButton.disabled = true;
++      retry.hidden = true;
++      status.textContent = '正在检查本地日志…';
++      preview.textContent = '';
++      try {
++        const body = await rpc('/diagnostics/preview');
++        current = body;
++        exportButton.disabled = false;
++        const sample = (body.records || []).map(r => `${r.ts || ''} ${r.level || ''} ${r.scope || ''} ${r.msg || ''}`).join('\n');
++        status.textContent = `${body.records?.length ?? 0} 条脱敏记录 · ${body.stats?.filesRead ?? 0} 个文件 · ${body.stats?.bytesRead ?? 0} 字节；以下即导出快照。`;
++        preview.textContent = sample || '没有可导出的本地日志记录。';
++      } catch (error) {
++        status.textContent = '读取本地诊断失败：' + String(error?.message || error);
++        retry.hidden = false;
++      }
++    };
++    retry.onclick = () => void loadPreview();
++    cancel.onclick = async () => {
++      try {
++        await fetch('/api/diagnostics/cancel', { method: 'POST', credentials: 'same-origin',
++          headers: { 'content-type': 'application/json' },
++          body: JSON.stringify({ snapshotId: current?.snapshotId }) });
++      } catch {}
++      current = null;
++      dialog.close();
++    };
++    actions.append(retry, cancel, exportButton); dialog.append(title, status, preview, actions);
++    document.body.append(dialog); try { dialog.showModal(); } catch { dialog.setAttribute('open', ''); }
++    void loadPreview();
++    exportButton.onclick = async () => {
++      if (!current) return;
++      exportButton.disabled = true;
++      try {
++        const response = await fetch('/api/diagnostics/export', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ snapshotId: current.snapshotId }) });
++        if (!response.ok) {
++          status.textContent = '导出失败：HTTP ' + response.status;
++          retry.hidden = false;
++          return;
++        }
++        const blob = await response.blob();
++        const anchor = document.createElement('a'); anchor.href = URL.createObjectURL(blob);
++        anchor.download = 'cindy-diagnostics-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json';
++        document.body.append(anchor); anchor.click(); anchor.remove();
++        setTimeout(() => URL.revokeObjectURL(anchor.href), 30000);
++        dialog.close();
++      } catch (error) {
++        status.textContent = '导出失败：' + String(error?.message || error);
++        retry.hidden = false;
++      }
++    };
++  }
++
+   // Scoped first-run entry for a Host explicitly started in empty local mode.
+   // The original login page cannot own an account-free session; this single
+   // button activates the Host's local owner and lets the normal first-run guide

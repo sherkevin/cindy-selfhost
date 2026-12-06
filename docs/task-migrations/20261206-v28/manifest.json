@@ -1,0 +1,2560 @@
+{
+  "source_revision": 450,
+  "source_book": "https://ucnik4pxez5h.feishu.cn/sheets/FkAxsuF20hO1CytwinNcgznVn9b",
+  "staging_book": "https://ucnik4pxez5h.feishu.cn/sheets/CcEXsfW8mhHFAWtqAkcc4Lvjnlf",
+  "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+  "spec": "V2.17/V1.10/V2.8, PRD template r22",
+  "activation_ready": false,
+  "tasks": {
+    "D01-01": {
+      "name": "首次启动与本地模式",
+      "old_status": "已完成",
+      "state": "P0 已完成",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D01/D01-01/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D01/D01-01/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D01/D01-01/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D01/D01-01/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D01/D01-01/ACCEPTANCE.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D01/D01-01/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D01/D01-01/PRD.md",
+      "progress_path": "docs/tasks/D01/D01-01/PROGRESS.md",
+      "milestone": {
+        "P0": {
+          "source": "existing acceptance rechecked, not new test",
+          "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D01/D01-01/ACCEPTANCE.md",
+          "additional_report": "https://github.com/sherkevin/cindy-selfhost/blob/5b3a617cf8c4a2936a52667523f67594264455b0/selfhost/docs/task-management-v1.1/acceptance/D01-01.md",
+          "formal_ancestor": "e411f7aefc9d5f4860a86d52513a494f954f388c",
+          "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "matrix_id": "A01",
+          "matrix_status": "局部"
+        }
+      },
+      "phase_levels": [
+        0
+      ]
+    },
+    "D01-02": {
+      "name": "安装更新、灰度、断网回退和区域清单",
+      "old_status": "待开发",
+      "state": "P0 待开发",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D01/D01-02/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D01/D01-02/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D01/D01-02/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D01/D01-02/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D01/D01-02/PRD.md",
+      "progress_path": "docs/tasks/D01/D01-02/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D01-03": {
+      "name": "隐私、日志导出与诊断",
+      "old_status": "待验收",
+      "state": "P0 待验收",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D01/D01-03/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D01/D01-03/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D01/D01-03/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D01/D01-03/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D01/D01-03/ACCEPTANCE.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D01/D01-03/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D01/D01-03/PRD.md",
+      "progress_path": "docs/tasks/D01/D01-03/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D02-01": {
+      "name": "伙伴创建、角色、头像、导入与归档",
+      "old_status": "待验收",
+      "state": "P0 待验收",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D02/D02-01/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D02/D02-01/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D02/D02-01/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D02/D02-01/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D02/D02-01/ACCEPTANCE.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D02/D02-01/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D02/D02-01/PRD.md",
+      "progress_path": "docs/tasks/D02/D02-01/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D02-02": {
+      "name": "独立审核、能力权限和授权卡",
+      "old_status": "待验收",
+      "state": "P0 待验收",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/0e2fa14a7deaadb1bd9981f82bca580b4302df1d/docs/tasks/D02/D02-02/PRD.md",
+          "expression": "0e2fa14a7deaadb1bd9981f82bca580b4302df1d:docs/tasks/D02/D02-02/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/0e2fa14a7deaadb1bd9981f82bca580b4302df1d/docs/tasks/D02/D02-02/PROGRESS.md",
+          "expression": "0e2fa14a7deaadb1bd9981f82bca580b4302df1d:docs/tasks/D02/D02-02/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D02/D02-02/PRD.md",
+      "progress_path": "docs/tasks/D02/D02-02/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D02-03": {
+      "name": "成员名片、个人代答与群内授权",
+      "old_status": "待开发",
+      "state": "P0 待开发",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/4a9317a744092e298c1909c2b8693f03a85dc2dd/docs/tasks/D02/D02-03/PRD.md",
+          "expression": "4a9317a744092e298c1909c2b8693f03a85dc2dd:docs/tasks/D02/D02-03/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/4a9317a744092e298c1909c2b8693f03a85dc2dd/docs/tasks/D02/D02-03/PROGRESS.md",
+          "expression": "4a9317a744092e298c1909c2b8693f03a85dc2dd:docs/tasks/D02/D02-03/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D02/D02-03/PRD.md",
+      "progress_path": "docs/tasks/D02/D02-03/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D02-04": {
+      "name": "运行控制、插话、中止与恢复",
+      "old_status": "已完成",
+      "state": "P0 已完成",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D02/D02-04/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D02/D02-04/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D02/D02-04/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D02/D02-04/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D02/D02-04/ACCEPTANCE.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D02/D02-04/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D02/D02-04/PRD.md",
+      "progress_path": "docs/tasks/D02/D02-04/PROGRESS.md",
+      "milestone": {
+        "P0": {
+          "source": "existing acceptance rechecked, not new test",
+          "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D02/D02-04/ACCEPTANCE.md",
+          "additional_report": "https://github.com/sherkevin/cindy-selfhost/blob/5b3a617cf8c4a2936a52667523f67594264455b0/selfhost/docs/task-management-v1.1/acceptance/D02-04.md",
+          "formal_ancestor": "59783c589b6ccdf2b2ad8ffc7347c40cb49c7d55",
+          "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "matrix_id": "S03",
+          "matrix_status": "局部"
+        }
+      },
+      "phase_levels": [
+        0
+      ]
+    },
+    "D02-05": {
+      "name": "文件、终端、代码与版本管理",
+      "old_status": "待开发",
+      "state": "P0 待开发",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/4a9317a744092e298c1909c2b8693f03a85dc2dd/docs/tasks/D02/D02-05/PRD.md",
+          "expression": "4a9317a744092e298c1909c2b8693f03a85dc2dd:docs/tasks/D02/D02-05/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/4a9317a744092e298c1909c2b8693f03a85dc2dd/docs/tasks/D02/D02-05/PROGRESS.md",
+          "expression": "4a9317a744092e298c1909c2b8693f03a85dc2dd:docs/tasks/D02/D02-05/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D02/D02-05/PRD.md",
+      "progress_path": "docs/tasks/D02/D02-05/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D02-06": {
+      "name": "群规划、分工、重试与验收",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D03-01",
+        "D08-01",
+        "D08-02",
+        "D10-01"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D02/D02-06/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D02/D02-06/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D02/D02-06/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D02/D02-06/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D02/D02-06/PRD.md",
+      "progress_path": "docs/tasks/D02/D02-06/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D02-07": {
+      "name": "Orca 跨代理协作与跨机 Worker",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D03-01",
+        "D08-01",
+        "D08-02",
+        "D10-01"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D02/D02-07/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D02/D02-07/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D02/D02-07/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D02/D02-07/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D02/D02-07/PRD.md",
+      "progress_path": "docs/tasks/D02/D02-07/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D03-01": {
+      "name": "执行引擎：Claude Code、Codex、DeepSeek Harness（本期优先）",
+      "old_status": "待开发",
+      "state": "P0 待开发",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-01/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D03/D03-01/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-01/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D03/D03-01/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-01/ACCEPTANCE.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D03/D03-01/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D03/D03-01/PRD.md",
+      "progress_path": "docs/tasks/D03/D03-01/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D03-02": {
+      "name": "自带 API、订阅池、登录验证与配额",
+      "old_status": "待开发",
+      "state": "P0 待开发",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/2ee73fc3d49999bd972fd6a67eeec1d7eb5cf906/docs/tasks/D03/D03-02/PRD.md",
+          "expression": "2ee73fc3d49999bd972fd6a67eeec1d7eb5cf906:docs/tasks/D03/D03-02/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/2ee73fc3d49999bd972fd6a67eeec1d7eb5cf906/docs/tasks/D03/D03-02/PROGRESS.md",
+          "expression": "2ee73fc3d49999bd972fd6a67eeec1d7eb5cf906:docs/tasks/D03/D03-02/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-02/ACCEPTANCE.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D03/D03-02/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D03/D03-02/PRD.md",
+      "progress_path": "docs/tasks/D03/D03-02/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0,
+        1,
+        2
+      ]
+    },
+    "D03-03": {
+      "name": "本地模型发现、选择与健康检查",
+      "old_status": "待开发",
+      "state": "P0 待开发",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/2ee73fc3d49999bd972fd6a67eeec1d7eb5cf906/docs/tasks/D03/D03-03/PRD.md",
+          "expression": "2ee73fc3d49999bd972fd6a67eeec1d7eb5cf906:docs/tasks/D03/D03-03/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/2ee73fc3d49999bd972fd6a67eeec1d7eb5cf906/docs/tasks/D03/D03-03/PROGRESS.md",
+          "expression": "2ee73fc3d49999bd972fd6a67eeec1d7eb5cf906:docs/tasks/D03/D03-03/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D03/D03-03/PRD.md",
+      "progress_path": "docs/tasks/D03/D03-03/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D03-04": {
+      "name": "切换模型、思考强度、路由与余额",
+      "old_status": "待开发",
+      "state": "P0 待开发",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/f05f246dfb4ee4476ff1d3c7e462526c131c9387/docs/tasks/D03/D03-04/PRD.md",
+          "expression": "f05f246dfb4ee4476ff1d3c7e462526c131c9387:docs/tasks/D03/D03-04/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/f05f246dfb4ee4476ff1d3c7e462526c131c9387/docs/tasks/D03/D03-04/PROGRESS.md",
+          "expression": "f05f246dfb4ee4476ff1d3c7e462526c131c9387:docs/tasks/D03/D03-04/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D03/D03-04/PRD.md",
+      "progress_path": "docs/tasks/D03/D03-04/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D03-05": {
+      "name": "模型目录、价格、上下文规格及辅助模型健康",
+      "old_status": "已完成",
+      "state": "P0 已完成",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-05/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D03/D03-05/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-05/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D03/D03-05/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-05/ACCEPTANCE.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D03/D03-05/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D03/D03-05/PRD.md",
+      "progress_path": "docs/tasks/D03/D03-05/PROGRESS.md",
+      "milestone": {
+        "P0": {
+          "source": "existing acceptance rechecked, not new test",
+          "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-05/ACCEPTANCE.md",
+          "additional_report": "",
+          "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "matrix_id": "M08",
+          "matrix_status": "已验"
+        }
+      },
+      "phase_levels": [
+        0
+      ]
+    },
+    "D03-06": {
+      "name": "任务成本、用量与定价",
+      "old_status": "已完成",
+      "state": "P0 已完成",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-06/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D03/D03-06/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-06/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D03/D03-06/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-06/ACCEPTANCE.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D03/D03-06/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D03/D03-06/PRD.md",
+      "progress_path": "docs/tasks/D03/D03-06/PROGRESS.md",
+      "milestone": {
+        "P0": {
+          "source": "existing acceptance rechecked, not new test",
+          "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-06/ACCEPTANCE.md",
+          "additional_report": "https://github.com/sherkevin/cindy-selfhost/blob/5b3a617cf8c4a2936a52667523f67594264455b0/selfhost/docs/task-management-v1.1/acceptance/D03-06.md",
+          "formal_ancestor": "b23753b134d34e1fbeee8105afbe248b1011d3f4",
+          "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "matrix_id": "S08",
+          "matrix_status": "局部"
+        }
+      },
+      "phase_levels": [
+        0
+      ]
+    },
+    "D03-07": {
+      "name": "共享供应商、远端执行与预算",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D08-01"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/c906b9a64fad21677861045e056f2038abbe5ff1/docs/tasks/D03/D03-07/PRD.md",
+          "expression": "c906b9a64fad21677861045e056f2038abbe5ff1:docs/tasks/D03/D03-07/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/c906b9a64fad21677861045e056f2038abbe5ff1/docs/tasks/D03/D03-07/PROGRESS.md",
+          "expression": "c906b9a64fad21677861045e056f2038abbe5ff1:docs/tasks/D03/D03-07/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D03/D03-07/PRD.md",
+      "progress_path": "docs/tasks/D03/D03-07/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D04-01": {
+      "name": "附件预览、拖放、来源标记与历史引用",
+      "old_status": "已完成",
+      "state": "P0 已完成",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D04/D04-01/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D04/D04-01/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D04/D04-01/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D04/D04-01/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D04/D04-01/ACCEPTANCE.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D04/D04-01/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D04/D04-01/PRD.md",
+      "progress_path": "docs/tasks/D04/D04-01/PROGRESS.md",
+      "milestone": {
+        "P0": {
+          "source": "existing acceptance rechecked, not new test",
+          "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D04/D04-01/ACCEPTANCE.md",
+          "additional_report": "",
+          "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "matrix_id": "S10",
+          "matrix_status": "已验"
+        }
+      },
+      "phase_levels": [
+        0
+      ]
+    },
+    "D04-02": {
+      "name": "历史、搜索、导入和导出",
+      "old_status": "已完成",
+      "state": "P0 已完成",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D04/D04-02/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D04/D04-02/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D04/D04-02/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D04/D04-02/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D04/D04-02/ACCEPTANCE.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D04/D04-02/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D04/D04-02/PRD.md",
+      "progress_path": "docs/tasks/D04/D04-02/PROGRESS.md",
+      "milestone": {
+        "P0": {
+          "source": "existing acceptance rechecked, not new test",
+          "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D04/D04-02/ACCEPTANCE.md",
+          "additional_report": "",
+          "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "matrix_id": "S09",
+          "matrix_status": "已验"
+        }
+      },
+      "phase_levels": [
+        0
+      ]
+    },
+    "D05-01": {
+      "name": "设备文件浏览、预览、存取和权限",
+      "old_status": "已完成",
+      "state": "P0 已完成",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D05/D05-01/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D05/D05-01/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D05/D05-01/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D05/D05-01/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D05/D05-01/ACCEPTANCE.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D05/D05-01/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D05/D05-01/PRD.md",
+      "progress_path": "docs/tasks/D05/D05-01/PROGRESS.md",
+      "milestone": {
+        "P0": {
+          "source": "existing acceptance rechecked, not new test",
+          "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D05/D05-01/ACCEPTANCE.md",
+          "additional_report": "https://github.com/sherkevin/cindy-selfhost/blob/5b3a617cf8c4a2936a52667523f67594264455b0/selfhost/docs/task-management-v1.1/acceptance/D05-01.md",
+          "formal_ancestor": "090338559b7ac6cfce107496feb91398fcea1958",
+          "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "matrix_id": "N06",
+          "matrix_status": "局部"
+        }
+      },
+      "phase_levels": [
+        0
+      ]
+    },
+    "D06-01": {
+      "name": "凭据保存与账号恢复",
+      "old_status": "已完成",
+      "state": "P0 已完成",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/fccdc801345faee1a529d473d6308c868351ee7e/docs/tasks/D06/D06-01/PRD.md",
+          "expression": "fccdc801345faee1a529d473d6308c868351ee7e:docs/tasks/D06/D06-01/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/fccdc801345faee1a529d473d6308c868351ee7e/docs/tasks/D06/D06-01/PROGRESS.md",
+          "expression": "fccdc801345faee1a529d473d6308c868351ee7e:docs/tasks/D06/D06-01/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/fccdc801345faee1a529d473d6308c868351ee7e/docs/tasks/D06/D06-01/ACCEPTANCE.md",
+          "expression": "fccdc801345faee1a529d473d6308c868351ee7e:docs/tasks/D06/D06-01/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D06/D06-01/PRD.md",
+      "progress_path": "docs/tasks/D06/D06-01/PROGRESS.md",
+      "milestone": {
+        "P0": {
+          "source": "existing acceptance rechecked, not new test",
+          "report": "https://github.com/sherkevin/cindy-selfhost/blob/fccdc801345faee1a529d473d6308c868351ee7e/docs/tasks/D06/D06-01/ACCEPTANCE.md",
+          "additional_report": "",
+          "formal_ancestor": "afab3e2711f2c06462068f23535c6563703bb988",
+          "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "matrix_id": "A05",
+          "matrix_status": "已验"
+        }
+      },
+      "phase_levels": [
+        0
+      ]
+    },
+    "D06-02": {
+      "name": "桌面回调与手机扫码",
+      "old_status": "待开发",
+      "state": "P0 待开发",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/c906b9a64fad21677861045e056f2038abbe5ff1/docs/tasks/D06/D06-02/PRD.md",
+          "expression": "c906b9a64fad21677861045e056f2038abbe5ff1:docs/tasks/D06/D06-02/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/c906b9a64fad21677861045e056f2038abbe5ff1/docs/tasks/D06/D06-02/PROGRESS.md",
+          "expression": "c906b9a64fad21677861045e056f2038abbe5ff1:docs/tasks/D06/D06-02/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D06/D06-02/PRD.md",
+      "progress_path": "docs/tasks/D06/D06-02/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D06-03": {
+      "name": "区域、版本和组织 SSO",
+      "old_status": "待开发",
+      "state": "P0 待开发",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/c906b9a64fad21677861045e056f2038abbe5ff1/docs/tasks/D06/D06-03/PRD.md",
+          "expression": "c906b9a64fad21677861045e056f2038abbe5ff1:docs/tasks/D06/D06-03/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/c906b9a64fad21677861045e056f2038abbe5ff1/docs/tasks/D06/D06-03/PROGRESS.md",
+          "expression": "c906b9a64fad21677861045e056f2038abbe5ff1:docs/tasks/D06/D06-03/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D06/D06-03/PRD.md",
+      "progress_path": "docs/tasks/D06/D06-03/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D06-04": {
+      "name": "桌面 Windows、macOS 与 Linux",
+      "old_status": "待开发",
+      "state": "P0 待开发",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/c906b9a64fad21677861045e056f2038abbe5ff1/docs/tasks/D06/D06-04/PRD.md",
+          "expression": "c906b9a64fad21677861045e056f2038abbe5ff1:docs/tasks/D06/D06-04/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/c906b9a64fad21677861045e056f2038abbe5ff1/docs/tasks/D06/D06-04/PROGRESS.md",
+          "expression": "c906b9a64fad21677861045e056f2038abbe5ff1:docs/tasks/D06/D06-04/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D06/D06-04/PRD.md",
+      "progress_path": "docs/tasks/D06/D06-04/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D06-05": {
+      "name": "本地化、主题、壁纸与无障碍",
+      "old_status": "待开发",
+      "state": "P0 待开发",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/c906b9a64fad21677861045e056f2038abbe5ff1/docs/tasks/D06/D06-05/PRD.md",
+          "expression": "c906b9a64fad21677861045e056f2038abbe5ff1:docs/tasks/D06/D06-05/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/c906b9a64fad21677861045e056f2038abbe5ff1/docs/tasks/D06/D06-05/PROGRESS.md",
+          "expression": "c906b9a64fad21677861045e056f2038abbe5ff1:docs/tasks/D06/D06-05/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D06/D06-05/PRD.md",
+      "progress_path": "docs/tasks/D06/D06-05/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D07-01": {
+      "name": "项目目录、命名、标签和侧栏",
+      "old_status": "已完成",
+      "state": "P0 已完成",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-01/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D07/D07-01/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-01/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D07/D07-01/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-01/ACCEPTANCE.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D07/D07-01/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D07/D07-01/PRD.md",
+      "progress_path": "docs/tasks/D07/D07-01/PROGRESS.md",
+      "milestone": {
+        "P0": {
+          "source": "existing acceptance rechecked, not new test",
+          "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-01/ACCEPTANCE.md",
+          "additional_report": "",
+          "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "matrix_id": "S01",
+          "matrix_status": "已验"
+        }
+      },
+      "phase_levels": [
+        0
+      ]
+    },
+    "D07-02": {
+      "name": "收件箱、置顶、稍后与离线完成",
+      "old_status": "已完成",
+      "state": "P0 已完成",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-02/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D07/D07-02/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-02/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D07/D07-02/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-02/ACCEPTANCE.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D07/D07-02/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D07/D07-02/PRD.md",
+      "progress_path": "docs/tasks/D07/D07-02/PROGRESS.md",
+      "milestone": {
+        "P0": {
+          "source": "existing acceptance rechecked, not new test",
+          "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-02/ACCEPTANCE.md",
+          "additional_report": "https://github.com/sherkevin/cindy-selfhost/blob/5b3a617cf8c4a2936a52667523f67594264455b0/selfhost/docs/task-management-v1.1/acceptance/D07-02.md",
+          "formal_ancestor": "7d19c9656470180395ebcb6a3502e430bc4b663a",
+          "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "matrix_id": "S02",
+          "matrix_status": "局部"
+        }
+      },
+      "phase_levels": [
+        0
+      ]
+    },
+    "D07-03": {
+      "name": "话题列表、成员搜索、反应与外链展示",
+      "old_status": "已完成",
+      "state": "P0 已完成",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-03/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D07/D07-03/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-03/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D07/D07-03/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-03/ACCEPTANCE.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D07/D07-03/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D07/D07-03/PRD.md",
+      "progress_path": "docs/tasks/D07/D07-03/PROGRESS.md",
+      "milestone": {
+        "P0": {
+          "source": "existing acceptance rechecked, not new test",
+          "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-03/ACCEPTANCE.md",
+          "additional_report": "https://github.com/sherkevin/cindy-selfhost/blob/5b3a617cf8c4a2936a52667523f67594264455b0/selfhost/docs/task-management-v1.1/acceptance/D07-03.md",
+          "formal_ancestor": "57229d01864d45567ae3bdca0bb8f07159b79d6e",
+          "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "matrix_id": "C04",
+          "matrix_status": "局部"
+        }
+      },
+      "phase_levels": [
+        0
+      ]
+    },
+    "D07-04": {
+      "name": "共享任务与邀请协作",
+      "old_status": "待开发",
+      "state": "P0 待开发",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D07/D07-04/PRD.md",
+          "expression": "32db4406bf53e118280b7b7a14747e22f02b300d:docs/tasks/D07/D07-04/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D07/D07-04/PROGRESS.md",
+          "expression": "32db4406bf53e118280b7b7a14747e22f02b300d:docs/tasks/D07/D07-04/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D07/D07-04/PRD.md",
+      "progress_path": "docs/tasks/D07/D07-04/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D07-05": {
+      "name": "通知、任务胶囊、系统托盘及多窗口",
+      "old_status": "待开发",
+      "state": "P0 待开发",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D07/D07-05/PRD.md",
+          "expression": "32db4406bf53e118280b7b7a14747e22f02b300d:docs/tasks/D07/D07-05/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D07/D07-05/PROGRESS.md",
+          "expression": "32db4406bf53e118280b7b7a14747e22f02b300d:docs/tasks/D07/D07-05/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D07/D07-05/PRD.md",
+      "progress_path": "docs/tasks/D07/D07-05/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0,
+        1,
+        2
+      ]
+    },
+    "D08-01": {
+      "name": "设备注册、发现、授权与连接",
+      "old_status": "待开发",
+      "state": "P0 待开发",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-01/PRD.md",
+          "expression": "32db4406bf53e118280b7b7a14747e22f02b300d:docs/tasks/D08/D08-01/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-01/PROGRESS.md",
+          "expression": "32db4406bf53e118280b7b7a14747e22f02b300d:docs/tasks/D08/D08-01/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D08/D08-01/PRD.md",
+      "progress_path": "docs/tasks/D08/D08-01/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D08-02": {
+      "name": "Agent-Net、文件与实时中转",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D08-01"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-02/PRD.md",
+          "expression": "32db4406bf53e118280b7b7a14747e22f02b300d:docs/tasks/D08/D08-02/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-02/PROGRESS.md",
+          "expression": "32db4406bf53e118280b7b7a14747e22f02b300d:docs/tasks/D08/D08-02/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D08/D08-02/PRD.md",
+      "progress_path": "docs/tasks/D08/D08-02/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D08-03": {
+      "name": "共享权限、自动发现与本地网络切换",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D08-01",
+        "D08-02"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-03/PRD.md",
+          "expression": "32db4406bf53e118280b7b7a14747e22f02b300d:docs/tasks/D08/D08-03/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-03/PROGRESS.md",
+          "expression": "32db4406bf53e118280b7b7a14747e22f02b300d:docs/tasks/D08/D08-03/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D08/D08-03/PRD.md",
+      "progress_path": "docs/tasks/D08/D08-03/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D08-04": {
+      "name": "私聊、跨设备云伙伴与历史",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D08-01",
+        "D08-02"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-04/PRD.md",
+          "expression": "32db4406bf53e118280b7b7a14747e22f02b300d:docs/tasks/D08/D08-04/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-04/PROGRESS.md",
+          "expression": "32db4406bf53e118280b7b7a14747e22f02b300d:docs/tasks/D08/D08-04/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D08/D08-04/PRD.md",
+      "progress_path": "docs/tasks/D08/D08-04/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D08-05": {
+      "name": "新设备设置迁移与剪贴板交接",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D08-01",
+        "D08-02"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-05/PRD.md",
+          "expression": "32db4406bf53e118280b7b7a14747e22f02b300d:docs/tasks/D08/D08-05/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-05/PROGRESS.md",
+          "expression": "32db4406bf53e118280b7b7a14747e22f02b300d:docs/tasks/D08/D08-05/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D08/D08-05/PRD.md",
+      "progress_path": "docs/tasks/D08/D08-05/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D08-06": {
+      "name": "任务迁移与远程交互",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D08-01",
+        "D08-02"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-06/PRD.md",
+          "expression": "32db4406bf53e118280b7b7a14747e22f02b300d:docs/tasks/D08/D08-06/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-06/PROGRESS.md",
+          "expression": "32db4406bf53e118280b7b7a14747e22f02b300d:docs/tasks/D08/D08-06/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D08/D08-06/PRD.md",
+      "progress_path": "docs/tasks/D08/D08-06/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D08-07": {
+      "name": "云伙伴、主力电脑与定时协同",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D08-01",
+        "D08-02"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-07/PRD.md",
+          "expression": "32db4406bf53e118280b7b7a14747e22f02b300d:docs/tasks/D08/D08-07/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-07/PROGRESS.md",
+          "expression": "32db4406bf53e118280b7b7a14747e22f02b300d:docs/tasks/D08/D08-07/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D08/D08-07/PRD.md",
+      "progress_path": "docs/tasks/D08/D08-07/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D09-01": {
+      "name": "远程 SSH、文件终端与项目",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D08-01"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D09/D09-01/PRD.md",
+          "expression": "32db4406bf53e118280b7b7a14747e22f02b300d:docs/tasks/D09/D09-01/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D09/D09-01/PROGRESS.md",
+          "expression": "32db4406bf53e118280b7b7a14747e22f02b300d:docs/tasks/D09/D09-01/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D09/D09-01/PRD.md",
+      "progress_path": "docs/tasks/D09/D09-01/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D09-02": {
+      "name": "远程桌面、接管与隐私屏",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D08-01"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/98364fdceb9d1ae76eed53df0218f7a4ab7c27b0/docs/tasks/D09/D09-02/PRD.md",
+          "expression": "98364fdceb9d1ae76eed53df0218f7a4ab7c27b0:docs/tasks/D09/D09-02/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/98364fdceb9d1ae76eed53df0218f7a4ab7c27b0/docs/tasks/D09/D09-02/PROGRESS.md",
+          "expression": "98364fdceb9d1ae76eed53df0218f7a4ab7c27b0:docs/tasks/D09/D09-02/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D09/D09-02/PRD.md",
+      "progress_path": "docs/tasks/D09/D09-02/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D09-03": {
+      "name": "云主机租用、绑定、升级与停用",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D08-01"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/98364fdceb9d1ae76eed53df0218f7a4ab7c27b0/docs/tasks/D09/D09-03/PRD.md",
+          "expression": "98364fdceb9d1ae76eed53df0218f7a4ab7c27b0:docs/tasks/D09/D09-03/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/98364fdceb9d1ae76eed53df0218f7a4ab7c27b0/docs/tasks/D09/D09-03/PROGRESS.md",
+          "expression": "98364fdceb9d1ae76eed53df0218f7a4ab7c27b0:docs/tasks/D09/D09-03/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D09/D09-03/PRD.md",
+      "progress_path": "docs/tasks/D09/D09-03/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D09-04": {
+      "name": "系统快捷键、区域截图与输入接力",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D08-01"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/98364fdceb9d1ae76eed53df0218f7a4ab7c27b0/docs/tasks/D09/D09-04/PRD.md",
+          "expression": "98364fdceb9d1ae76eed53df0218f7a4ab7c27b0:docs/tasks/D09/D09-04/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/98364fdceb9d1ae76eed53df0218f7a4ab7c27b0/docs/tasks/D09/D09-04/PROGRESS.md",
+          "expression": "98364fdceb9d1ae76eed53df0218f7a4ab7c27b0:docs/tasks/D09/D09-04/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D09/D09-04/PRD.md",
+      "progress_path": "docs/tasks/D09/D09-04/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D09-05": {
+      "name": "Android 设备操作、浏览器扩展和本地电脑工具",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D08-01"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/98364fdceb9d1ae76eed53df0218f7a4ab7c27b0/docs/tasks/D09/D09-05/PRD.md",
+          "expression": "98364fdceb9d1ae76eed53df0218f7a4ab7c27b0:docs/tasks/D09/D09-05/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/98364fdceb9d1ae76eed53df0218f7a4ab7c27b0/docs/tasks/D09/D09-05/PROGRESS.md",
+          "expression": "98364fdceb9d1ae76eed53df0218f7a4ab7c27b0:docs/tasks/D09/D09-05/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D09/D09-05/PRD.md",
+      "progress_path": "docs/tasks/D09/D09-05/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D10-01": {
+      "name": "Android、iOS 与折叠屏",
+      "old_status": "待开发",
+      "state": "P0 待开发",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/98364fdceb9d1ae76eed53df0218f7a4ab7c27b0/docs/tasks/D10/D10-01/PRD.md",
+          "expression": "98364fdceb9d1ae76eed53df0218f7a4ab7c27b0:docs/tasks/D10/D10-01/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/98364fdceb9d1ae76eed53df0218f7a4ab7c27b0/docs/tasks/D10/D10-01/PROGRESS.md",
+          "expression": "98364fdceb9d1ae76eed53df0218f7a4ab7c27b0:docs/tasks/D10/D10-01/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D10/D10-01/PRD.md",
+      "progress_path": "docs/tasks/D10/D10-01/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0,
+        1,
+        2
+      ]
+    },
+    "D10-02": {
+      "name": "iPhone 灵动岛、移动部件与设备输入适配",
+      "old_status": "待开发",
+      "state": "P0 待开发",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D10/D10-02/PRD.md",
+          "expression": "4140a68b18f31541afda969c9f8f5e2360a3d9c1:docs/tasks/D10/D10-02/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D10/D10-02/PROGRESS.md",
+          "expression": "4140a68b18f31541afda969c9f8f5e2360a3d9c1:docs/tasks/D10/D10-02/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D10/D10-02/PRD.md",
+      "progress_path": "docs/tasks/D10/D10-02/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D11-01": {
+      "name": "长期记忆、Skill 与上下文权限",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D02-01",
+        "D02-02"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D11/D11-01/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D11/D11-01/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D11/D11-01/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D11/D11-01/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D11/D11-01/PRD.md",
+      "progress_path": "docs/tasks/D11/D11-01/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D11-02": {
+      "name": "伙伴市场与模板",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D02-01",
+        "D02-02",
+        "D11-01"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D11/D11-02/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D11/D11-02/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D11/D11-02/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D11/D11-02/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D11/D11-02/PRD.md",
+      "progress_path": "docs/tasks/D11/D11-02/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D11-03": {
+      "name": "Hermes 和 OpenClaw 档案导入",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D02-01",
+        "D02-02",
+        "D11-01"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D11/D11-03/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D11/D11-03/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D11/D11-03/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D11/D11-03/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D11/D11-03/PRD.md",
+      "progress_path": "docs/tasks/D11/D11-03/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D12-01": {
+      "name": "图片、视频生成与视觉输入",
+      "old_status": "待开发",
+      "state": "P0 待开发",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D12/D12-01/PRD.md",
+          "expression": "4140a68b18f31541afda969c9f8f5e2360a3d9c1:docs/tasks/D12/D12-01/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D12/D12-01/PROGRESS.md",
+          "expression": "4140a68b18f31541afda969c9f8f5e2360a3d9c1:docs/tasks/D12/D12-01/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D12/D12-01/PRD.md",
+      "progress_path": "docs/tasks/D12/D12-01/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0,
+        1,
+        2
+      ]
+    },
+    "D12-02": {
+      "name": "个人用量、积分和礼品卡",
+      "old_status": "已完成",
+      "state": "P0 已完成",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/be2203c6d03c161e705c1633a65782a6275893bf/docs/tasks/D12/D12-02/PRD.md",
+          "expression": "be2203c6d03c161e705c1633a65782a6275893bf:docs/tasks/D12/D12-02/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/be2203c6d03c161e705c1633a65782a6275893bf/docs/tasks/D12/D12-02/PROGRESS.md",
+          "expression": "be2203c6d03c161e705c1633a65782a6275893bf:docs/tasks/D12/D12-02/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/be2203c6d03c161e705c1633a65782a6275893bf/docs/tasks/D12/D12-02/ACCEPTANCE.md",
+          "expression": "be2203c6d03c161e705c1633a65782a6275893bf:docs/tasks/D12/D12-02/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D12/D12-02/PRD.md",
+      "progress_path": "docs/tasks/D12/D12-02/PROGRESS.md",
+      "milestone": {
+        "P0": {
+          "source": "existing acceptance rechecked, not new test",
+          "report": "https://github.com/sherkevin/cindy-selfhost/blob/be2203c6d03c161e705c1633a65782a6275893bf/docs/tasks/D12/D12-02/ACCEPTANCE.md",
+          "additional_report": "",
+          "formal_ancestor": "e1f5507785a7c8970b8be776b90696e9f759708b",
+          "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "matrix_id": "M07",
+          "matrix_status": "未验"
+        }
+      },
+      "phase_levels": [
+        0
+      ]
+    },
+    "D13-01": {
+      "name": "浏览器操作、桌面和系统权限",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D02-02"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D13/D13-01/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D13/D13-01/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D13/D13-01/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D13/D13-01/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D13/D13-01/PRD.md",
+      "progress_path": "docs/tasks/D13/D13-01/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D13-02": {
+      "name": "文档、表格、演示与预览",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D02-02"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D13/D13-02/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D13/D13-02/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D13/D13-02/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D13/D13-02/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D13/D13-02/PRD.md",
+      "progress_path": "docs/tasks/D13/D13-02/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D13-03": {
+      "name": "语音输入、通话、热词与离线识别",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D02-02"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D13/D13-03/PRD.md",
+          "expression": "4140a68b18f31541afda969c9f8f5e2360a3d9c1:docs/tasks/D13/D13-03/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D13/D13-03/PROGRESS.md",
+          "expression": "4140a68b18f31541afda969c9f8f5e2360a3d9c1:docs/tasks/D13/D13-03/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D13/D13-03/PRD.md",
+      "progress_path": "docs/tasks/D13/D13-03/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0,
+        1,
+        2
+      ]
+    },
+    "D13-04": {
+      "name": "Cindy Make、共享工作区与产物",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D02-02"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D13/D13-04/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D13/D13-04/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D13/D13-04/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D13/D13-04/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D13/D13-04/PRD.md",
+      "progress_path": "docs/tasks/D13/D13-04/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D13-05": {
+      "name": "代码导航与语言服务",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D02-02"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D13/D13-05/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D13/D13-05/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D13/D13-05/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D13/D13-05/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D13/D13-05/PRD.md",
+      "progress_path": "docs/tasks/D13/D13-05/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D14-01": {
+      "name": "学习、搜索与可复用技能",
+      "old_status": "已完成",
+      "state": "P0 已完成",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/aced1b78a25aaab0c1c397c5e84cf4a39d49c68a/docs/tasks/D14/D14-01/PRD.md",
+          "expression": "aced1b78a25aaab0c1c397c5e84cf4a39d49c68a:docs/tasks/D14/D14-01/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/aced1b78a25aaab0c1c397c5e84cf4a39d49c68a/docs/tasks/D14/D14-01/PROGRESS.md",
+          "expression": "aced1b78a25aaab0c1c397c5e84cf4a39d49c68a:docs/tasks/D14/D14-01/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/aced1b78a25aaab0c1c397c5e84cf4a39d49c68a/docs/tasks/D14/D14-01/ACCEPTANCE.md",
+          "expression": "aced1b78a25aaab0c1c397c5e84cf4a39d49c68a:docs/tasks/D14/D14-01/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D14/D14-01/PRD.md",
+      "progress_path": "docs/tasks/D14/D14-01/PROGRESS.md",
+      "milestone": {
+        "P0": {
+          "source": "existing acceptance rechecked, not new test",
+          "report": "https://github.com/sherkevin/cindy-selfhost/blob/aced1b78a25aaab0c1c397c5e84cf4a39d49c68a/docs/tasks/D14/D14-01/ACCEPTANCE.md",
+          "additional_report": "",
+          "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "matrix_id": "T05",
+          "matrix_status": "未验"
+        }
+      },
+      "phase_levels": [
+        0
+      ]
+    },
+    "D14-02": {
+      "name": "MCP、插件市场、发布和更新",
+      "old_status": "待开发",
+      "state": "P0 待开发",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/2bffa99a73f05436ac8060804818a444be24acf7/docs/tasks/D14/D14-02/PRD.md",
+          "expression": "2bffa99a73f05436ac8060804818a444be24acf7:docs/tasks/D14/D14-02/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/2bffa99a73f05436ac8060804818a444be24acf7/docs/tasks/D14/D14-02/PROGRESS.md",
+          "expression": "2bffa99a73f05436ac8060804818a444be24acf7:docs/tasks/D14/D14-02/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D14/D14-02/PRD.md",
+      "progress_path": "docs/tasks/D14/D14-02/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D14-03": {
+      "name": "插件授权、事件、下载完整性与组织分发",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D14-02"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D14/D14-03/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D14/D14-03/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/8dcbbb9643727112fb363d64607edd7ce7110849/docs/tasks/D14/D14-03/PROGRESS.md",
+          "expression": "8dcbbb9643727112fb363d64607edd7ce7110849:docs/tasks/D14/D14-03/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D14/D14-03/PRD.md",
+      "progress_path": "docs/tasks/D14/D14-03/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D14-04": {
+      "name": "插件引擎、多端模型和配额",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D14-03"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D14/D14-04/PRD.md",
+          "expression": "4140a68b18f31541afda969c9f8f5e2360a3d9c1:docs/tasks/D14/D14-04/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D14/D14-04/PROGRESS.md",
+          "expression": "4140a68b18f31541afda969c9f8f5e2360a3d9c1:docs/tasks/D14/D14-04/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D14/D14-04/PRD.md",
+      "progress_path": "docs/tasks/D14/D14-04/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D14-05": {
+      "name": "MCP App 与嵌入式交互",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D14-03"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D14/D14-05/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D14/D14-05/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D14/D14-05/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D14/D14-05/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D14/D14-05/PRD.md",
+      "progress_path": "docs/tasks/D14/D14-05/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D15-01": {
+      "name": "Slack、飞书、Discord、Telegram 及 X Hook",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D02-02",
+        "D14-03"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D15/D15-01/PRD.md",
+          "expression": "4140a68b18f31541afda969c9f8f5e2360a3d9c1:docs/tasks/D15/D15-01/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D15/D15-01/PROGRESS.md",
+          "expression": "4140a68b18f31541afda969c9f8f5e2360a3d9c1:docs/tasks/D15/D15-01/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D15/D15-01/PRD.md",
+      "progress_path": "docs/tasks/D15/D15-01/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D15-02": {
+      "name": "钉钉、企业微信、微信与 iMessage",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D02-02",
+        "D14-03"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D15/D15-02/PRD.md",
+          "expression": "4140a68b18f31541afda969c9f8f5e2360a3d9c1:docs/tasks/D15/D15-02/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D15/D15-02/PROGRESS.md",
+          "expression": "4140a68b18f31541afda969c9f8f5e2360a3d9c1:docs/tasks/D15/D15-02/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D15/D15-02/PRD.md",
+      "progress_path": "docs/tasks/D15/D15-02/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D15-03": {
+      "name": "GitHub、GitLab、议题及代码审查",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D02-02",
+        "D14-03"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D15/D15-03/PRD.md",
+          "expression": "f6523fb894428728b8b833c5fafb4175968f2af8:docs/tasks/D15/D15-03/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D15/D15-03/PROGRESS.md",
+          "expression": "f6523fb894428728b8b833c5fafb4175968f2af8:docs/tasks/D15/D15-03/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D15/D15-03/PRD.md",
+      "progress_path": "docs/tasks/D15/D15-03/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D15-04": {
+      "name": "邮件、日历等外部工具",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D02-02",
+        "D14-03"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D15/D15-04/PRD.md",
+          "expression": "f6523fb894428728b8b833c5fafb4175968f2af8:docs/tasks/D15/D15-04/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D15/D15-04/PROGRESS.md",
+          "expression": "f6523fb894428728b8b833c5fafb4175968f2af8:docs/tasks/D15/D15-04/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D15/D15-04/PRD.md",
+      "progress_path": "docs/tasks/D15/D15-04/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D16-01": {
+      "name": "定时、例行、Webhook 与插件事件",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D08-01",
+        "D14-03"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D16/D16-01/PRD.md",
+          "expression": "f6523fb894428728b8b833c5fafb4175968f2af8:docs/tasks/D16/D16-01/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D16/D16-01/PROGRESS.md",
+          "expression": "f6523fb894428728b8b833c5fafb4175968f2af8:docs/tasks/D16/D16-01/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D16/D16-01/PRD.md",
+      "progress_path": "docs/tasks/D16/D16-01/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D16-02": {
+      "name": "跨设备补排、暂停、归档与结果回报",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D08-01",
+        "D14-03",
+        "D16-01"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D16/D16-02/PRD.md",
+          "expression": "f6523fb894428728b8b833c5fafb4175968f2af8:docs/tasks/D16/D16-02/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D16/D16-02/PROGRESS.md",
+          "expression": "f6523fb894428728b8b833c5fafb4175968f2af8:docs/tasks/D16/D16-02/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D16/D16-02/PRD.md",
+      "progress_path": "docs/tasks/D16/D16-02/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D16-03": {
+      "name": "源码变动、Webhook 与运行通知",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D08-01",
+        "D14-03",
+        "D16-01"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D16/D16-03/PRD.md",
+          "expression": "f6523fb894428728b8b833c5fafb4175968f2af8:docs/tasks/D16/D16-03/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D16/D16-03/PROGRESS.md",
+          "expression": "f6523fb894428728b8b833c5fafb4175968f2af8:docs/tasks/D16/D16-03/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D16/D16-03/PRD.md",
+      "progress_path": "docs/tasks/D16/D16-03/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D17-01": {
+      "name": "集中身份、预算、组织技能与自建 Gateway",
+      "old_status": "阻塞中",
+      "state": "P0 阻塞中",
+      "deps": [
+        "D11-01",
+        "D14-03"
+      ],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D17/D17-01/PRD.md",
+          "expression": "f6523fb894428728b8b833c5fafb4175968f2af8:docs/tasks/D17/D17-01/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D17/D17-01/PROGRESS.md",
+          "expression": "f6523fb894428728b8b833c5fafb4175968f2af8:docs/tasks/D17/D17-01/PROGRESS.md"
+        }
+      },
+      "prd_path": "docs/tasks/D17/D17-01/PRD.md",
+      "progress_path": "docs/tasks/D17/D17-01/PROGRESS.md",
+      "milestone": null,
+      "phase_levels": [
+        0
+      ]
+    },
+    "D18-01": {
+      "name": "账号登录、刷新与退出",
+      "old_status": "已完成",
+      "state": "P0 已完成",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-01/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-01/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-01/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-01/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-01/ACCEPTANCE.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-01/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D18/D18-01/PRD.md",
+      "progress_path": "docs/tasks/D18/D18-01/PROGRESS.md",
+      "milestone": {
+        "P0": {
+          "source": "existing acceptance rechecked, not new test",
+          "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-01/ACCEPTANCE.md",
+          "additional_report": "",
+          "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "matrix_id": "A02",
+          "matrix_status": "已验"
+        }
+      },
+      "phase_levels": [
+        0
+      ]
+    },
+    "D18-02": {
+      "name": "预登记个人邮箱登录与群聊身份（原版 SDK）",
+      "old_status": "已完成",
+      "state": "P0 已完成",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-02/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-02/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-02/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-02/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-02/ACCEPTANCE.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-02/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D18/D18-02/PRD.md",
+      "progress_path": "docs/tasks/D18/D18-02/PROGRESS.md",
+      "milestone": {
+        "P0": {
+          "source": "existing acceptance rechecked, not new test",
+          "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-02/ACCEPTANCE.md",
+          "additional_report": "",
+          "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "matrix_id": "A06",
+          "matrix_status": "已验"
+        }
+      },
+      "phase_levels": [
+        0
+      ]
+    },
+    "D18-03": {
+      "name": "建群、邀请、退出与读权限",
+      "old_status": "已完成",
+      "state": "P0 已完成",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-03/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-03/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-03/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-03/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-03/ACCEPTANCE.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-03/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D18/D18-03/PRD.md",
+      "progress_path": "docs/tasks/D18/D18-03/PROGRESS.md",
+      "milestone": {
+        "P0": {
+          "source": "existing acceptance rechecked, not new test",
+          "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-03/ACCEPTANCE.md",
+          "additional_report": "",
+          "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "matrix_id": "C01",
+          "matrix_status": "已验"
+        }
+      },
+      "phase_levels": [
+        0
+      ]
+    },
+    "D18-04": {
+      "name": "文本收发、历史、读位与离线补取",
+      "old_status": "已完成",
+      "state": "P0 已完成",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-04/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-04/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-04/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-04/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-04/ACCEPTANCE.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-04/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D18/D18-04/PRD.md",
+      "progress_path": "docs/tasks/D18/D18-04/PROGRESS.md",
+      "milestone": {
+        "P0": {
+          "source": "existing acceptance rechecked, not new test",
+          "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-04/ACCEPTANCE.md",
+          "additional_report": "",
+          "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "matrix_id": "C02",
+          "matrix_status": "已验"
+        }
+      },
+      "phase_levels": [
+        0
+      ]
+    },
+    "D18-05": {
+      "name": "群实时订阅、重连与授权范围",
+      "old_status": "已完成",
+      "state": "P0 已完成",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-05/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-05/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-05/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-05/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-05/ACCEPTANCE.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-05/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D18/D18-05/PRD.md",
+      "progress_path": "docs/tasks/D18/D18-05/PROGRESS.md",
+      "milestone": {
+        "P0": {
+          "source": "existing acceptance rechecked, not new test",
+          "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-05/ACCEPTANCE.md",
+          "additional_report": "",
+          "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "matrix_id": "C03",
+          "matrix_status": "已验"
+        }
+      },
+      "phase_levels": [
+        0
+      ]
+    },
+    "D18-06": {
+      "name": "图片、文件及移动媒体",
+      "old_status": "已完成",
+      "state": "P0 已完成",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-06/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-06/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-06/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-06/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-06/ACCEPTANCE.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-06/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D18/D18-06/PRD.md",
+      "progress_path": "docs/tasks/D18/D18-06/PROGRESS.md",
+      "milestone": {
+        "P0": {
+          "source": "existing acceptance rechecked, not new test",
+          "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-06/ACCEPTANCE.md",
+          "additional_report": "",
+          "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "matrix_id": "C05",
+          "matrix_status": "已验"
+        }
+      },
+      "phase_levels": [
+        0
+      ]
+    },
+    "D18-07": {
+      "name": "定向点名、派工与幂等",
+      "old_status": "已完成",
+      "state": "P0 已完成",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-07/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-07/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-07/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-07/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-07/ACCEPTANCE.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-07/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D18/D18-07/PRD.md",
+      "progress_path": "docs/tasks/D18/D18-07/PROGRESS.md",
+      "milestone": {
+        "P0": {
+          "source": "existing acceptance rechecked, not new test",
+          "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-07/ACCEPTANCE.md",
+          "additional_report": "",
+          "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "matrix_id": "C06",
+          "matrix_status": "已验"
+        }
+      },
+      "phase_levels": [
+        0
+      ]
+    },
+    "D18-08": {
+      "name": "群外管理与跨群会话隔离",
+      "old_status": "已完成",
+      "state": "P0 已完成",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-08/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-08/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-08/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-08/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-08/ACCEPTANCE.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-08/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D18/D18-08/PRD.md",
+      "progress_path": "docs/tasks/D18/D18-08/PROGRESS.md",
+      "milestone": {
+        "P0": {
+          "source": "existing acceptance rechecked, not new test",
+          "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-08/ACCEPTANCE.md",
+          "additional_report": "",
+          "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "matrix_id": "C08",
+          "matrix_status": "已验"
+        }
+      },
+      "phase_levels": [
+        0
+      ]
+    },
+    "D18-09": {
+      "name": "长期目标和额度后续跑",
+      "old_status": "已完成",
+      "state": "P0 已完成",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-09/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-09/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-09/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-09/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-09/ACCEPTANCE.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-09/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D18/D18-09/PRD.md",
+      "progress_path": "docs/tasks/D18/D18-09/PROGRESS.md",
+      "milestone": {
+        "P0": {
+          "source": "existing acceptance rechecked, not new test",
+          "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-09/ACCEPTANCE.md",
+          "additional_report": "",
+          "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "matrix_id": "S04",
+          "matrix_status": "已验"
+        }
+      },
+      "phase_levels": [
+        0
+      ]
+    },
+    "D18-10": {
+      "name": "Git worktree、审查和变更",
+      "old_status": "已完成",
+      "state": "P0 已完成",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-10/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-10/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-10/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-10/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-10/ACCEPTANCE.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-10/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D18/D18-10/PRD.md",
+      "progress_path": "docs/tasks/D18/D18-10/PROGRESS.md",
+      "milestone": {
+        "P0": {
+          "source": "existing acceptance rechecked, not new test",
+          "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-10/ACCEPTANCE.md",
+          "additional_report": "",
+          "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "matrix_id": "S07",
+          "matrix_status": "已验"
+        }
+      },
+      "phase_levels": [
+        0
+      ]
+    },
+    "D18-11": {
+      "name": "同账号双控制端配对与断线恢复（协议层）",
+      "old_status": "已完成",
+      "state": "P0 已完成",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-11/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-11/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-11/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-11/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-11/ACCEPTANCE.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-11/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D18/D18-11/PRD.md",
+      "progress_path": "docs/tasks/D18/D18-11/PROGRESS.md",
+      "milestone": {
+        "P0": {
+          "source": "existing acceptance rechecked, not new test",
+          "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-11/ACCEPTANCE.md",
+          "additional_report": "",
+          "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "matrix_id": "N10",
+          "matrix_status": "已验"
+        }
+      },
+      "phase_levels": [
+        0
+      ]
+    },
+    "D18-12": {
+      "name": "Host Web 与浏览器任务界面",
+      "old_status": "已完成",
+      "state": "P0 已完成",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-12/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-12/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-12/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-12/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-12/ACCEPTANCE.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-12/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D18/D18-12/PRD.md",
+      "progress_path": "docs/tasks/D18/D18-12/PROGRESS.md",
+      "milestone": {
+        "P0": {
+          "source": "existing acceptance rechecked, not new test",
+          "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-12/ACCEPTANCE.md",
+          "additional_report": "",
+          "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "matrix_id": "U03",
+          "matrix_status": "已验"
+        }
+      },
+      "phase_levels": [
+        0
+      ]
+    },
+    "D18-13": {
+      "name": "显式分享模型限额与预算管理员",
+      "old_status": "已完成",
+      "state": "P0 已完成",
+      "deps": [],
+      "sources": {
+        "PRD": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-13/PRD.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-13/PRD.md"
+        },
+        "PROGRESS": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-13/PROGRESS.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-13/PROGRESS.md"
+        },
+        "ACCEPTANCE": {
+          "url": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-13/ACCEPTANCE.md",
+          "expression": "25f5b931d8f2fb5056fe5fa0261adce10f48b35b:docs/tasks/D18/D18-13/ACCEPTANCE.md"
+        }
+      },
+      "prd_path": "docs/tasks/D18/D18-13/PRD.md",
+      "progress_path": "docs/tasks/D18/D18-13/PROGRESS.md",
+      "milestone": {
+        "P0": {
+          "source": "existing acceptance rechecked, not new test",
+          "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-13/ACCEPTANCE.md",
+          "additional_report": "",
+          "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+          "matrix_id": "N09",
+          "matrix_status": "已验"
+        }
+      },
+      "phase_levels": [
+        0
+      ]
+    }
+  },
+  "milestones": {
+    "D01-01": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D01/D01-01/ACCEPTANCE.md",
+        "additional_report": "https://github.com/sherkevin/cindy-selfhost/blob/5b3a617cf8c4a2936a52667523f67594264455b0/selfhost/docs/task-management-v1.1/acceptance/D01-01.md",
+        "formal_ancestor": "e411f7aefc9d5f4860a86d52513a494f954f388c",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "A01",
+        "matrix_status": "局部"
+      }
+    },
+    "D02-04": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D02/D02-04/ACCEPTANCE.md",
+        "additional_report": "https://github.com/sherkevin/cindy-selfhost/blob/5b3a617cf8c4a2936a52667523f67594264455b0/selfhost/docs/task-management-v1.1/acceptance/D02-04.md",
+        "formal_ancestor": "59783c589b6ccdf2b2ad8ffc7347c40cb49c7d55",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "S03",
+        "matrix_status": "局部"
+      }
+    },
+    "D03-05": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-05/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "M08",
+        "matrix_status": "已验"
+      }
+    },
+    "D03-06": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-06/ACCEPTANCE.md",
+        "additional_report": "https://github.com/sherkevin/cindy-selfhost/blob/5b3a617cf8c4a2936a52667523f67594264455b0/selfhost/docs/task-management-v1.1/acceptance/D03-06.md",
+        "formal_ancestor": "b23753b134d34e1fbeee8105afbe248b1011d3f4",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "S08",
+        "matrix_status": "局部"
+      }
+    },
+    "D04-01": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D04/D04-01/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "S10",
+        "matrix_status": "已验"
+      }
+    },
+    "D04-02": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D04/D04-02/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "S09",
+        "matrix_status": "已验"
+      }
+    },
+    "D05-01": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D05/D05-01/ACCEPTANCE.md",
+        "additional_report": "https://github.com/sherkevin/cindy-selfhost/blob/5b3a617cf8c4a2936a52667523f67594264455b0/selfhost/docs/task-management-v1.1/acceptance/D05-01.md",
+        "formal_ancestor": "090338559b7ac6cfce107496feb91398fcea1958",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "N06",
+        "matrix_status": "局部"
+      }
+    },
+    "D06-01": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/fccdc801345faee1a529d473d6308c868351ee7e/docs/tasks/D06/D06-01/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "afab3e2711f2c06462068f23535c6563703bb988",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "A05",
+        "matrix_status": "已验"
+      }
+    },
+    "D07-01": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-01/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "S01",
+        "matrix_status": "已验"
+      }
+    },
+    "D07-02": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-02/ACCEPTANCE.md",
+        "additional_report": "https://github.com/sherkevin/cindy-selfhost/blob/5b3a617cf8c4a2936a52667523f67594264455b0/selfhost/docs/task-management-v1.1/acceptance/D07-02.md",
+        "formal_ancestor": "7d19c9656470180395ebcb6a3502e430bc4b663a",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "S02",
+        "matrix_status": "局部"
+      }
+    },
+    "D07-03": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-03/ACCEPTANCE.md",
+        "additional_report": "https://github.com/sherkevin/cindy-selfhost/blob/5b3a617cf8c4a2936a52667523f67594264455b0/selfhost/docs/task-management-v1.1/acceptance/D07-03.md",
+        "formal_ancestor": "57229d01864d45567ae3bdca0bb8f07159b79d6e",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "C04",
+        "matrix_status": "局部"
+      }
+    },
+    "D12-02": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/be2203c6d03c161e705c1633a65782a6275893bf/docs/tasks/D12/D12-02/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "e1f5507785a7c8970b8be776b90696e9f759708b",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "M07",
+        "matrix_status": "未验"
+      }
+    },
+    "D14-01": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/aced1b78a25aaab0c1c397c5e84cf4a39d49c68a/docs/tasks/D14/D14-01/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "T05",
+        "matrix_status": "未验"
+      }
+    },
+    "D18-01": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-01/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "A02",
+        "matrix_status": "已验"
+      }
+    },
+    "D18-02": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-02/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "A06",
+        "matrix_status": "已验"
+      }
+    },
+    "D18-03": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-03/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "C01",
+        "matrix_status": "已验"
+      }
+    },
+    "D18-04": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-04/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "C02",
+        "matrix_status": "已验"
+      }
+    },
+    "D18-05": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-05/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "C03",
+        "matrix_status": "已验"
+      }
+    },
+    "D18-06": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-06/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "C05",
+        "matrix_status": "已验"
+      }
+    },
+    "D18-07": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-07/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "C06",
+        "matrix_status": "已验"
+      }
+    },
+    "D18-08": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-08/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "C08",
+        "matrix_status": "已验"
+      }
+    },
+    "D18-09": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-09/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "S04",
+        "matrix_status": "已验"
+      }
+    },
+    "D18-10": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-10/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "S07",
+        "matrix_status": "已验"
+      }
+    },
+    "D18-11": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-11/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "N10",
+        "matrix_status": "已验"
+      }
+    },
+    "D18-12": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-12/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "U03",
+        "matrix_status": "已验"
+      }
+    },
+    "D18-13": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-13/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "N09",
+        "matrix_status": "已验"
+      }
+    }
+  }
+}

@@ -1,0 +1,646 @@
+{
+  "scope": "exact Git history checkpoints for Aindy; online readback still required",
+  "migration_prd_sha": "d6c618246d540f50773d1fcf02c6b3ee52dbe095",
+  "tasks": {
+    "D01-01": {
+      "checkpoint": "# D01-01 · 首次启动与本地模式 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为已完成。空目录引导至新任务、原真实任务及重启恢复已核。Host 回归 103/103，安装回退 22/22。\n- 既有结论沿用，未新增验收。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "462581da5f65d817b337fdf0f61307af1d2a70bb5afafc0a65cf04ce781cb2d6",
+      "migration_progress_blob": "23dc284ff882b9bce1b93d2695826ca74438e5bf",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D01/D01-01/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/SQLZd9eJ6owjaUx0azfcyWdpnOh",
+      "migration_progress_path": "docs/tasks/D01/D01-01/PROGRESS.md"
+    },
+    "D01-02": {
+      "checkpoint": "# D01-02 · 安装更新、灰度、断网回退和区域清单 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。安装、软件包摘要和旧包数据保护已有候选，尚未完整验收。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n## 2026-12-04 · 最新范围与前置条件\n\n当前状态为**待开发**。未完成的直接前置任务为无。\n\n- 未完成：统一自有更新服务、签名更新包、正常更新入口、断网回退及账号/伙伴/历史/任务数据保留须实测。\n\n- 关键决策：2026-12-04 用户确认首版统一自有更新服务，不分地区、不做灰度；区域清单及灰度保留后续完整验收。\n\n- 执行条件：使用获准隔离测试更新服务、测试签名和数据；普通技术缺口由工程师处理，实际外部授权不足时如实记录。\n",
+      "checkpoint_sha256": "a1578c4eb9dd4fba4fda246185babcee71d1a7c8021069dea024fce620d55da9",
+      "migration_progress_blob": "7f7de1f65a09f6a88638866516f4eec397491123",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D01/D01-02/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/IovKdSWb5opkPJxxkVOcbvkrnah",
+      "migration_progress_path": "docs/tasks/D01/D01-02/PROGRESS.md"
+    },
+    "D01-03": {
+      "checkpoint": "# D01-03 · 隐私、日志导出与诊断 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待验收。隐私、日志导出与诊断已交候选，自测 22 项通过。独立复审及集成尚未完成。\n- 按原标准复核待验候选及其正式合入情况。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "65daac9c1d9fa288d2b450451b59b0e241a02229f94263c70097a1af79fd0e19",
+      "migration_progress_blob": "74b325bf3bc3de12bb69d6875a4de22e61034aea",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D01/D01-03/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/WKrpdpypwoBGzyxZHu8chsoxnAg",
+      "migration_progress_path": "docs/tasks/D01/D01-03/PROGRESS.md"
+    },
+    "D02-01": {
+      "checkpoint": "# D02-01 · 伙伴创建、角色、头像、导入与归档 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待验收。伙伴资料及导入、归档已交候选，自测 23 项通过，初审和复审通过。尚待集成回归和正式合入。\n- 按原标准复核待验候选及其正式合入情况。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "6bab255af635b35cf1291b50bd6b9800d3702b38317364684edf1c51d79adf54",
+      "migration_progress_blob": "0e18331cd6a10da18f16d95058fd9ca83fcb1fa0",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D02/D02-01/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/YHUgdvEnMosUAixHz6RcwyXznHd",
+      "migration_progress_path": "docs/tasks/D02/D02-01/PROGRESS.md"
+    },
+    "D02-02": {
+      "checkpoint": "# D02-02 · 独立审核、能力权限和授权卡 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待开发。项目授权的允许、拒绝、过期与撤销已验证。\n- 验证原版界面的授权卡片、设置和完整审核流程。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n## 2026-12-04 · 独立审核、能力权限和授权卡\n\n- 代码候选：`a4335a0ba4742f564686f18ece74b3dedc2874e8`。\n- 群内伙伴的文件工具调用现在要求本群 `tools` 授权。拒绝时由伙伴身份在群内留下一条授权提示；同一执行轮次只留一条，且这条提示不开启新回合。\n- 原版群设置提供 `只有你能用`、`只在群里交流`、`可以用工具和资料` 三档；选择工具档会弹出“授权本群使用 {{name}} 的工具与资料？”确认。Web 适配器把伙伴的授权提示投影为 `kind: notice` 并保留 `capabilityNoticeCode`，原版渲染器显示 `BotGroupCapabilityNotice` 的本地化文案。\n- 两个合成邮箱账号在原版界面的同一群内完成：拒绝提示、主人改授权、同一执行重试成功、撤销取消在跑执行、撤销后重试不入队、恢复后新一轮再拒绝并再次授权成功；两次结果消息对两人都可见。\n\n### 验收矩阵\n\n| 判据 | 实际结果 |\n| --- | --- |\n| 允许 | 主人在原版设置选择工具档并确认后，同一执行的文件调用从 403 变为 200，列表为 `index.html` |\n| 拒绝 | 群权限为交流档时，文件调用返回 403 `GROUP_AUTHORIZATION_REQUIRED`，两位成员都在时间线看到“工具调用未执行”提示 |\n| 过期 | 执行凭据到期后文件调用返回 401；过期不是群内授权决定，不生成授权提示 |\n| 撤销后重试 | 选择 `只有你能用` 后在跑执行被取消；再次提及不入队；恢复交流档后的新执行重新返回 403，授权工具档后重试成功 |\n| 群内可见结果与权限一致 | 两位成员分别看到 `D02 tool result: index.html` 与 `D02 retry result: index.html`；非主人写授权返回 403 |\n\n### 验证与证据\n\n- 原版界面双账号自动化：真实 HTTP、SQLite、群设置抽屉与渲染时间线；伙伴 runner 与文件清单为受控夹具，本轮采集 11 张界面截图（保存在隔离临时目录，不随仓库提交）。\n- 回归：后端 11 个套件 75 项通过（含新增授权测试 3 项、交付 3 项、里程碑 17 项、授权管理 6 项、作用域授权 7 项、群权限 6 项、名片 7 项、个人代答 11 项、群管理 5 项、群成员 4 项、监督者 6 项）；Web 适配器投影由原版界面双账号自动化覆盖。\n- 可复核的测试与证据：[能力授权 HTTP 测试](../../../../selfhost/chat/test_capability_authorization.py)、[原版界面双账号驱动](../../../../selfhost/tests/harness/d02_authorization.mjs)、[隔离启动与账号夹具](../../../../selfhost/tests/harness/d02_authorization_run.py)、[证据摘要](../../../../selfhost/tests/capability-authorization-20261204.json)。\n\n### 边界\n\n- 两个账号、伙伴身份、runner 与文件清单均为合成夹具；未做真实模型、手机或原生桌面验收。\n- 群工具授权本身没有时间过期档；过期一项由执行凭据到期覆盖，倒计时授权不在此任务范围。\n- 隔离预览配置未启用交付/worktree 运维参数，原版界面会显示一条与本功能无关的 `worktreeList` 请求失败；不影响群设置、授权卡与时间线结果。\n",
+      "checkpoint_sha256": "b7ed361bfe62609c850bcceac3a712ec344182e63557f85067c5251f4f2e62dc",
+      "migration_progress_blob": "8d35deba5e4cfc1afd31a5c7de8b7e5cbf549374",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/0e2fa14a7deaadb1bd9981f82bca580b4302df1d/docs/tasks/D02/D02-02/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/Sg93d83kvoZNcOxNJlUcqNuqn0M",
+      "migration_progress_path": "docs/tasks/D02/D02-02/PROGRESS.md"
+    },
+    "D02-03": {
+      "checkpoint": "# D02-03 · 成员名片、个人代答与群内授权 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待开发。已实测群权限、个人代答和名片协议。\n- 验证原版界面的名片、代答和群内授权操作。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "a568ad1eebd8fca60ee10a2c37dcd05fdab43027b32dec9e0a0e6da6963fd1f3",
+      "migration_progress_blob": "a6cfe5d181429c9c58b17e768ff032d1b3351029",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/4a9317a744092e298c1909c2b8693f03a85dc2dd/docs/tasks/D02/D02-03/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/XltbdHBIxogIqoxEjZUcvRA0ncf",
+      "migration_progress_path": "docs/tasks/D02/D02-03/PROGRESS.md"
+    },
+    "D02-04": {
+      "checkpoint": "# D02-04 · 运行控制、插话、中止与恢复 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为已完成。暂停、插话、恢复、停止后重开及双卡隔离通过，控制相关 54/54、Host 联合回归 79/79。\n- 既有结论沿用，未新增验收。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "b7867b83577d605df282a5bc57370950b3dfa96ccff09c35b35f5e1ab81f7680",
+      "migration_progress_blob": "733b11cda2d3e494e559880e311b08e8a3cb24db",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D02/D02-04/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/UB07d1iUhoTbKRxsstdc9fofn1d",
+      "migration_progress_path": "docs/tasks/D02/D02-04/PROGRESS.md"
+    },
+    "D02-05": {
+      "checkpoint": "# D02-05 · 文件、终端、代码与版本管理 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待开发。真实 Git 操作、目录限制及撤权已有候选。\n- 从完整工具入口复核文件、终端、代码与版本管理。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "ebb405a3127cdf5f1861513d0702e5e087d5eb2e6380caf71dfbd1354d4f5eb3",
+      "migration_progress_blob": "2b95ed9dcb88c572539f8b8ae0687f822e8b72bc",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/4a9317a744092e298c1909c2b8693f03a85dc2dd/docs/tasks/D02/D02-05/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/NI4ydhvsooa3CXxPHaEc9jwincb",
+      "migration_progress_path": "docs/tasks/D02/D02-05/PROGRESS.md"
+    },
+    "D02-06": {
+      "checkpoint": "# D02-06 · 群规划、分工、重试与验收 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为阻塞中。已验证真实单机上的群协作。\n- 全部前置完成且必要条件仍满足后，转入待开发。\n- 前置任务为 D03-01、D08-01、D08-02、D10-01。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "366501e92b5629c9767d5c580a7eb2ad641d88892343e72be36313a0e65dae27",
+      "migration_progress_blob": "a70a093437930f0f53a6fdc2c4b714a8f040fddb",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D02/D02-06/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/AIAbdy08doshlFxLsM9cbrlanKc",
+      "migration_progress_path": "docs/tasks/D02/D02-06/PROGRESS.md"
+    },
+    "D02-07": {
+      "checkpoint": "# D02-07 · Orca 跨代理协作与跨机 Worker · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为阻塞中。曾出现两次耐久测试失败，修正后真实模型连续运行 7201.323 秒，完成 497 轮与 994 次审核。双机、跨引擎和移动端部分仍须验证。\n- 全部前置完成且必要条件仍满足后，转入待开发。\n- 前置任务为 D03-01、D08-01、D08-02、D10-01。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "50a88fa3a2c0027adf0b60c8399272e8fa827208ff93ad0f1eb7576359fb6828",
+      "migration_progress_blob": "ec3d7f492c8314b997ab061fd44db1fe91a6f714",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D02/D02-07/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/OU6kdhEk7ooA0PxqD9GcNaStngc",
+      "migration_progress_path": "docs/tasks/D02/D02-07/PROGRESS.md"
+    },
+    "D03-01": {
+      "checkpoint": "# D03-01 · 执行引擎：Claude Code、Codex、DeepSeek Harness（本期优先） · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。首版 Claude Code 与自有 DeepSeek API 通过两轮审核及 59 项回归。其余引擎仍需逐一验收。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n## 2026-12-04 · 最新范围与前置条件\n\n当前状态为**待澄清**。未完成的直接前置任务为无。\n\n- 2026-12-04 决策增补｜用户确认当前按 Claude Code → Codex → DeepSeek Harness 顺序接入；Pi 和其他本地执行方式暂缓，原需求和历史验收保留。\n\n- 当前条件核实｜DeepSeek Harness 对应实际 CLI/版本及 Codex、Harness 的获准真实测试运行条件尚未核实。需求优先级已澄清，保留待澄清直至必要条件就绪，不需用户重复确认顺序。\n\n## 2026-12-04 · 最新范围与前置条件\n\n当前状态为**待开发**。未完成的直接前置任务为无。\n\n- 2026-12-04 状态纠正｜用户已确认本期三种引擎及接入顺序，转待开发；CLI、版本、运行环境、兼容性等由责任工程师在开发中自行核实并解决；真实尝试后仍不能开发且确需外部条件或重新决策，工程师记录证据并退回待澄清。必要授权仍须遵守，不代表已启动或完成验收。\n",
+      "checkpoint_sha256": "d8d5d497c5a0a8544a112f2ecb222366e782668f06d50114b457cc83c53f075b",
+      "migration_progress_blob": "182755eaa7af97b3abf8c301b1d915b1c2de53b2",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-01/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/LJWRdnq2yof8BuxncFDc46Uanic",
+      "migration_progress_path": "docs/tasks/D03/D03-01/PROGRESS.md"
+    },
+    "D03-02": {
+      "checkpoint": "# D03-02 · 自带 API、订阅池、登录验证与配额 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。首版自有 API 的切换、失败恢复及重启验证通过，125 项回归通过。订阅池和轮换仍需独立验收。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n## 2026-12-04 · 用户确认接入路线\n\n- 已确认：自有 API 和订阅账号两种方式均保留；按 P0 自定义 API、P1 官方订阅登录授权、P2 多账号及额度管理推进。\n- 关键技术决策：优先复用 Magpie 统一接口，不重写已有模型网关与账号管理；VIP 本机 Magpie 0.1.2035 的帮助列出了供应商、路由、账号、配额、用量及网关能力。\n- 已完成：需求澄清，原飞书 PRD revision 5 已增补并回读；此前首版自有 API 验收证据保留。\n- 未完成：实际产品适配、授权测试订阅、单独禁用和跳过禁用账号等原完整验收。CLI 帮助非真实产品验收证据。\n- 状态：用户确认转待开发，无未完成直接前置任务；普通工程调查由责任工程师自行处理，真实外部阻塞再退回待澄清。未启动开发，不代表完整验收通过。\n",
+      "checkpoint_sha256": "739664b0b9bded8b54b26cb4bc1c93f3eef4eef4a88dff39ba08bda3284d1980",
+      "migration_progress_blob": "81703023c7b7aed1fb76b8f4260b856e5f4e36e3",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/2ee73fc3d49999bd972fd6a67eeec1d7eb5cf906/docs/tasks/D03/D03-02/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/Z9wTdxrEKoaptPx5PXecBUYGnTc",
+      "migration_progress_path": "docs/tasks/D03/D03-02/PROGRESS.md"
+    },
+    "D03-03": {
+      "checkpoint": "# D03-03 · 本地模型发现、选择与健康检查 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。受控模型发现与重新选择测试通过。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n## 2026-12-04 · 用户确认本地模型接入边界\n\n- 已确认：通过 Magpie 接入已有本地模型服务，不在 Aindy 内部署模型推理框架。飞书原 PRD revision 4 已更新并回读。\n- 已有成果：受控发现、重选测试通过；不代表真实本地端点已经通过。\n- 待开发：真实可用模型发现、选择、实际调用，以及不可用模型的具体错误和重选验证。技术实现与端点准备由责任工程师处理。\n- 状态：待开发；无未完成直接前置任务，保留原完整验收标准。\n",
+      "checkpoint_sha256": "e2d02950a6f40fbb2d79d4a104a2d71b0bee64a3dacc38436dbaa738baf285da",
+      "migration_progress_blob": "6023efb2bff67bcb04481195b89866c044d72ddb",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/2ee73fc3d49999bd972fd6a67eeec1d7eb5cf906/docs/tasks/D03/D03-03/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/AKbcdZwy5ou5MVxspBVcNZSdnlb",
+      "migration_progress_path": "docs/tasks/D03/D03-03/PROGRESS.md"
+    },
+    "D03-04": {
+      "checkpoint": "# D03-04 · 切换模型、思考强度、路由与余额 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。同一会话切换模型后继续执行已有候选。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-04 · 用户确认模型路由方案\n\n- 关键决策：模型切换、思考强度、自动路由、故障切换及余额费用优先复用 Magpie；Aindy 负责原任务连续性与产品展示，不重复实现已有能力。\n- 已有成果：同一会话切换续跑候选已存在；不等同于实际双供应商验收。\n- 待开发：Magpie 真实接入、两家获准供应商切换、会话恢复、强度与费用核对，保留完整验收。\n- 状态：待开发。无未完成直接前置任务；工程师自主解决常规技术问题，实际外部阻塞再退回待澄清。\n",
+      "checkpoint_sha256": "fb9294238d2b7469cdcd2cc3cfa0ea25de506c11f100b2cb94824816a002e3df",
+      "migration_progress_blob": "c3bfc8f04766123cc72e04dbf407d81dee6e7a02",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/f05f246dfb4ee4476ff1d3c7e462526c131c9387/docs/tasks/D03/D03-04/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/FEHTdW5UCoMtuTxbODZcBlTtnxc",
+      "migration_progress_path": "docs/tasks/D03/D03-04/PROGRESS.md"
+    },
+    "D03-05": {
+      "checkpoint": "# D03-05 · 模型目录、价格、上下文规格及辅助模型健康 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为已完成。模型价格覆盖、来源、上下文及回退已核，未配对时请求被拒。回归 77/77 通过。\n- 既有结论沿用，未新增验收。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "dd6fe9c942a49192eca2998eec31aa1a7403c42b9dbe690252c0477dba76a19d",
+      "migration_progress_blob": "c579b60845075bfa22a41c826d6a2816fc406eca",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-05/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/GUGNdkzV6obsLixk6q4cnpdOnFb",
+      "migration_progress_path": "docs/tasks/D03/D03-05/PROGRESS.md"
+    },
+    "D03-06": {
+      "checkpoint": "# D03-06 · 任务成本、用量与定价 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为已完成。用量面板、逐轮归属、分币种费用、重复导入及重开复验通过。候选回归 75/75，合入树浏览器及任务控制通过。\n- 既有结论沿用，未新增验收。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "56bfb968872d519d249eb6f9ae96babbf56ef17b3e8d47645a7b0c3063e8f9c6",
+      "migration_progress_blob": "4280dbfc4364ff9a51762725c963cd87c38629ba",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-06/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/GTKGdVXOEojvx6xM8KjcwYV2nHH",
+      "migration_progress_path": "docs/tasks/D03/D03-06/PROGRESS.md"
+    },
+    "D03-07": {
+      "checkpoint": "# D03-07 · 共享供应商、远端执行与预算 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。远端消息帧与撤权协议测试通过。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 前置任务为 D08-01。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-04 · 批量需求澄清\n\n- 用户确认复用 Magpie 共享网关、独立设备授权、预算及撤销；现有消息帧/撤权协议证据保留，不代表双机完整验收。D08-01 未完成，状态转阻塞中。\n- 后续功能仍须实施，优先级不是需求取消；阶段验收不等于整项完成。原验收标准及历史保留。\n- 当前状态：阻塞中，未宣称开发已经启动或验收通过。\n",
+      "checkpoint_sha256": "7cda03063a38e923abad40674b7434d8d19b4a0c9807967c0ac1b46c41494208",
+      "migration_progress_blob": "f71f783fc544f1de186084a04615b37e0fc10ef1",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/c906b9a64fad21677861045e056f2038abbe5ff1/docs/tasks/D03/D03-07/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/LUhIdUpeionz6NxmcRWcPWFjn5e",
+      "migration_progress_path": "docs/tasks/D03/D03-07/PROGRESS.md"
+    },
+    "D04-01": {
+      "checkpoint": "# D04-01 · 附件预览、拖放、来源标记与历史引用 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为已完成。原版 Web 已实测图片、PDF、文本拖放、预览或保存及来源跳转。独立核验 PDF 摘要、撤权后 200 转 403、MIME、CSP 与媒体权限，独立回归 64/64、合并事务 9/9 通过。\n- 既有结论沿用，未新增验收。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "1a0482ed57ae19d84076f4c5a481f81a727d5073a5872ec5c4e2e73a0e62a8eb",
+      "migration_progress_blob": "7690a2d173eaf32566076104c228f08f13e7263b",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D04/D04-01/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/SZ4BdseUpowIVWxbJwFczjhFnqh",
+      "migration_progress_path": "docs/tasks/D04/D04-01/PROGRESS.md"
+    },
+    "D04-02": {
+      "checkpoint": "# D04-02 · 历史、搜索、导入和导出 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为已完成。原版 Web 两段对话导入、搜索及导出通过，4 条消息、5 个附件的 SHA-256 一致，跨账号搜索无命中。独立回归 64/64、合并事务 9/9，关联失败、重复、撤权和孤立记录检查通过。\n- 既有结论沿用，未新增验收。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "6209f8a3d2cb6531e34feac50d5935a8301e2425f5c015064ee44ac41cced6c1",
+      "migration_progress_blob": "9009407baf6ddff821195c02efe1bd86c18220bc",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D04/D04-02/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/SNIMdX6lUojhUbxkRyCcr2nhn6c",
+      "migration_progress_path": "docs/tasks/D04/D04-02/PROGRESS.md"
+    },
+    "D05-01": {
+      "checkpoint": "# D05-01 · 设备文件浏览、预览、存取和权限 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为已完成。任务文件浏览、预览下载、账号隔离及撤权通过。新构建下 A 再点 200→404，B 仍为 200，联合回归 73/73。\n- 既有结论沿用，未新增验收。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "ad83b6b2067a8142ea3746851d100e4696ab8317fb3d9f5b31decf36da01dba0",
+      "migration_progress_blob": "a94dc772e8b911895b1a5ac4413b15abc2154789",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D05/D05-01/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/QTQDdl9A3o09HlxfAw2cywvynKe",
+      "migration_progress_path": "docs/tasks/D05/D05-01/PROGRESS.md"
+    },
+    "D06-01": {
+      "checkpoint": "# D06-01 · 凭据保存与账号恢复 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待开发。已有服务端凭据恢复证据。\n- 验证隔离系统凭据存储和原版账号恢复。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n## 2026-12-04 22:25 · 客户端凭据重启恢复完成\n\n- 实际成果：新增客户端凭据专项 `selfhost/tests/client_credential_restart.py` 与 `.mjs`。在私有 D-Bus 会话的全新 GNOME Keyring 中，用 Host 真实 safeStorage 凭据库与固定 v0.1.150 认证客户端完成：登录写入桌面 `v11`、0600 密文；重启客户端与服务后重新装载并轮换；服务撤销后刷新得到确定性 401；等待真实一分钟限制后重新验证同一邮箱，成员与群聊 actor 不变；再次重启仍可装载；移除钥匙串条目后以 `CREDENTIAL_STORE_UNAVAILABLE` 拒绝明文回退。\n- 测试证据：新专项 PASS（5 个客户端阶段、14 次认证与群聊请求，[机器可读证据](../../../../selfhost/tests/client-credential-restart-20261204.json)）；认证相关模块 `test_auth`、`test_signup`、`test_qr_login` 共 15/15 通过（378.158 秒），其中包含控制器指定的 `test_auth.PersonalLogin.test_refresh_survives_service_restart`。完整后端套件在共享高负载主机上启动后未在本次窗口内跑完，已停止，不声明全量通过。\n- 关键决策：采用 Host 的桌面 safeStorage 兼容边界作为客户端凭据库（该模块读写 Desktop 既有记录），系统钥匙串真实且隔离；未启动 Electron 图形界面，未改产品代码或技术路线。A05 升至「已验」，未验边界在验证记录中列明。\n- 剩余工作：本行判据内无剩余项；Electron 图形界面、macOS Keychain、Windows DPAPI、丢失邮箱后的账号恢复、组织 SSO 与账号切换不在本行自托管范围。\n- 阻塞：无。\n- 候选完整 SHA：`e9be2776b0a762c16e2a232dff5a55be246e9877`\n- 可复核证据：`selfhost/chat/AUTH.md` 新增「Client credential store across a client restart」、`selfhost/docs/VERIFICATION.zh-CN.md` 同日条目、`selfhost/tests/client-credential-restart-20261204.json`。\n\n## 2026-12-04 · 交件候选说明\n\n- 被验代码提交：`e9be2776b0a762c16e2a232dff5a55be246e9877`。修改后专项再次 PASS（5 个客户端阶段、14 次认证与群聊请求）；该提交包含客户端凭据专项、机器可读证据和产品代码。\n- 交件候选：`09db3f3790ed888d6635913c531905c520594b34`。两提交的 `selfhost/tests` 无差异；后者仅在其上追加可公开证据文档和 parity 状态。\n- 采用该候选的原因：交件规则要求候选之后的提交只能改动本任务文档目录；已推送的证据文档提交同时包含 `selfhost/` 文档，若直接以被验代码提交交件会被判为后续改动越界。为避免改写已推送历史，以包含同一被验代码树的顶端提交交件。\n\n## 2026-12-04 23:17 · 独立验收通过（待合入）\n\n- 验收对象：固定候选 `09db3f3790ed888d6635913c531905c520594b34`；源分支 `codex/aindy-d06-goal-20261204`；目标主干 `selfhost`。候选之后的提交只改本文件，`selfhost/`、`apps/`、`packages/` 与候选无差异。\n- 专项结果：在私有 D-Bus 会话的全新 GNOME Keyring 中独立复跑候选专项，PASS（5 个客户端阶段、14 次认证与群聊请求）。覆盖 `v11` 密文与 `0600`、客户端与服务重启后重新装载并轮换、撤销后确定性 `401`、等待真实一分钟限制后同账号重新验证、再次重启、钥匙串不可用时 `CREDENTIAL_STORE_UNAVAILABLE` 失败关闭。\n- 补充对照：以桌面实际记录形态 `{version:1, realm, refreshToken}`（不带 Host 设备字段）复跑同一流程，仍 PASS；确认 Host 记录扩展没有掩盖桌面记录路径。\n- 回归：`test_auth`、`test_signup`、`test_qr_login` 共 15/15 通过（330.7 秒），含 `test_auth.PersonalLogin.test_refresh_survives_service_restart`；parity 核对为 18 已验 / 24 局部 / 38 未验。\n- 差异与合规：候选相对主干只新增测试、机器可读证据与文档，未改业务代码；未发现绝对路径、凭证、令牌或内部日志。完整后端套件未在本轮窗口跑完，不声明全量通过。\n- P2（不阻塞）：本文件此前称被测代码提交包含产品代码，实际只含测试与证据；`AUTH.md` 的「移除钥匙串条目」实际以不存在的 application 查询触发，建议改为「不可读」；Electron GUI、macOS Keychain、Windows DPAPI 等仍为已列明的范围边界。\n- 结论：必需验收项全部通过，无 P0/P1，准备合入 `selfhost`。\n- 剩余工作：执行合入，回填实际合入 SHA 与合入后回归证据，再次发布并提交 `accepted`。\n- 阻塞：无。\n- 验收报告：`docs/tasks/D06/D06-01/ACCEPTANCE.md`。\n\n## 2026-12-04 23:20 · 合入完成（accepted）\n\n- 合入目标：`selfhost`；合入提交 `afab3e2711f2c06462068f23535c6563703bb988`；被验候选 `09db3f3790ed888d6635913c531905c520594b34`。\n- 远端核实：`git ls-remote origin refs/heads/selfhost` 返回上述合入 SHA；合入补丁仅含候选的三个提交（`3880909f`、`e9be2776`、`09db3f37`），未包含验收文档提交。\n- 内容核实：合入提交中的专项测试、机器可读证据与 `selfhost/chat/AUTH.md` 的 Git blob 哈希与候选完全一致。\n- 回归证据：控制器合入返回 `regression: passed`、`checks: 1`；合入前独立专项 PASS（5 阶段、14 次请求）与认证模块 15/15 通过。\n- 结论：必需验收项与合入均完成，结果 `accepted`；无剩余工作，无阻塞。\n",
+      "checkpoint_sha256": "6fbb55661148b87925e50267eb4315fca0f8d046e8c61b6100c383ac86f38cd1",
+      "migration_progress_blob": "4bf7a4dba94d498ac358e26c8570be1ce79f5858",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/fccdc801345faee1a529d473d6308c868351ee7e/docs/tasks/D06/D06-01/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/HqtVdXycqo9VaIx6cCFcEVMQn6e",
+      "migration_progress_path": "docs/tasks/D06/D06-01/PROGRESS.md"
+    },
+    "D06-02": {
+      "checkpoint": "# D06-02 · 桌面回调与手机扫码 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。已有扫码协议证据。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-04 · 批量需求澄清\n\n- 确认网页扫码优先、不强制 APP；原生移动端接入保留后续。已有扫码协议证据保留，仍需真实设备及超时/取消/重复领取反例验收，状态转待开发。\n- 后续功能仍须实施，优先级不是需求取消；阶段验收不等于整项完成。原验收标准及历史保留。\n- 当前状态：待开发，未宣称开发已经启动或验收通过。\n",
+      "checkpoint_sha256": "260d0e5f91b91713e425b1050afe230b93c92162ab4f168484b4a67676e77181",
+      "migration_progress_blob": "c2c8c3ef21f9395f0a5e43929d1d61eb1ec9229e",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/c906b9a64fad21677861045e056f2038abbe5ff1/docs/tasks/D06/D06-02/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/FVigdb6A4oFIdbxDeXTcRp5JnHe",
+      "migration_progress_path": "docs/tasks/D06/D06-02/PROGRESS.md"
+    },
+    "D06-03": {
+      "checkpoint": "# D06-03 · 区域、版本和组织 SSO · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。尚无完整验收记录。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-04 · 批量需求澄清\n\n- 确认统一自有账号优先，区域/版本切换及企业 SSO 是后续必做而非删除。现无完整验收；先核现有账号基础并按优先级执行，状态转待开发。\n- 后续功能仍须实施，优先级不是需求取消；阶段验收不等于整项完成。原验收标准及历史保留。\n- 当前状态：待开发，未宣称开发已经启动或验收通过。\n",
+      "checkpoint_sha256": "1d572b6d6a78db3b0a9860b5dad887dcb8f754f3d45aafcd60aab76b247ebfa5",
+      "migration_progress_blob": "a4dc06d3c7f0619abc63259aef4fdfbd57b6d30a",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/c906b9a64fad21677861045e056f2038abbe5ff1/docs/tasks/D06/D06-03/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/CLDrdJhWqolWlNxC5y0cOE6knCb",
+      "migration_progress_path": "docs/tasks/D06/D06-03/PROGRESS.md"
+    },
+    "D06-04": {
+      "checkpoint": "# D06-04 · 桌面 Windows、macOS 与 Linux · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。已有桌面私有证书颁发机构相关证据。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-04 · 批量需求澄清\n\n- 确认 Windows、Linux 优先，macOS 后续必做；已有桌面证书证据保留。三平台独立安装与真实工作流验收仍须完成，状态转待开发。\n- 后续功能仍须实施，优先级不是需求取消；阶段验收不等于整项完成。原验收标准及历史保留。\n- 当前状态：待开发，未宣称开发已经启动或验收通过。\n",
+      "checkpoint_sha256": "c8e91ed9b67e02c40f866469866d1345e6e2ad5da6f0c97d5cc0161472aed969",
+      "migration_progress_blob": "da721ca20641aa2c6f305cd0745f7eeb608f86d8",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/c906b9a64fad21677861045e056f2038abbe5ff1/docs/tasks/D06/D06-04/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/JQBZdJJskojebRxcbMhcvJGZnz8",
+      "migration_progress_path": "docs/tasks/D06/D06-04/PROGRESS.md"
+    },
+    "D06-05": {
+      "checkpoint": "# D06-05 · 本地化、主题、壁纸与无障碍 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。尚无完整验收记录。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-04 · 批量需求澄清\n\n- 确认中英文、明暗主题、键盘与基本无障碍优先；自定义壁纸后续必做。现无完整验收，先核现有成果，状态转待开发。\n- 后续功能仍须实施，优先级不是需求取消；阶段验收不等于整项完成。原验收标准及历史保留。\n- 当前状态：待开发，未宣称开发已经启动或验收通过。\n",
+      "checkpoint_sha256": "abea543c56907f08da474789380c9d5f53897908e5390431611711687c56ada2",
+      "migration_progress_blob": "0703cc64129714f7002ff807a2cbfe5271f97f11",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/c906b9a64fad21677861045e056f2038abbe5ff1/docs/tasks/D06/D06-05/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/NJFldVJmaoyDWPx4OwUcrXQWnyc",
+      "migration_progress_path": "docs/tasks/D06/D06-05/PROGRESS.md"
+    },
+    "D07-01": {
+      "checkpoint": "# D07-01 · 项目目录、命名、标签和侧栏 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为已完成。双项目创建、目录、标签、侧栏、独立窗口、重启后归属和限定搜索通过。独立回归 67/67、范围检查 3/3 通过。\n- 既有结论沿用，未新增验收。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "bdbe0a39672cb20244f2884077f98f1768c3dc25d2d8f60b0c06a465b472d334",
+      "migration_progress_blob": "4df5301ca22813d6798696dd0dcdd661228e4fdf",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-01/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/S0bIdfgiPoQmRPxdsUxcgSFdn8e",
+      "migration_progress_path": "docs/tasks/D07/D07-01/PROGRESS.md"
+    },
+    "D07-02": {
+      "checkpoint": "# D07-02 · 收件箱、置顶、稍后与离线完成 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为已完成。收件箱、置顶、离线完成及稍后、并发新进展、双窗口与账号隔离通过。重启前后 48 个字段一致，合入回归 77/77。\n- 既有结论沿用，未新增验收。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "ea41b021efd51b3a29a1512c794f17ce97734c328eac5ebbef9be46edb95e523",
+      "migration_progress_blob": "892f9a3a5e4b9ccbdd6c5a838d37fb0255813e0a",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-02/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/UJTrdFioOoX0ytxISuqcMONenHe",
+      "migration_progress_path": "docs/tasks/D07/D07-02/PROGRESS.md"
+    },
+    "D07-03": {
+      "checkpoint": "# D07-03 · 话题列表、成员搜索、反应与外链展示 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为已完成。话题未读、跨窗口同步和账号隔离、成员拼音检索、反应保存与取消、外链打开通过，联合回归 79/79。\n- 既有结论沿用，未新增验收。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "0585d77b76239a01408f9f933cb15b2e199d1921bb60f290e109425b3c25fe0f",
+      "migration_progress_blob": "c94eb19c2c324158165beaa1b1bc0b780592e492",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-03/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/OMC0dWbLYoZoo5xurxLcECQen6d",
+      "migration_progress_path": "docs/tasks/D07/D07-03/PROGRESS.md"
+    },
+    "D07-04": {
+      "checkpoint": "# D07-04 · 共享任务与邀请协作 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。共享任务仍缺完整交付证明。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-04 · 第二批需求澄清\n\n- 确认私有任务、分享链接、邀请、只读/协作权限、撤销及过期。现有候选先审计，完整四态待实测。\n- 后续需求与完整验收标准保留，阶段完成不是整项完成。\n- 当前状态：待开发，本次只完成需求澄清，未启动开发或完成验收。\n",
+      "checkpoint_sha256": "bdf117f8cb94c1f6fd83ef26421a4820ec54861a33bf5626230ba69d621c113a",
+      "migration_progress_blob": "15d604388f2184304eb9784f3cd4e3a6e8be7053",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D07/D07-04/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/BoRvdb7c1oNzNixlR1HccOh6nlc",
+      "migration_progress_path": "docs/tasks/D07/D07-04/PROGRESS.md"
+    },
+    "D07-05": {
+      "checkpoint": "# D07-05 · 通知、任务胶囊、系统托盘及多窗口 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。尚无完整验收记录。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-04 · 第二批需求澄清\n\n- 确认通知和任务跳转优先，其次托盘、多窗口和任务浮窗，再做移动端平台专属交互；所有原需求保留。\n- 后续需求与完整验收标准保留，阶段完成不是整项完成。\n- 当前状态：待开发，本次只完成需求澄清，未启动开发或完成验收。\n",
+      "checkpoint_sha256": "637e89e7d56a661af1e1e486652c8ae5a9b1885509d0fe69528d10c1bc328f4f",
+      "migration_progress_blob": "24c3ce10f5ed0d6a3207ac18d16a768bf30d99a2",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D07/D07-05/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/Tv8CdpWVHoiNDDxwmXvcrkspnae",
+      "migration_progress_path": "docs/tasks/D07/D07-05/PROGRESS.md"
+    },
+    "D08-01": {
+      "checkpoint": "# D08-01 · 设备注册、发现、授权与连接 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。同机配对、隔离与撤权已有证据，仍须执行物理双机验收。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-04 · 第二批需求澄清\n\n- 确认 Windows + VIP 双真实端共用自有中转测试架构，保留两用户三设备身份、授权隔离和撤权原判据。普通技术调查由工程师处理，真实授权障碍才退回澄清。\n- 后续需求与完整验收标准保留，阶段完成不是整项完成。\n- 当前状态：待开发，本次只完成需求澄清，未启动开发或完成验收。\n",
+      "checkpoint_sha256": "428ca5149b38454ca8bdbaeb36c86e7a28259b37c565e316af106d8e481cc730",
+      "migration_progress_blob": "6beda1a14ae9f94ef5df5e4374fc0e10c063042b",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-01/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/P9SAd6tqOo0QPixYxj4c0DyqnJe",
+      "migration_progress_path": "docs/tasks/D08/D08-01/PROGRESS.md"
+    },
+    "D08-02": {
+      "checkpoint": "# D08-02 · Agent-Net、文件与实时中转 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。已有同机双中转、重连与撤权证据。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 前置任务为 D08-01。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-04 · 第二批需求澄清\n\n- 确认自有中转承载实时消息、任务与文件，断线重传、完整性及撤权验收保留；前置 D08-01 未完成。\n- 后续需求与完整验收标准保留，阶段完成不是整项完成。\n- 当前状态：阻塞中，本次只完成需求澄清，未启动开发或完成验收。\n",
+      "checkpoint_sha256": "db1cad23195df7f9c5d46d2ab8e4d58b93608166baac88cdbb43f84770564902",
+      "migration_progress_blob": "e92ed26397f5d92d68ebd3f3ccdda6b4503cca69",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-02/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/Qdi6da3acohrWTx3vkEc7zChnud",
+      "migration_progress_path": "docs/tasks/D08/D08-02/PROGRESS.md"
+    },
+    "D08-03": {
+      "checkpoint": "# D08-03 · 共享权限、自动发现与本地网络切换 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。尚无完整验收记录。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 前置任务为 D08-01、D08-02。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-04 · 第二批需求澄清\n\n- 确认分项授权和中转通信优先，局域网发现及直连优化后续必做；切换不得扩大权限。保留两项前置任务。\n- 后续需求与完整验收标准保留，阶段完成不是整项完成。\n- 当前状态：阻塞中，本次只完成需求澄清，未启动开发或完成验收。\n",
+      "checkpoint_sha256": "31479e87278cd0721e08dfe97b1f6c1e57c61da434cea0c8a64d054a8a492e88",
+      "migration_progress_blob": "5ffb53bd051ebe177b0f72a408778218edbbd714",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-03/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/Tr5Rdvfnkoph4NxgrmacjbN6nWe",
+      "migration_progress_path": "docs/tasks/D08/D08-03/PROGRESS.md"
+    },
+    "D08-04": {
+      "checkpoint": "# D08-04 · 私聊、跨设备云伙伴与历史 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。已有私聊与群消息隔离证据。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 前置任务为 D08-01、D08-02。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-05 · 第三批需求澄清\n\n- 确认跨客户端同一伙伴同一执行会话，云端可见历史与私聊隔离；原版静态核对明确换显示端不换主力电脑或 Session。前置 D08-01、D08-02 未完成。\n- Cindy 源码和产品规则已做静态对照，实际 Aindy 双机验收仍待开发与独立审核。原完整需求保留。\n- 当前状态：阻塞中；尚未启动开发。\n",
+      "checkpoint_sha256": "ca65197bf8660a2cb00886cebcb6dc33770cbaa49e452f94fcf013e96fbd4bd8",
+      "migration_progress_blob": "a42d428988d7b9ff2268a3cf535aaa49badd098f",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-04/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/FKoIdBu3toYZ2vxew0CcXSoqnYd",
+      "migration_progress_path": "docs/tasks/D08/D08-04/PROGRESS.md"
+    },
+    "D08-05": {
+      "checkpoint": "# D08-05 · 新设备设置迁移与剪贴板交接 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。尚无完整验收记录。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 前置任务为 D08-01、D08-02。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-05 · 第三批需求澄清\n\n- 设置迁移与伙伴账号同步分开。非秘密配置优先，剪贴板交接后续，凭据不默认复制；保留原版明确批准的安全迁移边界。\n- Cindy 源码和产品规则已做静态对照，实际 Aindy 双机验收仍待开发与独立审核。原完整需求保留。\n- 当前状态：阻塞中；尚未启动开发。\n",
+      "checkpoint_sha256": "91aedc821b4082a2a43f6f375f43a9c1f60922cd3a69a1a546bff2b4668df9a4",
+      "migration_progress_blob": "cd0fff68f741c8ac88f1fa6e9bec5e0127519638",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-05/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/XTFNdAS9josx7CxYb2ycaIeTnnd",
+      "migration_progress_path": "docs/tasks/D08/D08-05/PROGRESS.md"
+    },
+    "D08-06": {
+      "checkpoint": "# D08-06 · 任务迁移与远程交互 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。尚无完整验收记录。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 前置任务为 D08-01、D08-02。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-05 · 第三批需求澄清\n\n- 原版核对修正：远程查看不迁移执行；普通跨机任务为独立复制，原任务保留；伙伴主力电脑切换走独立接管而非复制伙伴。保留完整续聊、结果、失败恢复验收。\n- Cindy 源码和产品规则已做静态对照，实际 Aindy 双机验收仍待开发与独立审核。原完整需求保留。\n- 当前状态：阻塞中；尚未启动开发。\n",
+      "checkpoint_sha256": "e92f0731404b57055fafa70524b5efb058822a391a2286cb8b30fda7c96c03ed",
+      "migration_progress_blob": "dfb882bae19f737899475f7920a995d426809d79",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-06/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/FlUQdeG7JoUy3QxK05fcVeVFnqb",
+      "migration_progress_path": "docs/tasks/D08/D08-06/PROGRESS.md"
+    },
+    "D08-07": {
+      "checkpoint": "# D08-07 · 云伙伴、主力电脑与定时协同 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。尚无完整验收记录。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 前置任务为 D08-01、D08-02。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-05 · 第三批需求澄清\n\n- 确认每伙伴独立主力电脑，显示端与执行端分离；显式换主力机恢复同一伙伴资料并建立/恢复目标机 Session，保留聊天历史，关闭显示端仍持续执行。原版源码确认健康目标 Session 可复用。\n- Cindy 源码和产品规则已做静态对照，实际 Aindy 双机验收仍待开发与独立审核。原完整需求保留。\n- 当前状态：阻塞中；尚未启动开发。\n",
+      "checkpoint_sha256": "2b34cf20984c1537510fa6b1dc62a4d222307039c00c7d2a46ffab3f6d21c171",
+      "migration_progress_blob": "6cff1f427cd66ab71a7783478a64b7b645178f13",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-07/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/P8bLdlceGoJ9Nwx0CwRcwlGwnVg",
+      "migration_progress_path": "docs/tasks/D08/D08-07/PROGRESS.md"
+    },
+    "D09-01": {
+      "checkpoint": "# D09-01 · 远程 SSH、文件终端与项目 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。尚无完整验收记录。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 前置任务为 D08-01。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-05 · 第三批需求澄清\n\n- 确认复用现有远程设备连接/SSH 能力，保留真实目录、命令、重连与所属主机验收，禁止未授权操作。\n- Cindy 源码和产品规则已做静态对照，实际 Aindy 双机验收仍待开发与独立审核。原完整需求保留。\n- 当前状态：阻塞中；尚未启动开发。\n",
+      "checkpoint_sha256": "9c731c3597349908656c8be361b6059cb942eeabc577fbdd6b6df4710e3554a5",
+      "migration_progress_blob": "dca29251e6def90e072f3f3e200f09c15f49fb72",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D09/D09-01/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/P24DdH9f4oyH3MxRYufcuJUpnje",
+      "migration_progress_path": "docs/tasks/D09/D09-01/PROGRESS.md"
+    },
+    "D09-02": {
+      "checkpoint": "# D09-02 · 远程桌面、接管与隐私屏 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。尚无完整验收记录。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 前置任务为 D08-01。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-05 · 第四批需求澄清\n\n- 确认成熟远程桌面组件优先，画面、鼠标键盘及接管先做，隐私屏后续必做；保留显式授权、停止控制及真实完整验收。\n- 后续需求及原完整验收标准保留，阶段完成不等于整项完成。\n- 当前状态：阻塞中；未启动开发或完成验收。\n",
+      "checkpoint_sha256": "dcef5aade22ba83737b7ef0cb4884ac9d3365ef5fe32a715fa3239994af6cf5f",
+      "migration_progress_blob": "f9123df09b7d58f526f55c1097e1ce622bb25c07",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/98364fdceb9d1ae76eed53df0218f7a4ab7c27b0/docs/tasks/D09/D09-02/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/QCdZdplUro4Kcdx7SYTcV35HnCb",
+      "migration_progress_path": "docs/tasks/D09/D09-02/PROGRESS.md"
+    },
+    "D09-03": {
+      "checkpoint": "# D09-03 · 云主机租用、绑定、升级与停用 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。尚无完整验收记录。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 前置任务为 D08-01。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-05 · 第四批需求澄清\n\n- 确认现有服务器绑定优先，云主机租用、升级、释放接口后续必做，不自建云平台；用隔离实例及合成账本完整验收。\n- 后续需求及原完整验收标准保留，阶段完成不等于整项完成。\n- 当前状态：阻塞中；未启动开发或完成验收。\n",
+      "checkpoint_sha256": "f0e229a4b7a0aa7d32f22e9d57eda250e4b2b6e54be8db83c1fd6e62174424e6",
+      "migration_progress_blob": "b44e46795100feb34cd37b9c3c4945a864a2fab7",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/98364fdceb9d1ae76eed53df0218f7a4ab7c27b0/docs/tasks/D09/D09-03/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/U86fd3srGoepvDxsa2OcFkTfnxb",
+      "migration_progress_path": "docs/tasks/D09/D09-03/PROGRESS.md"
+    },
+    "D09-04": {
+      "checkpoint": "# D09-04 · 系统快捷键、区域截图与输入接力 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。尚无完整验收记录。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 前置任务为 D08-01。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-05 · 第四批需求澄清\n\n- 确认快捷键、区域截图优先，跨设备输入接力后续必做；保留取消和授权反例。\n- 后续需求及原完整验收标准保留，阶段完成不等于整项完成。\n- 当前状态：阻塞中；未启动开发或完成验收。\n",
+      "checkpoint_sha256": "4ed0ca7e8de9e38814601dbdbfdb38d3be45f46bb792b581dc3aae077e43c0d8",
+      "migration_progress_blob": "4ee8389470fda4395be4d6a0a4cb55c8cf775292",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/98364fdceb9d1ae76eed53df0218f7a4ab7c27b0/docs/tasks/D09/D09-04/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/XleMd3jGwoyqB0xhglRcnX6nnXe",
+      "migration_progress_path": "docs/tasks/D09/D09-04/PROGRESS.md"
+    },
+    "D09-05": {
+      "checkpoint": "# D09-05 · Android 设备操作、浏览器扩展和本地电脑工具 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。尚无完整验收记录。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 前置任务为 D08-01。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-05 · 第四批需求澄清\n\n- 确认 MCP/CLI、浏览器扩展和电脑工具优先复用，Android 设备操作后续必做，保留授权及撤权验收。\n- 后续需求及原完整验收标准保留，阶段完成不等于整项完成。\n- 当前状态：阻塞中；未启动开发或完成验收。\n",
+      "checkpoint_sha256": "331d8dc8bbb30f4732feb90ace4bc49cc53f56ac74ab87ad322bcdd14f8eab96",
+      "migration_progress_blob": "faced24876695cfbd818204ac284d48bc77e5c85",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/98364fdceb9d1ae76eed53df0218f7a4ab7c27b0/docs/tasks/D09/D09-05/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/IuwkdYQD5otvrExb8occvc0KnVc",
+      "migration_progress_path": "docs/tasks/D09/D09-05/PROGRESS.md"
+    },
+    "D10-01": {
+      "checkpoint": "# D10-01 · Android、iOS 与折叠屏 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。尚无完整验收记录。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-05 · 第四批需求澄清\n\n- 确认 Android 优先、iOS 后续、折叠屏适配最后；手机默认是显示交互端，执行机与会话不因切换客户端而改变。\n- 后续需求及原完整验收标准保留，阶段完成不等于整项完成。\n- 当前状态：待开发；未启动开发或完成验收。\n",
+      "checkpoint_sha256": "7684192577d862ccdf601ecdc873396ed9b6a6d8ec1812b28514ea8bd08a4bf2",
+      "migration_progress_blob": "ed1f944d7562aaf092525269acc36dcbf6d5ff31",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/98364fdceb9d1ae76eed53df0218f7a4ab7c27b0/docs/tasks/D10/D10-01/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/V5fYdyNaNoI1yyxLuSVcAYaLnVd",
+      "migration_progress_path": "docs/tasks/D10/D10-01/PROGRESS.md"
+    },
+    "D10-02": {
+      "checkpoint": "# D10-02 · iPhone 灵动岛、移动部件与设备输入适配 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。尚无完整验收记录。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-05 · 第五批需求澄清\n\n- Android 通知栏优先，iPhone 灵动岛、其他系统部件与设备输入适配后续必做；复用移动端与通知接口。\n- 保留后续需求与完整原始验收；阶段完成不等于整项完成。\n- 当前状态：待开发；本次仅更新需求/优先级，不代表开发已启动或验收通过。\n",
+      "checkpoint_sha256": "1e8e1fe62fa95ea7171d3e0a948b41d6eaa1b76eb018173f95eac3037066f29c",
+      "migration_progress_blob": "d627e5b9fc59e6a85c00df4e92a02c2d6b3f9ab8",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D10/D10-02/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/KT8Ldtc4Ro0HtvxvXtGcqsthn9e",
+      "migration_progress_path": "docs/tasks/D10/D10-02/PROGRESS.md"
+    },
+    "D11-01": {
+      "checkpoint": "# D11-01 · 长期记忆、Skill 与上下文权限 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为阻塞中。尚无完整验收记录。\n- 全部前置完成且必要条件仍满足后，转入待开发。\n- 前置任务为 D02-01、D02-02。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "9acb6f271581dcdb18132f6d96e88d444d4773ab228f6877206fe4ea18fed5e7",
+      "migration_progress_blob": "fb4f047eb77cddc6c1b1f79191bf64ff4267c186",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D11/D11-01/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/GHkzd1W0zoeSpWxwPEZcwAQhnty",
+      "migration_progress_path": "docs/tasks/D11/D11-01/PROGRESS.md"
+    },
+    "D11-02": {
+      "checkpoint": "# D11-02 · 伙伴市场与模板 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为阻塞中。尚无完整验收记录。\n- 全部前置完成且必要条件仍满足后，转入待开发。\n- 前置任务为 D02-01、D02-02、D11-01。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "272ccf2fb0c83b2b72f88483d640889b62df115ac807cbe0974e37c59c4294ee",
+      "migration_progress_blob": "965966aeb564e7de0cd5c96f2871469864f96bed",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D11/D11-02/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/R4DbdmW8TovDdZxsCKWcTB9Incf",
+      "migration_progress_path": "docs/tasks/D11/D11-02/PROGRESS.md"
+    },
+    "D11-03": {
+      "checkpoint": "# D11-03 · Hermes 和 OpenClaw 档案导入 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为阻塞中。尚无完整验收记录。\n- 全部前置完成且必要条件仍满足后，转入待开发。\n- 前置任务为 D02-01、D02-02、D11-01。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "74e81efd336b05c76af7582359a135d63f74490fb6c127a3d4f44447e2503a18",
+      "migration_progress_blob": "ea87622781d0c47715dc925858a7b61101005eda",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D11/D11-03/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/LZTMdJ8sEodHFSxLJL3cnC7xnOg",
+      "migration_progress_path": "docs/tasks/D11/D11-03/PROGRESS.md"
+    },
+    "D12-01": {
+      "checkpoint": "# D12-01 · 图片、视频生成与视觉输入 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。尚无完整验收记录。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-05 · 第五批需求澄清\n\n- 确认图片理解 P0、图片生成 P1、视频生成 P2，优先复用 Magpie 媒体能力，三类完整验收均保留。\n- 保留后续需求与完整原始验收；阶段完成不等于整项完成。\n- 当前状态：待开发；本次仅更新需求/优先级，不代表开发已启动或验收通过。\n",
+      "checkpoint_sha256": "2b7a87ac6b48ae160663f1ee5c5f95b98772ab774d1e4761305ec77fefd38217",
+      "migration_progress_blob": "09ed93c802a482b09a3c077966baa517dc44eac0",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D12/D12-01/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/ZFhsdiPAZoiy6bxvvP0cmLjjnuB",
+      "migration_progress_path": "docs/tasks/D12/D12-01/PROGRESS.md"
+    },
+    "D12-02": {
+      "checkpoint": "# D12-02 · 个人用量、积分和礼品卡 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待开发。尚无完整验收记录。\n- 核对已有实现和测试，再补齐尚未通过的验收项。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n## 2026-12-04T14:03:42Z · 候选交付\n\n- 实际成果：完成 M07 本地模拟计费账本与「计费与账号」面板。合成礼品卡兑换按\n  `gift:<code>` 唯一来源键幂等入账；同账号重复兑换返回 duplicate 且余额、明细\n  不再增加；另一账号复用已领取码返回 `GIFT_CARD_ALREADY_CLAIMED`；支持\n  `plan/purchased/promotional` 三池余额、积分用量与明细。面板从正常\n  `preview-release init/start` 主页面进入 `/billing`，展示余额、用量、兑换和\n  明细；账本无支付、网络、模型或凭证路径。\n- 剩余工作：无开发遗留。独立验收由总控按原矩阵执行；真实支付、订阅、退款、\n  移动端渲染和区域差异属于相邻功能，不在本任务范围。\n- 关键决策：复用上游 Desktop/共享包已有的余额与礼品卡响应形状（`scale:9`、\n  `AVAILABLE`/`CLAIMED_BY_YOU`、`APPLIED`），不新增依赖；账本单独落\n  `runner/billing/billing.sqlite`，与 S08 用量账本分开；所有金额用 1e-9 整数\n  保存，避免浮点误差。\n- 阻塞：无。\n- 候选完整代码 SHA：`bcb25b6eb318ad4cf9288a2a7e450bcb798b1fe5`\n- 测试证据：账本离线测试 10/10 通过（幂等兑换、跨账号拒绝、过期、购买卡、灌卡\n  幂等/冲突、用量幂等/冲突/余额、CLI 错误形状、无网络导入）；真实 Chromium\n  产品旅程 PASS，步骤 start/login/entryLink/firstRedeem/duplicateNotCredited/\n  detailRows/reload/loopbackOnly/noPayment 全部为 true。兑换前 `0 积分`，首次\n  兑换后 `available=25`；第二次 `duplicate=true`、`entryId` 相同、`available=25`；\n  重开页面仍为 `25 积分`、明细 1 条；非回环请求 0 条、支付相关请求 0 条。\n- 可复核证据：\n  [本地开发自测](../../../../selfhost/docs/acceptance/D12-02-local-verification.md)；\n  代码见候选 SHA 中的 `selfhost/models/billing_ledger.py`、\n  `selfhost/deploy/billing.html`、`selfhost/tests/test_billing_ledger.py`、\n  `selfhost/tests/billing_browser.mjs`。\n\n## 2026-12-04 · 独立验收\n\n- 固定候选 `76b210c60ee39167d683852ea799339d6e67156d` 通过 D12-02 全部必需判据：\n  重复兑换只记账一次、显示余额与明细、不产生真实付款；受控反例（跨账号拒绝、过期）\n  符合预期。\n- 独立证据：离线账本测试 10/10、契约回归 4/4、绑定回归 1/1、真实 Chromium 旅程\n  PASS（`duplicateNotCredited`/`detailRows`/`reload`/`loopbackOnly`/`noPayment`\n  均为 true），并发 8 路仅 1 次入账。\n- 结论：无 P0/P1 缺陷，合入目标主干 `selfhost`。详见[独立验收报告](ACCEPTANCE.md)。\n\n### 合入完成\n\n- 目标主干 `selfhost` 已合入固定候选，合入提交 `e1f5507785a7c8970b8be776b90696e9f759708b`。\n- 绑定回归通过，合入差异 17 文件均在授权路径；远端 `refs/heads/selfhost` 读回一致。\n- 结论：accepted。详见[独立验收报告](ACCEPTANCE.md)。\n",
+      "checkpoint_sha256": "433b1cc1175a932eb306f21246e4a1ef84e68d0ecafb7ef0bbbbab3aee9f3b89",
+      "migration_progress_blob": "a5c02d3a874c017c3fa58c7a69060c0425d8d5ea",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/be2203c6d03c161e705c1633a65782a6275893bf/docs/tasks/D12/D12-02/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/DtOuddIgpoGtQHxOVgucTaZVnwf",
+      "migration_progress_path": "docs/tasks/D12/D12-02/PROGRESS.md"
+    },
+    "D13-01": {
+      "checkpoint": "# D13-01 · 浏览器操作、桌面和系统权限 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为阻塞中。尚无完整验收记录。\n- 全部前置完成且必要条件仍满足后，转入待开发。\n- 前置任务为 D02-02。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "4fec2f926f50f2552ae5349cc3206a7e422232197d48e59f2fe7a9e5788374d7",
+      "migration_progress_blob": "42e44a3101e782a3a686de95140da3dc1bfdeb52",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D13/D13-01/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/XAZVdAaQRon1kaxw4wNc4zUanRh",
+      "migration_progress_path": "docs/tasks/D13/D13-01/PROGRESS.md"
+    },
+    "D13-02": {
+      "checkpoint": "# D13-02 · 文档、表格、演示与预览 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为阻塞中。尚无完整验收记录。\n- 全部前置完成且必要条件仍满足后，转入待开发。\n- 前置任务为 D02-02。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "1d17e152ca04da81ab428bc68e71bb23b9e2e3eb8f8b888eb882de7d6910f936",
+      "migration_progress_blob": "a7d23a283973827761ceaf4c827e1e4e9d3196b4",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D13/D13-02/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/U4VXdhqBWo6U6Lx4FbXcXSPHn9Q",
+      "migration_progress_path": "docs/tasks/D13/D13-02/PROGRESS.md"
+    },
+    "D13-03": {
+      "checkpoint": "# D13-03 · 语音输入、通话、热词与离线识别 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。尚无完整验收记录。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 前置任务为 D02-02。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-05 · 第五批需求澄清\n\n- 语音转文字优先，实时通话其次，热词与离线识别后续必做，明确录音权限和音频数据去向。\n- 保留后续需求与完整原始验收；阶段完成不等于整项完成。\n- 当前状态：阻塞中；本次仅更新需求/优先级，不代表开发已启动或验收通过。\n",
+      "checkpoint_sha256": "dd8ac020fb3f16cf0afa098331429b0cabe52d83c01e44881805292d0a706823",
+      "migration_progress_blob": "fa6716fed0a2a4716e1588c33302f62b78ee713f",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D13/D13-03/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/THRldRFyQoad3QxIgfgcRduynCd",
+      "migration_progress_path": "docs/tasks/D13/D13-03/PROGRESS.md"
+    },
+    "D13-04": {
+      "checkpoint": "# D13-04 · Cindy Make、共享工作区与产物 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为阻塞中。尚无完整验收记录。\n- 全部前置完成且必要条件仍满足后，转入待开发。\n- 前置任务为 D02-02。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "afc645d052312475a07192dea257ac59f1a745c970ac5256df47caddad8d6a61",
+      "migration_progress_blob": "5c63233e4d2609b1f11b6422243937b3fbb96c71",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D13/D13-04/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/Q4fmdEIwfoxKUAxGFrrcMigZnAf",
+      "migration_progress_path": "docs/tasks/D13/D13-04/PROGRESS.md"
+    },
+    "D13-05": {
+      "checkpoint": "# D13-05 · 代码导航与语言服务 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为阻塞中。尚无完整验收记录。\n- 全部前置完成且必要条件仍满足后，转入待开发。\n- 前置任务为 D02-02。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "d3423024b52b9a6411317ee5ece8627e9aa08bf6471abdc4424f6cdfd51a693f",
+      "migration_progress_blob": "479ba76baf7ae05d382773022ec0ddaf14b82787",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D13/D13-05/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/KX32drm3IopT5yx1HH2cgBvWnEb",
+      "migration_progress_path": "docs/tasks/D13/D13-05/PROGRESS.md"
+    },
+    "D14-01": {
+      "checkpoint": "# D14-01 · 学习、搜索与可复用技能 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待开发。尚无完整验收记录。\n- 核对已有实现和测试，再补齐尚未通过的验收项。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n## 2026-12-04 · 开发候选\n\n- 结论：学习、搜索与可复用技能（入口：学习入口与 SkillHub）的原始验收范围已实现，并有可复跑的自动化证据；本轮为开发候选，待独立审核。\n- 范围：仅 T05 / D14-01。上游参考入口 `apps/desktop/src/main/learn-host`（Cindy v0.1.150）。相邻 D14 任务仍按各自编号验收，本记录不改变其条件。\n- 新增专项测试：`apps/desktop/src/main/learn-host/__tests__/reopenScope.test.ts`，用真实 staging 扫描、提案校验、`applyProposal` 落盘与本地技能清单 `listInstalledSkills` 重新发现，串起「学习 → 审阅 → 重开任务调用 → 适用范围」：\n  - 蒸馏产物通过提案校验（frontmatter 名称、redaction 无告警）后落盘到本地技能根，并以同一名称/描述被重新发现；\n  - registry 记录的 provenance 固定 `method=learn`、`personal=true`、来源 `sourceKind=session`（含会话证据即个人上下文）；\n  - 再次学习同名方法时覆盖并保留可找回的旧版备份（改进本地资产）。\n- 回归证据（Node v24.22.1、vitest 3.2.7，均在本仓 `apps/desktop` 下运行）：\n  - `vitest run src/main/learn-host/__tests__ src/renderer/features/learn`：20 文件 / 196 用例全部通过（含新增 2 用例），覆盖状态机 collecting→distilling→awaiting-review→applied、审阅 diff 与指纹门、账户/owner 隔离、会话来源与 hub 来源。\n  - `vitest run src/renderer/features/skillhub`：55 文件 / 530 用例全部通过，覆盖 SkillHub 搜索/分类/目录、安装目标、发布与详情路由。\n  - `vitest run src/main/skillhub/__tests__/infoMapping.test.ts src/main/skillhub/__tests__/hubApi.test.ts`：10 用例通过（目录映射与 Hub API 拉取）。\n  - `node scripts/check-test-hygiene.mjs`：PASS（329 文件在基线内）。\n- 环境说明（如实记录，非本任务代码缺陷）：`src/main/skillhub/__tests__/marketService.test.ts` 在本沙箱于 import 阶段挂起（依赖 electron/registry 初始化），多次尝试（默认/forks/threads 池、清理临时目录后）均在收集阶段超时；该文件本轮未改动，用户可见的搜索/目录行为已由 Renderer SkillHub 套件覆盖。\n- 关键决策：PRD 判据指向学习流程本身。learn-host 状态机 + 落盘 + 本地清单端到端覆盖了「学到可复用技能、审阅后才安装、重开任务可调用、范围（personal/owner）正确」，未新增远程 channel 或数据库 schema。\n- 剩余工作：独立审核（D14-qa）按固定候选复核；本记录不含合入或发布结论。\n- 候选完整 SHA：`cf78db1b3f64569fdeeaa52303eb10e30b1f771d`。\n\n## 2026-12-04 · 独立验收（第 1 轮）\n\n- 固定候选 `cf78db1b3f64569fdeeaa52303eb10e30b1f771d` 的必需验收项通过，未发现 P0/P1；验收明细见 [验收报告](ACCEPTANCE.md)。\n- 实际回归：学习主进程与渲染层 196/196，SkillHub 渲染层 530/530，SkillHub 主进程 10/10，maker-core 共享扫描 6/6，测试卫生门禁 PASS（329 文件）。\n- 沙箱适配：审核环境 `/tmp` 只读，仅在临时副本重定向测试夹具路径；断言与生产代码未改。\n- 下一步：通过 task-result publish 发布文档，随后执行受控合并并追加主干 SHA 与合并回归。\n\n## 2026-12-04 · 合入完成\n\n- 固定候选 `cf78db1b3f64569fdeeaa52303eb10e30b1f771d` 已合并到 `selfhost`，合入提交 `bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5`。\n- 合并回归通过（1/1），远端主干回读与合入 SHA 一致。\n- 验收结论：accepted；详见 [验收报告](ACCEPTANCE.md)。\n",
+      "checkpoint_sha256": "60513b3c895fec45df7746c89f568fedc3d85598f816f91cd7605e5728b9f2bb",
+      "migration_progress_blob": "1321a760f4a1a1ccab4b2e53062b511641e3fbee",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/aced1b78a25aaab0c1c397c5e84cf4a39d49c68a/docs/tasks/D14/D14-01/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/AoLad2gCEoreaNxXaQ1cIDdanUg",
+      "migration_progress_path": "docs/tasks/D14/D14-01/PROGRESS.md"
+    },
+    "D14-02": {
+      "checkpoint": "# D14-02 · MCP、插件市场、发布和更新 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待开发。尚无完整验收记录。\n- 核对已有实现和测试，再补齐尚未通过的验收项。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "83a73411e143c07bfc3040b730a9b990a2df0b4a69c63fd370e51e05cbb5c5e7",
+      "migration_progress_blob": "ab9a36d3ad31931850ccfa91c3a86161c5662c2e",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/2bffa99a73f05436ac8060804818a444be24acf7/docs/tasks/D14/D14-02/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/IH22dPUxEohq29xpe6ncRe8nnzh",
+      "migration_progress_path": "docs/tasks/D14/D14-02/PROGRESS.md"
+    },
+    "D14-03": {
+      "checkpoint": "# D14-03 · 插件授权、事件、下载完整性与组织分发 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为阻塞中。尚无完整验收记录。\n- 全部前置完成且必要条件仍满足后，转入待开发。\n- 前置任务为 D14-01、D14-02。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n## 2026-12-04 23:26:25 +0800 · D14-03 前置任务核验\n\n总表按编号核实 D14-01 已完成，解除相应依赖。未完成前置为D14-02。本次核验后状态为**阻塞中**。下一步等待其余前置任务完成。\n\n<!-- dependency-5c8210a21b0c40e5ac985780f1f8a7cc15031dc8f3f2df05db67b57cd4724dec -->\n",
+      "checkpoint_sha256": "27ecc7ceda921f4c41a8b6fa68d990828dce38fa08fd583487e104e8099ef8c2",
+      "migration_progress_blob": "8268c91db274e957636199b07ae7e6e036d1cfca",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/8dcbbb9643727112fb363d64607edd7ce7110849/docs/tasks/D14/D14-03/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/EG3GdWfkloITlsxwXWbcgIwEnKf",
+      "migration_progress_path": "docs/tasks/D14/D14-03/PROGRESS.md"
+    },
+    "D14-04": {
+      "checkpoint": "# D14-04 · 插件引擎、多端模型和配额 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。尚无完整验收记录。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 前置任务为 D14-03。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-05 · 第五批需求澄清\n\n- 确认统一插件/模型/权限接口及 Magpie 复用，四端完整真实验收保留。\n- 保留后续需求与完整原始验收；阶段完成不等于整项完成。\n- 当前状态：阻塞中；本次仅更新需求/优先级，不代表开发已启动或验收通过。\n",
+      "checkpoint_sha256": "b20e26f177ab01b37f6758b6998cdf433f213e8706b399217e4c1cde45ba7975",
+      "migration_progress_blob": "64aee18d7da3c2ad8c3d46448dc547d036c2a744",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D14/D14-04/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/N3ODdOYQZoPynixqPs9cifR8nEe",
+      "migration_progress_path": "docs/tasks/D14/D14-04/PROGRESS.md"
+    },
+    "D14-05": {
+      "checkpoint": "# D14-05 · MCP App 与嵌入式交互 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为阻塞中。尚无完整验收记录。\n- 全部前置完成且必要条件仍满足后，转入待开发。\n- 前置任务为 D14-03。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "ec19b09eb8932d704fefe9e48d193711ce21575c26b41280ea63d2fa70438922",
+      "migration_progress_blob": "16390921ab316f97755f09d4d20f8164f6caeb1b",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D14/D14-05/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/G3LrdRj2soaszExtZ4HcPw7qnBl",
+      "migration_progress_path": "docs/tasks/D14/D14-05/PROGRESS.md"
+    },
+    "D15-01": {
+      "checkpoint": "# D15-01 · Slack、飞书、Discord、Telegram 及 X Hook · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为阻塞中。尚无完整验收记录。\n- 全部前置完成且必要条件仍满足后，转入待开发。\n- 前置任务为 D02-02、D14-03。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-05 · 第五批需求澄清\n\n- 飞书明确为全组外部 IM P0，沿用本行，不重复建任务；其他原渠道保留且优先级未另行指定。原状态和依赖保持。\n- 保留后续需求与完整原始验收；阶段完成不等于整项完成。\n- 当前状态：阻塞中；本次仅更新需求/优先级，不代表开发已启动或验收通过。\n",
+      "checkpoint_sha256": "695cf55f50231d124972105d94d3e4ece3f22648bcf7724206515331d9d16903",
+      "migration_progress_blob": "e2d138eded47d39b357286a3e9f151633b95af9e",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D15/D15-01/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/YFaVdqGWdoAFsyxLhLncsvV8nMk",
+      "migration_progress_path": "docs/tasks/D15/D15-01/PROGRESS.md"
+    },
+    "D15-02": {
+      "checkpoint": "# D15-02 · 钉钉、企业微信、微信与 iMessage · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。尚无完整验收记录。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 前置任务为 D02-02、D14-03。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-05 · 第五批需求澄清\n\n- 按用户修正：飞书 P0（D15-01），企业微信和微信 P1，钉钉和 iMessage P2；全部原渠道及完整验收保留。\n- 保留后续需求与完整原始验收；阶段完成不等于整项完成。\n- 当前状态：阻塞中；本次仅更新需求/优先级，不代表开发已启动或验收通过。\n",
+      "checkpoint_sha256": "d1b72c114c2d30d72012e76ed8caadb22b7b06cf66aee568814b0b820d1e9a5c",
+      "migration_progress_blob": "5b657289179a70f14cb847dec86f5e9d0ae82e4a",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D15/D15-02/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/MRvUd5tpbocFGyxaNmrcpta5n4g",
+      "migration_progress_path": "docs/tasks/D15/D15-02/PROGRESS.md"
+    },
+    "D15-03": {
+      "checkpoint": "# D15-03 · GitHub、GitLab、议题及代码审查 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。尚无完整验收记录。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 前置任务为 D02-02、D14-03。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-05 · 第六批需求澄清\n\n- 沿用前一轮无异议方案：GitHub 优先、GitLab 后续，复用现有 CLI/MCP；两端完整验收保留。\n- 后续需求及完整验收标准保留；阶段通过不等于整项完成。\n- 当前状态：阻塞中；前置任务尚未完成，未启动开发或通过验收。\n",
+      "checkpoint_sha256": "248b4147ad8a80a379b56dfeb6de0516775d44ae76adba5048e3927dd0aa4581",
+      "migration_progress_blob": "c88a99bdb5fcd73828ebd56d7dbbec093f33af2c",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D15/D15-03/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/HajudlZnGoe6YXxjogycRZv1nyg",
+      "migration_progress_path": "docs/tasks/D15/D15-03/PROGRESS.md"
+    },
+    "D15-04": {
+      "checkpoint": "# D15-04 · 邮件、日历等外部工具 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。尚无完整验收记录。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 前置任务为 D02-02、D14-03。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-05 · 第六批需求澄清\n\n- 沿用前一轮无异议方案：飞书邮件和日历优先，Gmail/Outlook 后续，完整读写确认和撤权验收保留。\n- 后续需求及完整验收标准保留；阶段通过不等于整项完成。\n- 当前状态：阻塞中；前置任务尚未完成，未启动开发或通过验收。\n",
+      "checkpoint_sha256": "abe4cf706c4af90fd398ffb251b07904365eba5d491251c3b4cbc6f84882aaa5",
+      "migration_progress_blob": "10741c3c22a43209c0f820893ad0ab263274187a",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D15/D15-04/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/KFkrdFQwLo3SsBxfj03cmXE6nwh",
+      "migration_progress_path": "docs/tasks/D15/D15-04/PROGRESS.md"
+    },
+    "D16-01": {
+      "checkpoint": "# D16-01 · 定时、例行、Webhook 与插件事件 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为阻塞中。尚无完整验收记录。\n- 全部前置完成且必要条件仍满足后，转入待开发。\n- 前置任务为 D08-01、D14-03。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-05 · 复用边界同步\n\n- 统一自动化基础优先复用现有引擎、已有 Aindy/Cindy 调度与成熟组件，仅补必要接口缺口；D16-02/03 不重复建设。\n- 既有状态、直接前置、验收及历史不变；本次为文档决策，不是开发成果。\n",
+      "checkpoint_sha256": "2e5f8daa5db8ae256cd009a878c75ed852d53df0c9e2379fc696436677bf2a71",
+      "migration_progress_blob": "79e76cfb20b965185f2400bbfced33b107edba8e",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D16/D16-01/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/WoYvdkTaEoZa2gxdkFncpZOHnnQ",
+      "migration_progress_path": "docs/tasks/D16/D16-01/PROGRESS.md"
+    },
+    "D16-02": {
+      "checkpoint": "# D16-02 · 跨设备补排、暂停、归档与结果回报 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。尚无完整验收记录。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 前置任务为 D08-01、D14-03、D16-01。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-05 · 第六批需求澄清\n\n- 确认优先复用 Claude Code/Codex 等已有自动化与执行能力，不重写调度或运行时；仅统一伙伴/设备/会话绑定和最小必要适配。原版默认归档、错过触发与旧矩阵差异明确保留，完整验收仍须覆盖。\n- 后续需求及完整验收标准保留；阶段通过不等于整项完成。\n- 当前状态：阻塞中；前置任务尚未完成，未启动开发或通过验收。\n",
+      "checkpoint_sha256": "ebcb908c38df29420763e155e1bde7523e83f8f9100cff5680db8335041e0351",
+      "migration_progress_blob": "1b14d3daf6150cd902775594fd8a5e6dc93f983b",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D16/D16-02/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/OO7DdeuoZo7Jwmx7uA1cvGsUnHc",
+      "migration_progress_path": "docs/tasks/D16/D16-02/PROGRESS.md"
+    },
+    "D16-03": {
+      "checkpoint": "# D16-03 · 源码变动、Webhook 与运行通知 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。尚无完整验收记录。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 前置任务为 D08-01、D14-03、D16-01。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-05 · 第六批需求澄清\n\n- 确认复用现有事件触发、Webhook、插件和运行能力，与 D16-01 共用一个调度系统；保留触发、结果回报和到期停用完整验收。\n- 后续需求及完整验收标准保留；阶段通过不等于整项完成。\n- 当前状态：阻塞中；前置任务尚未完成，未启动开发或通过验收。\n",
+      "checkpoint_sha256": "aec9c50adce0d16cb746a4ab0f80e6dc60c1075fda3024f750e25d62b14a71fd",
+      "migration_progress_blob": "2b63e419e535a4257f9e669c58aaae68b1c8b08e",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D16/D16-03/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/I89AdfJ24oyOgHx5nkOcdxE1nNh",
+      "migration_progress_path": "docs/tasks/D16/D16-03/PROGRESS.md"
+    },
+    "D17-01": {
+      "checkpoint": "# D17-01 · 集中身份、预算、组织技能与自建 Gateway · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为待澄清。尚无完整验收记录。\n- 待必要条件核实后再评估，前置清空不自动开工。\n- 前置任务为 D11-01、D14-03。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n\n\n## 2026-12-05 · 第六批需求澄清\n\n- 用户明确企业管理重要且必须做，作为独立重要产品方向，保留集中身份、预算、组织技能、自建 Gateway 全部需求；复用 Magpie，按真实依赖推进，不等个人版所有功能完成。\n- 后续需求及完整验收标准保留；阶段通过不等于整项完成。\n- 当前状态：阻塞中；前置任务尚未完成，未启动开发或通过验收。\n",
+      "checkpoint_sha256": "c1c78f7bf88a443fcf0a538f5f25038d9c883804c5cdb7cac713e478d2160208",
+      "migration_progress_blob": "0c59115e5cee15426023170cf245ad644bb823d1",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D17/D17-01/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/BfbMd5X8MorazVxx4xXcnabtnIc",
+      "migration_progress_path": "docs/tasks/D17/D17-01/PROGRESS.md"
+    },
+    "D18-01": {
+      "checkpoint": "# D18-01 · 账号登录、刷新与退出 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为已完成。登录、刷新及退出均通过。退出后旧凭据失效，不同账号的数据相互隔离。已按原验收矩阵通过并合入正式分支。\n- 既有结论沿用，未新增验收。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "17624cc73f05b1effb94790a303b77d2e8155674325d36be8a6556d6f10d14ad",
+      "migration_progress_blob": "29d644733487a0b49c53c099df89f2ce6c4f8dea",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-01/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/X2yyd6pkZowcLax1QnnczGpdndd",
+      "migration_progress_path": "docs/tasks/D18/D18-01/PROGRESS.md"
+    },
+    "D18-02": {
+      "checkpoint": "# D18-02 · 预登记个人邮箱登录与群聊身份（原版 SDK） · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为已完成。原版 SDK 找到个人登录入口并从 SMTP 取码。登录与刷新后群聊成员身份一致，退出后 3/3 种旧凭据均返回 401。已按原验收矩阵通过并合入正式分支。\n- 既有结论沿用，未新增验收。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "78d6e8500a35f8515c7043748021e5faeba85550074ebef53fd1a86746b08343",
+      "migration_progress_blob": "57042df57d77a0a2afdad1d097e1e05269c2a232",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-02/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/IZWddtGbTosfGjxikmscMq1fn7b",
+      "migration_progress_path": "docs/tasks/D18/D18-02/PROGRESS.md"
+    },
+    "D18-03": {
+      "checkpoint": "# D18-03 · 建群、邀请、退出与读权限 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为已完成。创建两个群并移除成员，已核验移除后读取历史消息和新消息的权限。已按原验收矩阵通过并合入正式分支。\n- 既有结论沿用，未新增验收。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "7e67eec4506a85fda7b86f645baae3b0c90e285ebef80535a4c499dcac489d5e",
+      "migration_progress_blob": "192f0e43d67d4589eaab206b2d4ae21a91db6157",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-03/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/LifpdzxvToE5kZxHJmMc1lcGnfb",
+      "migration_progress_path": "docs/tasks/D18/D18-03/PROGRESS.md"
+    },
+    "D18-04": {
+      "checkpoint": "# D18-04 · 文本收发、历史、读位与离线补取 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为已完成。另一端收到文本消息，断线期间的新消息在重连后一次补齐。已按原验收矩阵通过并合入正式分支。\n- 既有结论沿用，未新增验收。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "2af2a82f15213feaaa9ad45ee37f33a717d261a7713ca4dd9687b72f4a66d892",
+      "migration_progress_blob": "bcccaeec5a4c69d1e8cece33f6dcd0de77d48c41",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-04/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/N0vdd2Ffno8R2IxZB7LcIa5Tnse",
+      "migration_progress_path": "docs/tasks/D18/D18-04/PROGRESS.md"
+    },
+    "D18-05": {
+      "checkpoint": "# D18-05 · 群实时订阅、重连与授权范围 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为已完成。已核验群订阅、断线重连、事件位置和消息补取，不同群的事件相互隔离。已按原验收矩阵通过并合入正式分支。\n- 既有结论沿用，未新增验收。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "8b586dabeaff83e76c5d50b620e803b5dd7d4c76b875665deebefd053530de34",
+      "migration_progress_blob": "c4c2c37becaa7c490cc9924687386f61b3d10598",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-05/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/T4ShdPsezo8bugxJ5hOced0cnye",
+      "migration_progress_path": "docs/tasks/D18/D18-05/PROGRESS.md"
+    },
+    "D18-06": {
+      "checkpoint": "# D18-06 · 图片、文件及移动媒体 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为已完成。另一成员成功下载媒体并核对内容。移除该成员后，原下载授权失效。已按原验收矩阵通过并合入正式分支。\n- 既有结论沿用，未新增验收。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "9672f862cb815f241d4338f93e06a741c1aefe3d33593d95eaf297badad67d7a",
+      "migration_progress_blob": "7736756f146d81f28f0a503cdba9896ae179e4cb",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-06/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/VtyJd1El3oWdLzxNp5ScACQinpf",
+      "migration_progress_path": "docs/tasks/D18/D18-06/PROGRESS.md"
+    },
+    "D18-07": {
+      "checkpoint": "# D18-07 · 定向点名、派工与幂等 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为已完成。已核对点名对象及任务认领。重复提交返回同一条消息，任务只执行一次。已按原验收矩阵通过并合入正式分支。\n- 既有结论沿用，未新增验收。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "d2ce8413bfab486054bc42308879abef985d0777aff094c7ce111e6d186bdc75",
+      "migration_progress_blob": "d4a95b5df086ff25f027e573c840f0c6bc609723",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-07/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/FVv5dY7mZoYPThxpxC3cugEInkY",
+      "migration_progress_path": "docs/tasks/D18/D18-07/PROGRESS.md"
+    },
+    "D18-08": {
+      "checkpoint": "# D18-08 · 群外管理与跨群会话隔离 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为已完成。管理者无需入群即可建群和派单。两个群运行同一伙伴时，已核对两个独立执行会话。已按原验收矩阵通过并合入正式分支。\n- 既有结论沿用，未新增验收。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "3192708bbfce65cbbfc0f27be9bbd1d8c1b71ddb026401134ca0e0ff6f71e4a6",
+      "migration_progress_blob": "bc2250aba5da805cf0dae770fcc5208b897cd01f",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-08/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/Dm5idXUTSoxUCyx5A1IcIfCdndc",
+      "migration_progress_path": "docs/tasks/D18/D18-08/PROGRESS.md"
+    },
+    "D18-09": {
+      "checkpoint": "# D18-09 · 长期目标和额度后续跑 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为已完成。长任务在达到预算或等待条件时停止，恢复后不重复已交付步骤。已按原验收矩阵通过并合入正式分支。\n- 既有结论沿用，未新增验收。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "49b9b33fa69d7a195a3778df272592d78a6a07ee3085c8aae2029b027bce5b04",
+      "migration_progress_blob": "6890626eeb338ad8ecfc85e20dd7d4acedc9d2ea",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-09/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/OWQmdIsABo8gi0xBiTlcuZ3Vnad",
+      "migration_progress_path": "docs/tasks/D18/D18-09/PROGRESS.md"
+    },
+    "D18-10": {
+      "checkpoint": "# D18-10 · Git worktree、审查和变更 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为已完成。已验证工作树的创建、修改、审阅、合并和放弃流程，未提交的数据得到保护。已按原验收矩阵通过并合入正式分支。\n- 既有结论沿用，未新增验收。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "6f32fbc3bbecf17307588938e27d9415c5b83dfdd0f4a52991868e7f191568aa",
+      "migration_progress_blob": "2ea73e2950573519ace98d7bff7e19b8dbf52132",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-10/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/MFi3dgB7DoQpcgxBPVAckEkBnwh",
+      "migration_progress_path": "docs/tasks/D18/D18-10/PROGRESS.md"
+    },
+    "D18-11": {
+      "checkpoint": "# D18-11 · 同账号双控制端配对与断线恢复（协议层） · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为已完成。同账号两端配对、断线补取与另一端并发读取均已核实。新旧 SDK 组合通过上游 2/2 项测试。已按原验收矩阵通过并合入正式分支。\n- 既有结论沿用，未新增验收。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "4eefc05ee7612ab1470de7deb0a7bbef440b4afcb6bbbe0693d3733bb7876214",
+      "migration_progress_blob": "b31f717e931149c66d07ce067c743422cc9acd68",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-11/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/We3Wd7ZDRopt2mxN5uJcNEannle",
+      "migration_progress_path": "docs/tasks/D18/D18-11/PROGRESS.md"
+    },
+    "D18-12": {
+      "checkpoint": "# D18-12 · Host Web 与浏览器任务界面 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为已完成。Host Web 浏览器端登录、阅读、发送、断线重连和退出已验证，确认仅能使用自有服务。已按原验收矩阵通过并合入正式分支。\n- 既有结论沿用，未新增验收。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "55b92bf5db181eac4ef8d790c8bd79494c2bba5a8b9cd42dde2c002534b5af81",
+      "migration_progress_blob": "761ecc909ae14e3d99b3bfcf7eeee9e8f4cf9945",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-12/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/BL4udNUD7oOU7ax8Mp9cTS4Nntc",
+      "migration_progress_path": "docs/tasks/D18/D18-12/PROGRESS.md"
+    },
+    "D18-13": {
+      "checkpoint": "# D18-13 · 显式分享模型限额与预算管理员 · 完成情况\n\n## 2026-12-04 · 迁移摘要\n\n- 历史状态为已完成。各成员用量分别累计，超过限额后新请求被拒绝并留下记录。已按原验收矩阵通过并合入正式分支。\n- 既有结论沿用，未新增验收。\n- 没有未完成的直接前置任务。\n- 沿用[原始需求与验收标准](PRD.md)，局部验证不改变完整验收条件。\n",
+      "checkpoint_sha256": "83bebe6bcc02dbf41f848449a4700368b0e6bc789d3261c276b4876d7c9c56e4",
+      "migration_progress_blob": "e9e9ece0bb83d1710416d3908d88a60c4ac7c916",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-13/PROGRESS.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/D6U9d5sPQoCiDgxXYHzc4RE9nJb",
+      "migration_progress_path": "docs/tasks/D18/D18-13/PROGRESS.md"
+    }
+  }
+}

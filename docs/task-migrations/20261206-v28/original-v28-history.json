@@ -1,0 +1,1700 @@
+{
+  "public_sop_commit": "903062b6183fb791c224193eeebfe34028dcea88",
+  "original_book": "FkAxsuF20hO1CytwinNcgznVn9b",
+  "source_revision": 450,
+  "migration_prd_sha": "d6c618246d540f50773d1fcf02c6b3ee52dbe095",
+  "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+  "history": {
+    "D01-01": {
+      "old_status": "已完成",
+      "old_branch": "codex/aindy-release-14-2ddd",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / 6240e146-fa57-4e3b-ada3-5cee34b427b1\nviplabserver12 / 审核 / 81feb6cc-f961-4399-ac22-d633911fd1e4",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D01/D01-01/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D01/D01-01/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D01/D01-01/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D01/D01-01/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/SQLZd9eJ6owjaUx0azfcyWdpnOh",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D01-02": {
+      "old_status": "待开发",
+      "old_branch": "codex/aindy-release-14-2ddd",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / 6240e146-fa57-4e3b-ada3-5cee34b427b1\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D01/D01-02/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D01/D01-02/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D01/D01-02/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/IovKdSWb5opkPJxxkVOcbvkrnah",
+      "deps": [],
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D01-03": {
+      "old_status": "待验收",
+      "old_branch": "codex/aindy-release-14-2ddd",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / 6240e146-fa57-4e3b-ada3-5cee34b427b1\nviplabserver12 / 审核 / a3010557-cc02-47a2-9951-5164da9e0de6",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D01/D01-03/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D01/D01-03/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D01/D01-03/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D01/D01-03/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/WKrpdpypwoBGzyxZHu8chsoxnAg",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D02-01": {
+      "old_status": "待验收",
+      "old_branch": "codex/aindy-agent-13-2ddd",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / ac207bf7-d190-410f-a992-5ff701f58507\nviplabserver12 / 审核 / b7dab888-2d0e-42db-941a-4bbdb41951ca",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D02/D02-01/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D02/D02-01/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D02/D02-01/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D02/D02-01/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/YHUgdvEnMosUAixHz6RcwyXznHd",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D02-02": {
+      "old_status": "待验收",
+      "old_branch": "codex/aindy-d02-goal-20261204",
+      "current_branch": "codex/aindy-d02-goal-20261204",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / ac207bf7-d190-410f-a992-5ff701f58507\nviplabserver12 / 审核 / fc3c3500-359d-4c87-afbe-d98b9149661e",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/verify/aindy-live-20261204-SNDX2lTd/D02-swe",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/0e2fa14a7deaadb1bd9981f82bca580b4302df1d/docs/tasks/D02/D02-02/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/0e2fa14a7deaadb1bd9981f82bca580b4302df1d/docs/tasks/D02/D02-02/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D02/D02-02/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/Sg93d83kvoZNcOxNJlUcqNuqn0M",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D02-03": {
+      "old_status": "待开发",
+      "old_branch": "codex/aindy-d02-goal-20261204",
+      "current_branch": "codex/aindy-d02-goal-20261204",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / ac207bf7-d190-410f-a992-5ff701f58507\nviplabserver12 / 审核 / fc3c3500-359d-4c87-afbe-d98b9149661e",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/verify/aindy-live-20261204-SNDX2lTd/D02-swe",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/4a9317a744092e298c1909c2b8693f03a85dc2dd/docs/tasks/D02/D02-03/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/4a9317a744092e298c1909c2b8693f03a85dc2dd/docs/tasks/D02/D02-03/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D02/D02-03/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/XltbdHBIxogIqoxEjZUcvRA0ncf",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D02-04": {
+      "old_status": "已完成",
+      "old_branch": "codex/aindy-agent-13-2ddd",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / ac207bf7-d190-410f-a992-5ff701f58507\nviplabserver12 / 审核 / 162a92f5-800e-4f4d-93f0-ef165fc79e8c",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D02/D02-04/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D02/D02-04/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D02/D02-04/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D02/D02-04/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/UB07d1iUhoTbKRxsstdc9fofn1d",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D02-05": {
+      "old_status": "待开发",
+      "old_branch": "codex/aindy-d02-goal-20261204",
+      "current_branch": "codex/aindy-d02-goal-20261204",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / ac207bf7-d190-410f-a992-5ff701f58507\nviplabserver12 / 审核 / fc3c3500-359d-4c87-afbe-d98b9149661e",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/verify/aindy-live-20261204-SNDX2lTd/D02-swe",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/4a9317a744092e298c1909c2b8693f03a85dc2dd/docs/tasks/D02/D02-05/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/4a9317a744092e298c1909c2b8693f03a85dc2dd/docs/tasks/D02/D02-05/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D02/D02-05/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/NI4ydhvsooa3CXxPHaEc9jwincb",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D02-06": {
+      "old_status": "阻塞中",
+      "old_branch": "codex/aindy-agent-13-2ddd",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / ac207bf7-d190-410f-a992-5ff701f58507\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D02/D02-06/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D02/D02-06/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D02/D02-06/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/AIAbdy08doshlFxLsM9cbrlanKc",
+      "deps": [
+        "D03-01",
+        "D08-01",
+        "D08-02",
+        "D10-01"
+      ],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D02-07": {
+      "old_status": "阻塞中",
+      "old_branch": "codex/aindy-agent-13-2ddd",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / ac207bf7-d190-410f-a992-5ff701f58507\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D02/D02-07/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D02/D02-07/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D02/D02-07/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/OU6kdhEk7ooA0PxqD9GcNaStngc",
+      "deps": [
+        "D03-01",
+        "D08-01",
+        "D08-02",
+        "D10-01"
+      ],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D03-01": {
+      "old_status": "待开发",
+      "old_branch": "codex/aindy-models-13-2ddd",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / 3be37523-d248-4940-bdb5-cb0473ae3219\nviplabserver12 / 审核 / 102a8749-4cfc-46e3-8f29-1fa816a6bd19",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-01/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-01/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-01/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D03/D03-01/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/LJWRdnq2yof8BuxncFDc46Uanic",
+      "deps": [],
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D03-02": {
+      "old_status": "待开发",
+      "old_branch": "codex/aindy-models-13-2ddd",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / 3be37523-d248-4940-bdb5-cb0473ae3219\nviplabserver12 / 审核 / cb9233fb-a0cb-4780-b83a-36cc47d481a0",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/2ee73fc3d49999bd972fd6a67eeec1d7eb5cf906/docs/tasks/D03/D03-02/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/2ee73fc3d49999bd972fd6a67eeec1d7eb5cf906/docs/tasks/D03/D03-02/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-02/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D03/D03-02/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/Z9wTdxrEKoaptPx5PXecBUYGnTc",
+      "deps": [],
+      "phase_levels": [
+        0,
+        1,
+        2
+      ]
+    },
+    "D03-03": {
+      "old_status": "待开发",
+      "old_branch": "codex/aindy-models-13-2ddd",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / 3be37523-d248-4940-bdb5-cb0473ae3219\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/2ee73fc3d49999bd972fd6a67eeec1d7eb5cf906/docs/tasks/D03/D03-03/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/2ee73fc3d49999bd972fd6a67eeec1d7eb5cf906/docs/tasks/D03/D03-03/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D03/D03-03/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/AKbcdZwy5ou5MVxspBVcNZSdnlb",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D03-04": {
+      "old_status": "待开发",
+      "old_branch": "codex/aindy-models-13-2ddd",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / 3be37523-d248-4940-bdb5-cb0473ae3219\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/f05f246dfb4ee4476ff1d3c7e462526c131c9387/docs/tasks/D03/D03-04/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/f05f246dfb4ee4476ff1d3c7e462526c131c9387/docs/tasks/D03/D03-04/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D03/D03-04/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/FEHTdW5UCoMtuTxbODZcBlTtnxc",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D03-05": {
+      "old_status": "已完成",
+      "old_branch": "codex/aindy-models-13-2ddd",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / 3be37523-d248-4940-bdb5-cb0473ae3219\n历史记录未载明 / 审核 / 历史记录未载明",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-05/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-05/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-05/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D03/D03-05/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/GUGNdkzV6obsLixk6q4cnpdOnFb",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D03-06": {
+      "old_status": "已完成",
+      "old_branch": "codex/aindy-models-13-2ddd",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / 3be37523-d248-4940-bdb5-cb0473ae3219\nviplabserver12 / 审核 / ab6d821e-cc96-44b5-afc6-5a2c72b52294",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-06/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-06/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-06/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D03/D03-06/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/GTKGdVXOEojvx6xM8KjcwYV2nHH",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D03-07": {
+      "old_status": "阻塞中",
+      "old_branch": "codex/aindy-models-13-2ddd",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / 3be37523-d248-4940-bdb5-cb0473ae3219\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/c906b9a64fad21677861045e056f2038abbe5ff1/docs/tasks/D03/D03-07/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/c906b9a64fad21677861045e056f2038abbe5ff1/docs/tasks/D03/D03-07/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D03/D03-07/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/LUhIdUpeionz6NxmcRWcPWFjn5e",
+      "deps": [
+        "D08-01"
+      ],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D04-01": {
+      "old_status": "已完成",
+      "old_branch": "codex/aindy-task-ui-12-2ddd",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / cadd54e2-2f7d-4808-ba1b-fb4987a3c146\n历史记录未载明 / 审核 / 历史记录未载明",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D04/D04-01/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D04/D04-01/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D04/D04-01/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D04/D04-01/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/SZ4BdseUpowIVWxbJwFczjhFnqh",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D04-02": {
+      "old_status": "已完成",
+      "old_branch": "codex/aindy-task-ui-12-2ddd",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / cadd54e2-2f7d-4808-ba1b-fb4987a3c146\n历史记录未载明 / 审核 / 历史记录未载明",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D04/D04-02/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D04/D04-02/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D04/D04-02/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D04/D04-02/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/SNIMdX6lUojhUbxkRyCcr2nhn6c",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D05-01": {
+      "old_status": "已完成",
+      "old_branch": "codex/aindy-device-11-2ddd",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / 63fca281-c290-46fd-8c65-bc48f6921959\nviplabserver12 / 审核 / 184c861c-97cb-4d7a-91bf-4b94b58ed777",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D05/D05-01/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D05/D05-01/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D05/D05-01/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D05/D05-01/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/QTQDdl9A3o09HlxfAw2cywvynKe",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D06-01": {
+      "old_status": "已完成",
+      "old_branch": "codex/aindy-d06-goal-20261204",
+      "current_branch": "codex/aindy-d06-goal-20261204",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / 88c7685f-dc1c-423c-8ccc-a4d2baa51a3b\nviplabserver12 / 审核 / 70db6f2e-e373-4761-a36c-801d27027307",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/verify/aindy-live-20261204-SNDX2lTd/D06-swe",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/fccdc801345faee1a529d473d6308c868351ee7e/docs/tasks/D06/D06-01/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/fccdc801345faee1a529d473d6308c868351ee7e/docs/tasks/D06/D06-01/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/fccdc801345faee1a529d473d6308c868351ee7e/docs/tasks/D06/D06-01/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D06/D06-01/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/HqtVdXycqo9VaIx6cCFcEVMQn6e",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D06-02": {
+      "old_status": "待开发",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/c906b9a64fad21677861045e056f2038abbe5ff1/docs/tasks/D06/D06-02/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/c906b9a64fad21677861045e056f2038abbe5ff1/docs/tasks/D06/D06-02/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D06/D06-02/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/FVigdb6A4oFIdbxDeXTcRp5JnHe",
+      "deps": [],
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D06-03": {
+      "old_status": "待开发",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/c906b9a64fad21677861045e056f2038abbe5ff1/docs/tasks/D06/D06-03/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/c906b9a64fad21677861045e056f2038abbe5ff1/docs/tasks/D06/D06-03/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D06/D06-03/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/CLDrdJhWqolWlNxC5y0cOE6knCb",
+      "deps": [],
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D06-04": {
+      "old_status": "待开发",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/c906b9a64fad21677861045e056f2038abbe5ff1/docs/tasks/D06/D06-04/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/c906b9a64fad21677861045e056f2038abbe5ff1/docs/tasks/D06/D06-04/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D06/D06-04/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/JQBZdJJskojebRxcbMhcvJGZnz8",
+      "deps": [],
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D06-05": {
+      "old_status": "待开发",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/c906b9a64fad21677861045e056f2038abbe5ff1/docs/tasks/D06/D06-05/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/c906b9a64fad21677861045e056f2038abbe5ff1/docs/tasks/D06/D06-05/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D06/D06-05/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/NJFldVJmaoyDWPx4OwUcrXQWnyc",
+      "deps": [],
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D07-01": {
+      "old_status": "已完成",
+      "old_branch": "codex/aindy-d07-project-ui-20261203",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / cadd54e2-2f7d-4808-ba1b-fb4987a3c146\nviplabserver12 / 审核 / 01a23538-7edd-7da1-ad41-8b5fb74e20ba",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-01/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-01/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-01/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D07/D07-01/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/S0bIdfgiPoQmRPxdsUxcgSFdn8e",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D07-02": {
+      "old_status": "已完成",
+      "old_branch": "codex/aindy-d07-project-ui-20261203",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / cadd54e2-2f7d-4808-ba1b-fb4987a3c146\nviplabserver12 / 审核 / d18287a7-95fd-4ff1-b9f4-c785590955e0",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-02/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-02/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-02/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D07/D07-02/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/UJTrdFioOoX0ytxISuqcMONenHe",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D07-03": {
+      "old_status": "已完成",
+      "old_branch": "codex/aindy-d07-project-ui-20261203",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / cadd54e2-2f7d-4808-ba1b-fb4987a3c146\nviplabserver12 / 审核 / 5c5b8cd0-5932-43f2-9588-0d246cb52356",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-03/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-03/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-03/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D07/D07-03/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/OMC0dWbLYoZoo5xurxLcECQen6d",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D07-04": {
+      "old_status": "待开发",
+      "old_branch": "codex/aindy-d07-project-ui-20261203",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / cadd54e2-2f7d-4808-ba1b-fb4987a3c146\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D07/D07-04/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D07/D07-04/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D07/D07-04/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/BoRvdb7c1oNzNixlR1HccOh6nlc",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D07-05": {
+      "old_status": "待开发",
+      "old_branch": "codex/aindy-d07-project-ui-20261203",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / cadd54e2-2f7d-4808-ba1b-fb4987a3c146\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D07/D07-05/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D07/D07-05/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D07/D07-05/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/Tv8CdpWVHoiNDDxwmXvcrkspnae",
+      "deps": [],
+      "phase_levels": [
+        0,
+        1,
+        2
+      ]
+    },
+    "D08-01": {
+      "old_status": "待开发",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-01/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-01/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D08/D08-01/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/P9SAd6tqOo0QPixYxj4c0DyqnJe",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D08-02": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-02/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-02/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D08/D08-02/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/Qdi6da3acohrWTx3vkEc7zChnud",
+      "deps": [
+        "D08-01"
+      ],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D08-03": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-03/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-03/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D08/D08-03/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/Tr5Rdvfnkoph4NxgrmacjbN6nWe",
+      "deps": [
+        "D08-01",
+        "D08-02"
+      ],
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D08-04": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-04/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-04/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D08/D08-04/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/FKoIdBu3toYZ2vxew0CcXSoqnYd",
+      "deps": [
+        "D08-01",
+        "D08-02"
+      ],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D08-05": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-05/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-05/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D08/D08-05/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/XTFNdAS9josx7CxYb2ycaIeTnnd",
+      "deps": [
+        "D08-01",
+        "D08-02"
+      ],
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D08-06": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-06/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-06/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D08/D08-06/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/FlUQdeG7JoUy3QxK05fcVeVFnqb",
+      "deps": [
+        "D08-01",
+        "D08-02"
+      ],
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D08-07": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-07/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D08/D08-07/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D08/D08-07/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/P8bLdlceGoJ9Nwx0CwRcwlGwnVg",
+      "deps": [
+        "D08-01",
+        "D08-02"
+      ],
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D09-01": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D09/D09-01/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/32db4406bf53e118280b7b7a14747e22f02b300d/docs/tasks/D09/D09-01/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D09/D09-01/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/P24DdH9f4oyH3MxRYufcuJUpnje",
+      "deps": [
+        "D08-01"
+      ],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D09-02": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/98364fdceb9d1ae76eed53df0218f7a4ab7c27b0/docs/tasks/D09/D09-02/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/98364fdceb9d1ae76eed53df0218f7a4ab7c27b0/docs/tasks/D09/D09-02/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D09/D09-02/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/QCdZdplUro4Kcdx7SYTcV35HnCb",
+      "deps": [
+        "D08-01"
+      ],
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D09-03": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/98364fdceb9d1ae76eed53df0218f7a4ab7c27b0/docs/tasks/D09/D09-03/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/98364fdceb9d1ae76eed53df0218f7a4ab7c27b0/docs/tasks/D09/D09-03/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D09/D09-03/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/U86fd3srGoepvDxsa2OcFkTfnxb",
+      "deps": [
+        "D08-01"
+      ],
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D09-04": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/98364fdceb9d1ae76eed53df0218f7a4ab7c27b0/docs/tasks/D09/D09-04/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/98364fdceb9d1ae76eed53df0218f7a4ab7c27b0/docs/tasks/D09/D09-04/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D09/D09-04/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/XleMd3jGwoyqB0xhglRcnX6nnXe",
+      "deps": [
+        "D08-01"
+      ],
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D09-05": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/98364fdceb9d1ae76eed53df0218f7a4ab7c27b0/docs/tasks/D09/D09-05/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/98364fdceb9d1ae76eed53df0218f7a4ab7c27b0/docs/tasks/D09/D09-05/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D09/D09-05/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/IuwkdYQD5otvrExb8occvc0KnVc",
+      "deps": [
+        "D08-01"
+      ],
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D10-01": {
+      "old_status": "待开发",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/98364fdceb9d1ae76eed53df0218f7a4ab7c27b0/docs/tasks/D10/D10-01/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/98364fdceb9d1ae76eed53df0218f7a4ab7c27b0/docs/tasks/D10/D10-01/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D10/D10-01/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/V5fYdyNaNoI1yyxLuSVcAYaLnVd",
+      "deps": [],
+      "phase_levels": [
+        0,
+        1,
+        2
+      ]
+    },
+    "D10-02": {
+      "old_status": "待开发",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D10/D10-02/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D10/D10-02/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D10/D10-02/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/KT8Ldtc4Ro0HtvxvXtGcqsthn9e",
+      "deps": [],
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D11-01": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D11/D11-01/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D11/D11-01/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D11/D11-01/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/GHkzd1W0zoeSpWxwPEZcwAQhnty",
+      "deps": [
+        "D02-01",
+        "D02-02"
+      ],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D11-02": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D11/D11-02/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D11/D11-02/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D11/D11-02/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/R4DbdmW8TovDdZxsCKWcTB9Incf",
+      "deps": [
+        "D02-01",
+        "D02-02",
+        "D11-01"
+      ],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D11-03": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D11/D11-03/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D11/D11-03/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D11/D11-03/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/LZTMdJ8sEodHFSxLJL3cnC7xnOg",
+      "deps": [
+        "D02-01",
+        "D02-02",
+        "D11-01"
+      ],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D12-01": {
+      "old_status": "待开发",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D12/D12-01/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D12/D12-01/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D12/D12-01/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/ZFhsdiPAZoiy6bxvvP0cmLjjnuB",
+      "deps": [],
+      "phase_levels": [
+        0,
+        1,
+        2
+      ]
+    },
+    "D12-02": {
+      "old_status": "已完成",
+      "old_branch": "codex/aindy-d12-goal-20261204",
+      "current_branch": "codex/aindy-d12-goal-20261204",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / 19c8e9b0-e5f1-496c-bd05-bf3decbf077c\nviplabserver12 / 审核 / 3f87ab0e-81d0-4182-aa90-aef5c4bdad3d",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/verify/aindy-live-20261204-SNDX2lTd/D12-swe",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/be2203c6d03c161e705c1633a65782a6275893bf/docs/tasks/D12/D12-02/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/be2203c6d03c161e705c1633a65782a6275893bf/docs/tasks/D12/D12-02/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/be2203c6d03c161e705c1633a65782a6275893bf/docs/tasks/D12/D12-02/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D12/D12-02/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/DtOuddIgpoGtQHxOVgucTaZVnwf",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D13-01": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D13/D13-01/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D13/D13-01/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D13/D13-01/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/XAZVdAaQRon1kaxw4wNc4zUanRh",
+      "deps": [
+        "D02-02"
+      ],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D13-02": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D13/D13-02/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D13/D13-02/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D13/D13-02/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/U4VXdhqBWo6U6Lx4FbXcXSPHn9Q",
+      "deps": [
+        "D02-02"
+      ],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D13-03": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D13/D13-03/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D13/D13-03/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D13/D13-03/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/THRldRFyQoad3QxIgfgcRduynCd",
+      "deps": [
+        "D02-02"
+      ],
+      "phase_levels": [
+        0,
+        1,
+        2
+      ]
+    },
+    "D13-04": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D13/D13-04/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D13/D13-04/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D13/D13-04/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/Q4fmdEIwfoxKUAxGFrrcMigZnAf",
+      "deps": [
+        "D02-02"
+      ],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D13-05": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D13/D13-05/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D13/D13-05/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D13/D13-05/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/KX32drm3IopT5yx1HH2cgBvWnEb",
+      "deps": [
+        "D02-02"
+      ],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D14-01": {
+      "old_status": "已完成",
+      "old_branch": "codex/aindy-d14-goal-20261204",
+      "current_branch": "codex/aindy-d14-goal-20261204",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / 67e3e755-65f9-4e74-b0fa-f0a44745f5df\nviplabserver12 / 审核 / 791d9bf8-dd12-4320-ac38-05da7852f56d",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/verify/aindy-live-20261204-SNDX2lTd/D14-swe",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/aced1b78a25aaab0c1c397c5e84cf4a39d49c68a/docs/tasks/D14/D14-01/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/aced1b78a25aaab0c1c397c5e84cf4a39d49c68a/docs/tasks/D14/D14-01/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/aced1b78a25aaab0c1c397c5e84cf4a39d49c68a/docs/tasks/D14/D14-01/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D14/D14-01/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/AoLad2gCEoreaNxXaQ1cIDdanUg",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D14-02": {
+      "old_status": "待开发",
+      "old_branch": "codex/aindy-d14-goal-20261204",
+      "current_branch": "codex/aindy-d14-goal-20261204",
+      "old_session": "待分配 / 产品经理 / 待分配\nviplabserver12 / 开发 / 67e3e755-65f9-4e74-b0fa-f0a44745f5df\nviplabserver12 / 审核 / 791d9bf8-dd12-4320-ac38-05da7852f56d",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/verify/aindy-live-20261204-SNDX2lTd/D14-swe",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/2bffa99a73f05436ac8060804818a444be24acf7/docs/tasks/D14/D14-02/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/2bffa99a73f05436ac8060804818a444be24acf7/docs/tasks/D14/D14-02/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D14/D14-02/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/IH22dPUxEohq29xpe6ncRe8nnzh",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D14-03": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D14/D14-03/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/8dcbbb9643727112fb363d64607edd7ce7110849/docs/tasks/D14/D14-03/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D14/D14-03/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/EG3GdWfkloITlsxwXWbcgIwEnKf",
+      "deps": [
+        "D14-02"
+      ],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D14-04": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D14/D14-04/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D14/D14-04/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D14/D14-04/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/N3ODdOYQZoPynixqPs9cifR8nEe",
+      "deps": [
+        "D14-03"
+      ],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D14-05": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D14/D14-05/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D14/D14-05/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D14/D14-05/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/G3LrdRj2soaszExtZ4HcPw7qnBl",
+      "deps": [
+        "D14-03"
+      ],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D15-01": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D15/D15-01/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D15/D15-01/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D15/D15-01/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/YFaVdqGWdoAFsyxLhLncsvV8nMk",
+      "deps": [
+        "D02-02",
+        "D14-03"
+      ],
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D15-02": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D15/D15-02/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/4140a68b18f31541afda969c9f8f5e2360a3d9c1/docs/tasks/D15/D15-02/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D15/D15-02/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/MRvUd5tpbocFGyxaNmrcpta5n4g",
+      "deps": [
+        "D02-02",
+        "D14-03"
+      ],
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D15-03": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D15/D15-03/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D15/D15-03/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D15/D15-03/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/HajudlZnGoe6YXxjogycRZv1nyg",
+      "deps": [
+        "D02-02",
+        "D14-03"
+      ],
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D15-04": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D15/D15-04/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D15/D15-04/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D15/D15-04/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/KFkrdFQwLo3SsBxfj03cmXE6nwh",
+      "deps": [
+        "D02-02",
+        "D14-03"
+      ],
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D16-01": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D16/D16-01/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D16/D16-01/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D16/D16-01/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/WoYvdkTaEoZa2gxdkFncpZOHnnQ",
+      "deps": [
+        "D08-01",
+        "D14-03"
+      ],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D16-02": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D16/D16-02/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D16/D16-02/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D16/D16-02/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/OO7DdeuoZo7Jwmx7uA1cvGsUnHc",
+      "deps": [
+        "D08-01",
+        "D14-03",
+        "D16-01"
+      ],
+      "phase_levels": [
+        0,
+        1
+      ]
+    },
+    "D16-03": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D16/D16-03/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D16/D16-03/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D16/D16-03/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/I89AdfJ24oyOgHx5nkOcdxE1nNh",
+      "deps": [
+        "D08-01",
+        "D14-03",
+        "D16-01"
+      ],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D17-01": {
+      "old_status": "阻塞中",
+      "old_branch": "",
+      "current_branch": "",
+      "old_session": "待分配 / 产品经理 / 待分配\n待分配 / 开发 / 待分配\n待分配 / 审核 / 待分配",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D17/D17-01/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/f6523fb894428728b8b833c5fafb4175968f2af8/docs/tasks/D17/D17-01/PROGRESS.md",
+      "old_report": "",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D17/D17-01/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/BfbMd5X8MorazVxx4xXcnabtnIc",
+      "deps": [
+        "D11-01",
+        "D14-03"
+      ],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D18-01": {
+      "old_status": "已完成",
+      "old_branch": "selfhost",
+      "current_branch": "selfhost",
+      "old_session": "待分配 / 产品经理 / 待分配\n历史记录未载明 / 开发 / 历史记录未载明\n历史记录未载明 / 审核 / 历史记录未载明",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-01/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-01/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-01/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D18/D18-01/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/X2yyd6pkZowcLax1QnnczGpdndd",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D18-02": {
+      "old_status": "已完成",
+      "old_branch": "selfhost",
+      "current_branch": "selfhost",
+      "old_session": "待分配 / 产品经理 / 待分配\n历史记录未载明 / 开发 / 历史记录未载明\n历史记录未载明 / 审核 / 历史记录未载明",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-02/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-02/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-02/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D18/D18-02/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/IZWddtGbTosfGjxikmscMq1fn7b",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D18-03": {
+      "old_status": "已完成",
+      "old_branch": "selfhost",
+      "current_branch": "selfhost",
+      "old_session": "待分配 / 产品经理 / 待分配\n历史记录未载明 / 开发 / 历史记录未载明\n历史记录未载明 / 审核 / 历史记录未载明",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-03/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-03/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-03/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D18/D18-03/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/LifpdzxvToE5kZxHJmMc1lcGnfb",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D18-04": {
+      "old_status": "已完成",
+      "old_branch": "selfhost",
+      "current_branch": "selfhost",
+      "old_session": "待分配 / 产品经理 / 待分配\n历史记录未载明 / 开发 / 历史记录未载明\n历史记录未载明 / 审核 / 历史记录未载明",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-04/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-04/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-04/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D18/D18-04/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/N0vdd2Ffno8R2IxZB7LcIa5Tnse",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D18-05": {
+      "old_status": "已完成",
+      "old_branch": "selfhost",
+      "current_branch": "selfhost",
+      "old_session": "待分配 / 产品经理 / 待分配\n历史记录未载明 / 开发 / 历史记录未载明\n历史记录未载明 / 审核 / 历史记录未载明",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-05/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-05/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-05/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D18/D18-05/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/T4ShdPsezo8bugxJ5hOced0cnye",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D18-06": {
+      "old_status": "已完成",
+      "old_branch": "selfhost",
+      "current_branch": "selfhost",
+      "old_session": "待分配 / 产品经理 / 待分配\n历史记录未载明 / 开发 / 历史记录未载明\n历史记录未载明 / 审核 / 历史记录未载明",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-06/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-06/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-06/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D18/D18-06/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/VtyJd1El3oWdLzxNp5ScACQinpf",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D18-07": {
+      "old_status": "已完成",
+      "old_branch": "selfhost",
+      "current_branch": "selfhost",
+      "old_session": "待分配 / 产品经理 / 待分配\n历史记录未载明 / 开发 / 历史记录未载明\n历史记录未载明 / 审核 / 历史记录未载明",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-07/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-07/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-07/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D18/D18-07/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/FVv5dY7mZoYPThxpxC3cugEInkY",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D18-08": {
+      "old_status": "已完成",
+      "old_branch": "selfhost",
+      "current_branch": "selfhost",
+      "old_session": "待分配 / 产品经理 / 待分配\n历史记录未载明 / 开发 / 历史记录未载明\n历史记录未载明 / 审核 / 历史记录未载明",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-08/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-08/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-08/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D18/D18-08/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/Dm5idXUTSoxUCyx5A1IcIfCdndc",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D18-09": {
+      "old_status": "已完成",
+      "old_branch": "selfhost",
+      "current_branch": "selfhost",
+      "old_session": "待分配 / 产品经理 / 待分配\n历史记录未载明 / 开发 / 历史记录未载明\n历史记录未载明 / 审核 / 历史记录未载明",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-09/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-09/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-09/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D18/D18-09/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/OWQmdIsABo8gi0xBiTlcuZ3Vnad",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D18-10": {
+      "old_status": "已完成",
+      "old_branch": "selfhost",
+      "current_branch": "selfhost",
+      "old_session": "待分配 / 产品经理 / 待分配\n历史记录未载明 / 开发 / 历史记录未载明\n历史记录未载明 / 审核 / 历史记录未载明",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-10/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-10/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-10/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D18/D18-10/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/MFi3dgB7DoQpcgxBPVAckEkBnwh",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D18-11": {
+      "old_status": "已完成",
+      "old_branch": "selfhost",
+      "current_branch": "selfhost",
+      "old_session": "待分配 / 产品经理 / 待分配\n历史记录未载明 / 开发 / 历史记录未载明\n历史记录未载明 / 审核 / 历史记录未载明",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-11/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-11/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-11/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D18/D18-11/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/We3Wd7ZDRopt2mxN5uJcNEannle",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D18-12": {
+      "old_status": "已完成",
+      "old_branch": "selfhost",
+      "current_branch": "selfhost",
+      "old_session": "待分配 / 产品经理 / 待分配\n历史记录未载明 / 开发 / 历史记录未载明\n历史记录未载明 / 审核 / 历史记录未载明",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-12/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-12/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-12/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D18/D18-12/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/BL4udNUD7oOU7ax8Mp9cTS4Nntc",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    },
+    "D18-13": {
+      "old_status": "已完成",
+      "old_branch": "selfhost",
+      "current_branch": "selfhost",
+      "old_session": "待分配 / 产品经理 / 待分配\n历史记录未载明 / 开发 / 历史记录未载明\n历史记录未载明 / 审核 / 历史记录未载明",
+      "repo": "GitHub: https://github.com/sherkevin/cindy-selfhost\nVIP: /media/data3/dengkw/projects/cindy-selfhost-work/aindy-integration-20261201",
+      "old_prd": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-13/PRD.md",
+      "old_progress": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-13/PROGRESS.md",
+      "old_report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-13/ACCEPTANCE.md",
+      "new_prd": "https://github.com/sherkevin/cindy-selfhost/blob/d6c618246d540f50773d1fcf02c6b3ee52dbe095/docs/tasks/D18/D18-13/PRD.md",
+      "online_progress": "https://ucnik4pxez5h.feishu.cn/docx/D6U9d5sPQoCiDgxXYHzc4RE9nJb",
+      "deps": [],
+      "phase_levels": [
+        0
+      ]
+    }
+  },
+  "milestones": {
+    "D01-01": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D01/D01-01/ACCEPTANCE.md",
+        "additional_report": "https://github.com/sherkevin/cindy-selfhost/blob/5b3a617cf8c4a2936a52667523f67594264455b0/selfhost/docs/task-management-v1.1/acceptance/D01-01.md",
+        "formal_ancestor": "e411f7aefc9d5f4860a86d52513a494f954f388c",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "A01",
+        "matrix_status": "局部"
+      }
+    },
+    "D02-04": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D02/D02-04/ACCEPTANCE.md",
+        "additional_report": "https://github.com/sherkevin/cindy-selfhost/blob/5b3a617cf8c4a2936a52667523f67594264455b0/selfhost/docs/task-management-v1.1/acceptance/D02-04.md",
+        "formal_ancestor": "59783c589b6ccdf2b2ad8ffc7347c40cb49c7d55",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "S03",
+        "matrix_status": "局部"
+      }
+    },
+    "D03-05": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-05/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "M08",
+        "matrix_status": "已验"
+      }
+    },
+    "D03-06": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D03/D03-06/ACCEPTANCE.md",
+        "additional_report": "https://github.com/sherkevin/cindy-selfhost/blob/5b3a617cf8c4a2936a52667523f67594264455b0/selfhost/docs/task-management-v1.1/acceptance/D03-06.md",
+        "formal_ancestor": "b23753b134d34e1fbeee8105afbe248b1011d3f4",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "S08",
+        "matrix_status": "局部"
+      }
+    },
+    "D04-01": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D04/D04-01/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "S10",
+        "matrix_status": "已验"
+      }
+    },
+    "D04-02": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D04/D04-02/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "S09",
+        "matrix_status": "已验"
+      }
+    },
+    "D05-01": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D05/D05-01/ACCEPTANCE.md",
+        "additional_report": "https://github.com/sherkevin/cindy-selfhost/blob/5b3a617cf8c4a2936a52667523f67594264455b0/selfhost/docs/task-management-v1.1/acceptance/D05-01.md",
+        "formal_ancestor": "090338559b7ac6cfce107496feb91398fcea1958",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "N06",
+        "matrix_status": "局部"
+      }
+    },
+    "D06-01": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/fccdc801345faee1a529d473d6308c868351ee7e/docs/tasks/D06/D06-01/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "afab3e2711f2c06462068f23535c6563703bb988",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "A05",
+        "matrix_status": "已验"
+      }
+    },
+    "D07-01": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-01/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "S01",
+        "matrix_status": "已验"
+      }
+    },
+    "D07-02": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-02/ACCEPTANCE.md",
+        "additional_report": "https://github.com/sherkevin/cindy-selfhost/blob/5b3a617cf8c4a2936a52667523f67594264455b0/selfhost/docs/task-management-v1.1/acceptance/D07-02.md",
+        "formal_ancestor": "7d19c9656470180395ebcb6a3502e430bc4b663a",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "S02",
+        "matrix_status": "局部"
+      }
+    },
+    "D07-03": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D07/D07-03/ACCEPTANCE.md",
+        "additional_report": "https://github.com/sherkevin/cindy-selfhost/blob/5b3a617cf8c4a2936a52667523f67594264455b0/selfhost/docs/task-management-v1.1/acceptance/D07-03.md",
+        "formal_ancestor": "57229d01864d45567ae3bdca0bb8f07159b79d6e",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "C04",
+        "matrix_status": "局部"
+      }
+    },
+    "D12-02": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/be2203c6d03c161e705c1633a65782a6275893bf/docs/tasks/D12/D12-02/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "e1f5507785a7c8970b8be776b90696e9f759708b",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "M07",
+        "matrix_status": "未验"
+      }
+    },
+    "D14-01": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/aced1b78a25aaab0c1c397c5e84cf4a39d49c68a/docs/tasks/D14/D14-01/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "T05",
+        "matrix_status": "未验"
+      }
+    },
+    "D18-01": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-01/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "A02",
+        "matrix_status": "已验"
+      }
+    },
+    "D18-02": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-02/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "A06",
+        "matrix_status": "已验"
+      }
+    },
+    "D18-03": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-03/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "C01",
+        "matrix_status": "已验"
+      }
+    },
+    "D18-04": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-04/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "C02",
+        "matrix_status": "已验"
+      }
+    },
+    "D18-05": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-05/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "C03",
+        "matrix_status": "已验"
+      }
+    },
+    "D18-06": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-06/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "C05",
+        "matrix_status": "已验"
+      }
+    },
+    "D18-07": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-07/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "C06",
+        "matrix_status": "已验"
+      }
+    },
+    "D18-08": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-08/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "C08",
+        "matrix_status": "已验"
+      }
+    },
+    "D18-09": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-09/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "S04",
+        "matrix_status": "已验"
+      }
+    },
+    "D18-10": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-10/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "S07",
+        "matrix_status": "已验"
+      }
+    },
+    "D18-11": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-11/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "N10",
+        "matrix_status": "已验"
+      }
+    },
+    "D18-12": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-12/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "U03",
+        "matrix_status": "已验"
+      }
+    },
+    "D18-13": {
+      "P0": {
+        "source": "existing acceptance rechecked, not new test",
+        "report": "https://github.com/sherkevin/cindy-selfhost/blob/25f5b931d8f2fb5056fe5fa0261adce10f48b35b/docs/tasks/D18/D18-13/ACCEPTANCE.md",
+        "additional_report": "",
+        "formal_ancestor": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "formal_head": "bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5",
+        "matrix_id": "N09",
+        "matrix_status": "已验"
+      }
+    }
+  },
+  "activation_ready": false
+}

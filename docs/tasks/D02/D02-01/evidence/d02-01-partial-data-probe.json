@@ -1,0 +1,35 @@
+{
+  "candidate": "bf8d9686de575d5aacdab22b366040b83f6f317a",
+  "created": {
+    "id": "db46d78e-a6af-4179-9a12-ba64454649af",
+    "name": "B01 Partner"
+  },
+  "renamedAvatar": {
+    "id": "db46d78e-a6af-4179-9a12-ba64454649af",
+    "name": "B01 Partner Renamed",
+    "avatarPrefix": "data:image/png;base64,iVBORw0K"
+  },
+  "duplicateImportSameActor": true,
+  "role": {
+    "before": "member",
+    "after": "admin"
+  },
+  "archiveRestore": {
+    "sameId": true,
+    "disabledAfterArchive": true,
+    "statusAfterRestore": "active",
+    "namePreserved": true,
+    "avatarPreserved": true,
+    "membershipPreserved": true
+  },
+  "avatarRejections": [
+    "svg",
+    "oversize",
+    "markup"
+  ],
+  "secondAccount": {
+    "listedBots": 0,
+    "update": "ACTOR_NOT_OWNED"
+  },
+  "note": "Partial data-layer probe; no HTTP or original-Web UI is claimed."
+}

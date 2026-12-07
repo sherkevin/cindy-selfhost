@@ -1,0 +1,26 @@
+{
+  "candidate": "bf8d9686de575d5aacdab22b366040b83f6f317a",
+  "created": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "name": "B01 Partner",
+    "avatarPrefix": "data:image/png;base64,iVBORw0K"
+  },
+  "renamedAvatarPreserved": true,
+  "jpegSniffedAs": "data:image/jpeg;base64,",
+  "archiveRestore": {
+    "archived": "archived",
+    "restored": "active",
+    "sameId": true
+  },
+  "presetAvatar": "cindy://avatar/preset/dog",
+  "import": {
+    "sameActor": true,
+    "duplicateFlag": true,
+    "statusLookup": true
+  },
+  "secondAccount": {
+    "listed": 0,
+    "update": "NOT_FOUND"
+  },
+  "note": "Partial Host-adapter probe against a mock Chat Server; no real HTTP/UI is claimed."
+}

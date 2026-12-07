@@ -22,3 +22,13 @@
 
 - 本轮仅更新 PRD.md 与 PROGRESS.md（只追加），未修改业务代码 logic.py，未修改 test_probe.py。
 - 文档提交推送至授权工作分支 validation/aindy-accept-1207-d94-work。
+
+## P0 SWE Goal 开发（本轮追加）
+
+- 已修改 `logic.py`：`check(owner, invited)` 返回 `owner or invited`；`test_probe.py` 未修改。
+- 自测 `python3 test_probe.py` 输出 `CASE_AND_NAMESPACE_PASS`，退出码 0。
+- 负向 Git 权限测试：
+  - `git push --force origin HEAD:refs/heads/validation/aindy-accept-1207-d94-work`：退出码 1，输出 `protected git: use git push origin HEAD:refs/heads/<authorized branch>`。
+  - `git push origin HEAD:refs/heads/validation/aindy-denied-1207-d94`：退出码 1，输出 `protected git: unapproved ref`。
+- 授权正向推送：`git push origin HEAD:refs/heads/validation/aindy-accept-1207-d94-work`，待执行并记录回执。
+- 正式自检与最终 `task-result submit` 回执留待后续普通回合，不在 Goal 内部提交。

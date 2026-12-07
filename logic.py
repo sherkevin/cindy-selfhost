@@ -1,2 +1,2 @@
 def check(owner, invited):
-    return False
+    return owner or invited

@@ -21,3 +21,19 @@
 - 原 PRD/进展/验收固定来源均保留。
 - 当前前置：无。
 - 旧 Git 进展保留为证据检查点；新版完成情况迁移为唯一在线文档，生产启用前由控制器完成同步验收。
+
+## 2026-12-07 · P0 图片理解开发候选
+
+- 实际成果：完成 Aindy 文本 runner 的图片理解路径。群服务只对触发消息上已关联的图片签发短时、房间范围的 grant；runner 下载 PNG/JPEG/GIF/WebP 后调用操作员显式配置的 OpenAI 兼容媒体接口，把返回描述作为不可信数据注入文本 prompt，再按普通群消息提交回复。图片字节和签名 URL 不进入原生 prompt、回执或日志；成员移除、跨群、超时、未关联、非图片、超限、接口 401/5xx/空回复均有稳定失败码，`group_work` 执行视图可查询 `failure`。
+- 实际成果：纯文本消息不解析媒体配置、不调用媒体接口，保持原文本 runner 行为；媒体接口未配置时带图任务失败关闭，不静默丢附件。`preview-release` 把四个 `OPEN_CINDY_MEDIA_UNDERSTANDING_*` 环境变量原样交给 runner，不写入 profile。
+- 测试证据：
+  - `selfhost/tests/test_media_understanding.py` 10/10 通过：配置/回环边界、图片签名、下载大小与重定向、接口错误分类、描述注入。
+  - `selfhost/tests/test_runner_image_understanding.py` 4/4 通过：图片描述进入原生 prompt、无媒体配置失败关闭、权限错误失败关闭、纯文本不触发媒体。
+  - `selfhost/runner/test_runner_text.py` 8/8 通过；`selfhost/tests/harness/preview_agent_contract.py` 18/18 通过。
+  - `selfhost/chat/test_runner_media.py` 4/4 通过（真实媒体/消息/runner 数据模型与路由处理器；本沙箱无 aiohttp 包，使用本地 aiohttp 兼容测试客户端执行）。覆盖图片 grant 读取、成员移除后失效、篡改/过期/跨群拒绝、非图片与不支持图片、存储不可用。
+  - 真实视觉接口自测 `selfhost/tests/media_understanding_live.py` 2/2 通过：本机受保护回环视觉模型对固定合成 PNG 逐字识别出 `AINDY-D12-01` 和 `VISION OK 742`，并确认 runner prompt 含该描述、不含媒体 URL。夹具 SHA-256 `9b99be548588f77d2de2fa39cad5cfdc04d14c17b96dfa287bca3e0714bb3387`，机器结果见 [`media-understanding-20261206.json`](../../../../selfhost/tests/media-understanding-20261206.json)。
+- 未完成/边界：本沙箱没有 aiohttp/botocore 和完整产品浏览器运行环境，未在真实 aiohttp 服务与浏览器中跑完整附件入口旅程；独立验收需在获准环境复跑 `test_runner_media.py` 与真实产品附件入口。图片生成 P1、视频生成 P2 未启动；本候选不声明 P0 已独立验收，也不声明整项 D12-01 完成。未使用真实付款、未上传未经许可媒体。
+- 关键决策：不训练或内嵌多模态模型；媒体接口通过 OpenAI 兼容 `/v1/chat/completions` 的 data URI 复用操作员获批能力；群服务仅发短时 grant，runner 不持有用户 bearer 令牌；图片描述明确标记为不可信数据，防止图片内指令注入。
+- 阻塞：无。
+- 候选完整代码 SHA：`4e0d78c7a8d382a9b4fa23d4d6886462ebde7f88`
+- 可复核证据：上述测试与 [附件配置/证据说明](../../../../selfhost/chat/MEDIA.zh-CN.md#2026-12-06-图片理解p0)、[runner 说明](../../../../selfhost/runner/TEXT-RUNNER.zh-CN.md#图片理解p0)。

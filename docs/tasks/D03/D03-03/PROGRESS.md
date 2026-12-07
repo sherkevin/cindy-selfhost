@@ -21,3 +21,12 @@
 - 原 PRD/进展/验收固定来源均保留。
 - 当前前置：无。
 - 旧 Git 进展保留为证据检查点；新版完成情况迁移为唯一在线文档，生产启用前由控制器完成同步验收。
+
+## 2026-12-06 · P0 开发前环境核实与阻塞
+
+- **状态：P0 待澄清（Magpie、真实本地端点与产品入口均未就绪）**。本轮没有开始可交付的真实本地模型接入开发，没有提交 review_candidate。
+- **实际核实**：`command -v magpie`、`ollama`、`vllm`、`llama-server`、`lm-studio` 均为空；文件系统未找到 magpie 实现或 Python 模块。`MAGPIE_URL`、`MAGPIE_TOKEN`、`MAGPIE_HOME`、`OLLAMA_HOST`、`OLLAMA_BASE_URL`、`VLLM_API_BASE`、`LOCAL_MODEL_URL` 均未设置。`127.0.0.1:11434`、`127.0.0.1:1234`、`127.0.0.1:3425` 的 `/v1/models` 均连接被拒；`github.com` DNS 解析失败。
+- **基线自检**：`selfhost/tests/model_preview_local_models.py` 38/38 通过；覆盖显式 loopback 配置、发现/快照/stale、精确选择、重选与探针错误分类。全部使用合成 loopback，不包含真实本地模型推理；不将结果计为 P0 通过。
+- **已有成果**：受控发现与重选契约测试保留；`LOCAL-MODELS.zh-CN.md` 明确当前机器没有本地运行时。`ACCEPTANCE.md` 已补记“无历史验收文档”，避免把受控测试误作真实验收。
+- **未计为通过**：现有 `local_models.py` 使用 Aindy 自己的 loopback `GET /v1/models`/OpenAI chat 契约，未调用 Magpie 的供应商配置、模型目录或健康检查接口。preview Web/Host 未发现本地模型发现/选择页面或路由，不能证明正常产品入口已接通。
+- **待决事项**：提供/授权 Magpie 实际版本、路径与接口方式；提供真实可用与不可用本地端点各一及获准测试配置；确认“本地模型选择器”的具体产品入口和 `ACCEPTANCE.md` 缺失的历史证据引用。条件齐备后按原判据补齐真实发现、选择、调用、不可用错误/重选、正反例、必要回归和正式合入证据。

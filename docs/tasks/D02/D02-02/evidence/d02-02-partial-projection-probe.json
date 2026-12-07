@@ -1,0 +1,12 @@
+{
+  "candidate": "9dd55712471ceb7e8a9986215ae1999388acc8e5",
+  "source": "apps/web/shim.js CAPABILITY_NOTICE_TEXT + projectCapabilityNotices",
+  "cases": {
+    "deniedTextMapsTo": "GROUP_AUTHORIZATION_REQUIRED",
+    "unavailableTextMapsTo": "GROUP_AUTHORIZATION_UNAVAILABLE",
+    "humanAuthorIgnored": true,
+    "deletedIgnored": true,
+    "ordinaryIgnored": true
+  },
+  "note": "Extracted-function probe only; it does not render the original BotGroupCapabilityNotice card."
+}

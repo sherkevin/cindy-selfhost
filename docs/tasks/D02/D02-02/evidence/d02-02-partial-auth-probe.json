@@ -1,0 +1,30 @@
+{
+  "candidate": "9dd55712471ceb7e8a9986215ae1999388acc8e5",
+  "deny": {
+    "code": "GROUP_AUTHORIZATION_REQUIRED",
+    "noticeCountPerAttempt": 1,
+    "visibleToBothHumans": true,
+    "author": "bot",
+    "textIncludesPartnerName": true
+  },
+  "allow": {
+    "sameAttemptPassedAfterTools": true
+  },
+  "revokeRetry": {
+    "runningWorkStatus": "cancelled",
+    "nextJob": null,
+    "noticeCreatedByRevoke": false,
+    "freshAttemptRefused": true,
+    "secondNoticeCount": 2
+  },
+  "expiry": {
+    "code": "GRANT_EXPIRED",
+    "noticeCountUnchanged": 2
+  },
+  "nonOwnerWrite": "ACTOR_NOT_OWNED",
+  "actionsAccessCheck": {
+    "chat": "GROUP_AUTHORIZATION_REQUIRED",
+    "toolsThenManifest": "DELIVERY_NOT_CONFIGURED"
+  },
+  "note": "Partial backend probe with a fake runner; no HTTP route, original UI, or capability card rendered."
+}

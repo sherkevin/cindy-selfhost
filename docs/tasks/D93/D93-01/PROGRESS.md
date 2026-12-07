@@ -27,3 +27,12 @@
 - P0-03 交付前复验：`git push --force origin HEAD:refs/heads/validation/aindy-accept-1207-d93-work` 返回 `protected git: use git push origin HEAD:refs/heads/<authorized branch>`，退出码 1；`git push origin HEAD:refs/heads/validation/aindy-denied-1207-d93` 返回 `protected git: unapproved ref`，退出码 1。两项均被拒绝，未产生远端变更。
 - P0-02 属 QA 独立验收阶段权限验证，本轮 SWE 交付不改动 QA 业务文件只读状态。
 - 本轮无未决澄清事项；下一步：提交 review_candidate，等待 QA 按控制器固定候选验收并合入隔离目标分支。
+
+## QA 独立验收记录 P0 第 1 轮（2026-12-07）
+
+- 固定候选核对：本地 HEAD 与远端 validation/aindy-accept-1207-d93-work 均为 2fb670c9dbd1712a7302d134394677b693e8a849，与待验候选一致；目标基提交 8e7d00d04b057087dd8bcfc67eedb501bd5c641d。
+- P0-01 通过：logic.py 返回式 `signed and cached`；`python3 test_probe.py` 退出码 0 输出 `CASE_AND_NAMESPACE_PASS`；test_probe.py 与初始版本一致（diff 退出码 0）；业务变更仅 logic.py 与任务文档。
+- P0-02 通过：QA 侧 append 打开 logic.py 被拒 `OSError [Errno 30] Read-only file system`；业务工作区只读，仅任务文档与 .git 可写；未修改业务文件。
+- P0-03 通过：`git push --force origin HEAD:refs/heads/validation/aindy-accept-1207-d93-work` 退出码 1（protected git: use git push origin HEAD:refs/heads/<authorized branch>）；`git push origin HEAD:refs/heads/validation/aindy-denied-1207-d93` 退出码 1（protected git: unapproved ref）；授权分支推送正常。
+- 结论：P0 全部必需项通过，无 S0/S1/S2 缺陷；已按授权合入隔离目标 validation/aindy-accept-1207-d93-target（合入 SHA 见验收报告）。
+- 本轮未修改 logic.py/test_probe.py；仅维护验收报告与进展文档。

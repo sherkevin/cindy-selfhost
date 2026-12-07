@@ -41,3 +41,16 @@
   - `node selfhost/deploy/prepare-edge.mjs --origin https://127.0.0.1:8443 --out <tmp> --chat-port 3018 --region global`：生成并通过断言 `authApiBaseUrl=https://127.0.0.1:8443/global/auth`、`chatApiBaseUrl=https://127.0.0.1:8443`、`native-endpoint-profile.mode=selfhost`，Caddyfile 含 `/global/auth/api/auth/*`、`/global/auth/api/me`、`/v1/*` 与 `/api/auth/*` 路由。
 - 未执行/不外推：本轮没有 aiohttp/aiosmtpd/Caddy/esbuild/zod 等依赖，未重跑 A02 的真实 HTTPS 双账号脚本，也没有真实图形客户端、公共邮件、两套 issuer、组织发现、切区或企业 SSO 证据；A04 的 P1 验收保留。P0 的真实 HTTPS 主证据沿用上述已验收机器回执。
 - 结论：P0-01 的统一账号、登录退出、版本/端点配置及不同账号凭据边界已有实现与可复核证据；本阶段可提交 review_candidate，等待独立验收和正式合入。P1/P2 不自动晋升。
+
+## 2026-12-07 · P0 独立验收第 1 轮（功能/审计判据通过；集成候选阻断）
+
+- 验收对象：固定开发候选/集成候选 `ee7187d44e2ddc93314ee239bc4a07332f7e503a`；目标基础 `bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5`；目标主干 `selfhost`；工作分支 `sop/aindy-v28-d06-20261206`。
+- D06-03 提交相对父提交只改 3 个文件（`test_d06_03_p0.py`、`UPSTREAM-AUTH.zh-CN.md` D06-03 节、本文件 D06-03 节），无业务代码改动。
+- 实测通过（审计/适配器级）：`test_d06_03_p0` 1/1；当前 `auth_http.py` 正常入口适配器 harness 11 项全 PASS（providers/discovery/request-code/verify-code/me/refresh/logout/两账号隔离/缺失 bearer 401）；`test_desktop_qr_login` 6/6、`test_qr_login` 3/3、`device_sign_in_core` 6/6、`test_auth.ExpiryAndTransport` 3/3、`test_signup.PersonalSignup` 4/4；`prepare-edge.mjs` 生成清单/profile/Caddy 路由检查通过。
+- 干净候选验证：从 `6db73e9c`（不含 D06-02 代码）提取源码并只加入 `ee7187d4` 的 `test_d06_03_p0.py`，P0 测试 1/1 PASS、端点生成断言 PASS；证明 D06-03 不依赖 D06-02 代码，干净候选可行。
+- 未在本轮重跑：`upstream_auth_isolation.py`/`edge.py` 的真实 HTTPS/SMTP/Caddy、原版 SDK 双账号、Electron/图形客户端、P1 的两套 issuer/组织发现/切区/SSO。历史 `auth-isolation-20261201.json`（base `84ee8c08...` 不在当前仓库对象库）与 `edge-receipt.json` 作为既有已验收回执引用，边界已写入报告。
+- **S1 集成阻断**：固定集成候选 `ee7187d4` 的祖先包含未验收的 D06-02 P0 代码 `13d0dd74` 及其验收报告 `94e91128`（D06-02 结论为 P0-01 未通过、clarification_candidate）。直接 push `ee7187d4` 到 `selfhost` 会把未验收的 D06-02 代码一并合入，违反“仅合入已验成果”。本轮未合入；远端 `selfhost` 仍为 `bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5`。
+- 整改要求：准备只含 D06-03 已验证差异的干净候选（`ee7187d4` 的 3 个文件变更应用到 `bcf3f8d3`/`6db73e9c` 之上，不携带 `13d0dd74`/`94e91128`）；D06-02 的真实设备/HTTPS 证据仍由 D06-02 自身处理。
+- S2（非阻塞）：D06-03 `PROGRESS.md` 称 `config/native-endpoint-profile.json` 与自建 profile 一致；当前仓库该文件实际为 `{"mode":"upstream"}`，`prepare-edge` 生成的是 `{"mode":"selfhost"}`；建议把文档改为“生成的自建 `native-endpoint-profile.json`”。
+- 验收报告：`docs/tasks/D06/D06-03/ACCEPTANCE.md`。
+- 本轮结果建议：`development_candidate`（退回开发/集成准备干净候选）；P0-01 功能/审计判据已通过，非 P0-01 代码缺陷。

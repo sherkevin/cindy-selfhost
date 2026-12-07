@@ -15,6 +15,7 @@
 ### 1. 待澄清事项
 
 - 沿用原已确认范围；无新增未决事项。常规技术核实由工程师负责；必要外部条件失效则按 SOP 退回澄清。
+- 2026-12-06 开发前环境核实｜当前隔离执行环境没有 `magpie` 实际 CLI（`command -v magpie` 为空，文件系统未找到 magpie 实现或包），`MAGPIE_URL`、`MAGPIE_TOKEN`、`MAGPIE_HOME` 均未设置。没有两家实际获准测试供应商的调用配置：`ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`、`ANTHROPIC_API_KEY`、`DEEPSEEK_API_KEY`、`OPENAI_API_KEY` 均未设置。外网不可用：`github.com` DNS 解析失败。现有 `selfhost/models/model_groups.py` 是显式模型组的受控子集，使用 loopback `GET /v1/models` 和合成 quota 文件，不调用 Magpie 的模型组、路由、配额、用量接口；其 50/50 自动测试通过，但同一会话切换证据只覆盖同一已批准供应商，不是原始双供应商验收。另 `ACCEPTANCE.md` 没有历史文档。因此本轮无法按“第一来源耗尽后切换，原任务续跑，计费与强度设置可核对”完成真实双供应商验收。需要提供或授权 Magpie 实际版本/路径及模型组/路由/配额/用量接口、两家实际获准测试供应商及受控余量/故障条件，并确认历史证据边界。
 
 ### 2. 需求描述
 

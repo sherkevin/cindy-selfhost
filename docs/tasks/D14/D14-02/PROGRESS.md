@@ -46,3 +46,4 @@
 - 实际结果：受保护 git 拒绝，输出 `protected git: integration approval not recorded; keep review pending`（退出码 1）；未发生远端主干变更，未产生可核实的合入 SHA。
 - 处置：不重试、不强推、不绕过审批；按规范保持待验收，等待集成审批记录后重新执行合入。实际合入状态与后续回归将在下一轮追加。
 - 本轮结果：`review`（必需验收项通过，正式合入未完成/未核实）。
+- 报告提交：`6decd9deaf17a39634fca8a776cbb582ea4bfd7f`（P0 第 1 轮验收报告与证据；待验候选 `8066a5e5fbfb2843d731486003924147ba11b5f8`；合入提交未产生）。

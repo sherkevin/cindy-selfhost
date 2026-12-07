@@ -1,0 +1,24 @@
+===== MUTATION version_gate =====
+Error: [GHOST_FILE_INVALID] The packaged Plugin identity changed
+    at async Object.fn (/tmp/d14-verify/mut-src/apps/desktop/src/main/plugin-market/__tests__/lifecycle.test.harness.mts:399:7)
+    at async file:///tmp/d14-verify/harness/run.mjs:165:7
+SUMMARY tests=2 pass=1 fail=1 wallMs=743
+===== MUTATION uninstall_secrets =====
+
+    at Object.fn (/tmp/d14-verify/mut-src/apps/desktop/src/main/plugin-market/__tests__/lifecycle.test.harness.mts:472:14)
+    at async file:///tmp/d14-verify/harness/run.mjs:165:7
+SUMMARY tests=2 pass=1 fail=1 wallMs=730
+===== MUTATION consent_always_prompt =====
+
+    at Object.fn (/tmp/d14-verify/mut-src/apps/desktop/src/main/plugin-market/__tests__/lifecycle.test.harness.mts:415:14)
+    at async file:///tmp/d14-verify/harness/run.mjs:165:7
+SUMMARY tests=2 pass=1 fail=1 wallMs=710
+===== MUTATION ledger_tombstone =====
+
+    at Object.fn (/tmp/d14-verify/mut-src/apps/desktop/src/main/plugin-market/__tests__/lifecycle.test.harness.mts:484:14)
+    at async file:///tmp/d14-verify/harness/run.mjs:165:7
+SUMMARY tests=2 pass=1 fail=1 wallMs=714
+===== CONTROL AFTER RESTORE =====
+PASS blocks a permission-expanding upgrade when the user declines and records no new grant (3ms)
+PASS keeps version and credential lifecycle intact across the whole chain (49ms)
+SUMMARY tests=2 pass=2 fail=0 wallMs=717

@@ -80,3 +80,82 @@ Web 同源媒体代理不采用上传者声明的 `type` 生成响应头：仅 `
 关联完成后、返回任何成功或旧 taskId 之前会再次复核目标成员资格；最后一次 link 返回后发生的撤权
 返回 `TARGET_REVOKED`，不会把旧任务视为成功。合成反例通过真实群成员移除和 SQLite/SeaweedFS 导入运行，
 并断言已关联媒体都有消息引用。
+
+## 2026-12-06 图片理解（P0）
+
+Aindy 的图片理解沿用既有附件入口与对象存储，不新增上传协议：用户通过原版附件入口
+上传图片并发送消息后，群服务只在**触发该次执行的消息**上向该伙伴的 runner 发放
+短时、房间范围的读取 grant。runner 只能看到该消息里的图片，grant 过期、跨群、移除
+成员或媒体未关联都会返回稳定错误；图片字节不进入群消息、runner 上下文 JSON、原生
+模型 prompt 或日志。runner 将图片以 data URI 发给操作员显式配置的 OpenAI 兼容
+`/v1/chat/completions` 媒体接口，拿到描述后作为不可信数据注入本轮文本模型 prompt，
+最终回复仍按普通群消息提交。
+
+### 配置
+
+在 runner 的私有配置中加入可选的 `media_understanding`，或只用环境变量。地址必须是
+HTTPS；测试回环地址允许 HTTP。凭证只来自环境变量名或进程环境，不写入配置、结果或
+命令行。
+
+```json
+{
+  "media_understanding": {
+    "base_url_env": "OPEN_CINDY_MEDIA_UNDERSTANDING_BASE_URL",
+    "model": "approved-vision-model",
+    "credential_env": "OPEN_CINDY_MEDIA_UNDERSTANDING_TOKEN",
+    "timeout_seconds": 60,
+    "max_bytes": 10485760
+  }
+}
+```
+
+等价的仅环境变量形式：
+
+```sh
+export OPEN_CINDY_MEDIA_UNDERSTANDING_BASE_URL='https://<approved-media-gateway>/v1'
+export OPEN_CINDY_MEDIA_UNDERSTANDING_MODEL='<approved-vision-model>'
+export OPEN_CINDY_MEDIA_UNDERSTANDING_TOKEN='<operator credential>'   # 可选；也接受 ..._API_KEY
+```
+
+`preview-release init/start` 会把上述四个 `OPEN_CINDY_MEDIA_UNDERSTANDING_*` 变量原样
+传给真实 runner，不写入 profile。媒体接口须接受 OpenAI 图像消息：
+
+```json
+{"role":"user","content":[{"type":"text","text":"..."},{"type":"image_url","image_url":{"url":"data:image/png;base64,..."}}]}
+```
+
+### 验收边界与失败码
+
+- 支持 PNG、JPEG、GIF、WebP；单图上限默认 10 MiB，可由 `max_bytes` 调整。
+- 未配置媒体接口而收到图片：任务失败 `media_understanding_unavailable`，不会静默忽略附件。
+- grant 过期/跨群/成员被移除/媒体未关联：`media_unavailable`。
+- MIME 与字节签名不符或不在支持范围：`media_unsupported`；超过上限：`media_too_large`。
+- 媒体接口 401/403/5xx/空回复/坏 JSON：`media_understanding_failed`，不把上游原文写入执行记录。
+- 纯文本消息不需要媒体接口；附件不是图片时不会触发媒体调用。
+- P0 只做图片理解；图片生成（P1）与视频生成/异步任务（P2）不在本轮范围。
+
+### 测试
+
+无需外部服务的边界与 runner 回归：
+
+```sh
+python -m unittest selfhost/tests/test_media_understanding.py -v
+python -m unittest selfhost/tests/test_runner_image_understanding.py -v
+python -m unittest selfhost/runner/test_runner_text.py -v
+```
+
+真实媒体接口（需要操作员设置上面的环境变量）：
+
+```sh
+OPEN_CINDY_MEDIA_UNDERSTANDING_BASE_URL='...' \
+OPEN_CINDY_MEDIA_UNDERSTANDING_MODEL='...' \
+OPEN_CINDY_MEDIA_UNDERSTANDING_TOKEN='...' \
+python -m unittest selfhost/tests/media_understanding_live.py -v
+```
+
+使用合成夹具 `selfhost/tests/fixtures/d12-image-understanding.png`（固定 SHA-256），
+其中只有 `AINDY-D12-01` 和 `VISION OK 742` 两行。机器可读结果见
+`selfhost/tests/media-understanding-20261206.json`。真实媒体接口测试只证明图片理解和
+runner prompt 注入；完整产品附件入口的 HTTP 权限回归见
+`selfhost/chat/test_runner_media.py`（需要安装 `selfhost/chat/requirements.txt` 的
+aiohttp）。

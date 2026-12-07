@@ -29,6 +29,8 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from media_understanding import MediaUnderstandingError  # noqa: E402
+from media_understanding import load_config as load_media_understanding  # noqa: E402
 from model_adapters import approved_route, custom_url, environment_names, trusted_config_file  # noqa: E402
 from platform_runtime import (  # noqa: E402
     check_native,
@@ -144,6 +146,12 @@ def validate_config(config, *, defer_model_environment=False):
             validate_route()
         else:
             raise ValueError("Codex requires settings_file, model_env or codex_base_url")
+    # Optional image understanding: validate the operator-controlled structure
+    # at check-config time and actual environment references at full check time.
+    try:
+        load_media_understanding(config, resolve_environment=not defer_model_environment)
+    except MediaUnderstandingError as error:
+        raise ValueError(error.code) from None
     binary = Path(config["binary"])
     if not binary.is_absolute():
         raise ValueError("Expected an absolute native harness path")

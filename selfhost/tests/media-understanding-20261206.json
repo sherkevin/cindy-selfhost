@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "test": "selfhost/tests/media_understanding_live.py",
+  "observedDate": "2026-12-07",
+  "scope": "Synthetic PNG through one operator-approved OpenAI-compatible image endpoint and the real text-runner prompt boundary; not a product browser/HTTP attachment journey.",
+  "fixture": {
+    "name": "d12-image-understanding.png",
+    "sha256": "9b99be548588f77d2de2fa39cad5cfdc04d14c17b96dfa287bca3e0714bb3387",
+    "expectedLines": [
+      "AINDY-D12-01",
+      "VISION OK 742"
+    ]
+  },
+  "interface": {
+    "endpointHost": "127.0.0.1",
+    "endpointPath": "/v1",
+    "model": "tencent-cloud/deepseek/deepseek-flash",
+    "timeoutSeconds": 60,
+    "maxBytes": 10485760,
+    "credential": true
+  },
+  "media": {
+    "text": "A white rectangular label with a black border containing two lines of bold black text. No other visible details.\n\nVisible text:\nAINDY-D12-01\nVISION OK 742",
+    "model": "deepseek/deepseek-flash",
+    "imageCount": 1
+  },
+  "runner": {
+    "promptHasExpectedLines": true,
+    "promptHasImageUnderstanding": true,
+    "promptContainsMediaUrl": false,
+    "visionPaths": [
+      "/selfhost/media/room/media"
+    ],
+    "failureCalls": []
+  },
+  "ok": true
+}

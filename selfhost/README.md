@@ -38,6 +38,7 @@ Windows PowerShell 使用 `py -3 -m venv .venv`，再用 `.\.venv\Scripts\python
 | 同一伙伴的分群会话 | 两个独立合成群共用角色设置。真实 Claude Code 使用自配模型，原生 Codex 使用本地模拟模型，退出进程再进入仍能各自续聊。[分群实测](tests/harness/README.zh-CN.md) |
 | 群内自动返工 | Linux 上的 Codex 负责人和 Claude Code 工程师与 Windows 上的 Claude Code 审核员共用一个群。三个角色均使用自配模型。群外主管断开后，他们两次完成派单、交付、返工与验收，分别用时 33.1 秒与 42.7 秒。[跨机运行回执](tests/harness/HYBRID-TEAM.zh-CN.md) |
 | 群聊附件 | 原版移动端上传模块把附件发到自建 SeaweedFS。另一成员可读回原件，退出群后原下载链接失效。已实测覆盖、分段下载和过期附件清理。[附件配置与实测](chat/MEDIA.zh-CN.md) |
+| 图片理解（P0） | 合成 PNG 经操作员配置的回环视觉模型识别出固定两行文字，描述经 runner 注入文本 prompt；媒体 grant 的房间/成员/跨群/过期反例有回归。完整产品 HTTP 附件入口和浏览器旅程仍需独立验收。[配置与证据](chat/MEDIA.zh-CN.md#2026-12-06-图片理解p0) |
 | 实际文件交付 | 在 VIP Linux 用 Codex 招入产品经理、UI 设计师、工程师、独立审核员，分别读写授权文件。两轮交接板验收均产生真实网页、样式、需求及审核文档，群外账号可导出。[复跑和交付物](docs/PROJECT-FILES.zh-CN.md) |
 | 执行任务 | 明确点名会入队。领取、续租、结算和下一位伙伴的交接在同一台测试服务器上做过协议测试。两个群能并行，同一伙伴在同一群和话题里的工作按消息顺序领取。超时后可重新领取，过期执行者提交的结果会被拒绝。 |
 | 群内临时招募 | 开始时只有一名 Codex Leader。它选出两个角色，由独立运行的主机启动真实 Claude Code 工程师与审核员。服务记录两者同时工作，最后由群外主管验收。[模板配置与原始回执](docs/DYNAMIC-RECRUITMENT.zh-CN.md) |

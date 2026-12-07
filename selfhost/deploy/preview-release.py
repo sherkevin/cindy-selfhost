@@ -301,7 +301,8 @@ def backend_python(explicit):
 
 def admin_env():
     env = {key: os.environ[key] for key in ("PATH", "HOME", "LANG", "LC_ALL", "TZ", "TMPDIR",
-                                            "SYSTEMROOT", "COMSPEC") if key in os.environ}
+                                            "SYSTEMROOT", "COMSPEC", *MEDIA_ENV_NAMES)
+           if key in os.environ}
     env.update(PYTHONUNBUFFERED="1", PYTHONDONTWRITEBYTECODE="1")
     return env
 
@@ -367,6 +368,12 @@ def claude_binary(explicit):
 MODEL_ENV_MODE = "inherit"
 MODEL_ENV_BASE = "ANTHROPIC_BASE_URL"
 MODEL_ENV_TOKENS = ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY")
+MEDIA_ENV_NAMES = (
+    "OPEN_CINDY_MEDIA_UNDERSTANDING_BASE_URL",
+    "OPEN_CINDY_MEDIA_UNDERSTANDING_MODEL",
+    "OPEN_CINDY_MEDIA_UNDERSTANDING_TOKEN",
+    "OPEN_CINDY_MEDIA_UNDERSTANDING_API_KEY",
+)
 
 
 def model_env_presence():

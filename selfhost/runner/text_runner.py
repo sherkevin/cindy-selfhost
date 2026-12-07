@@ -15,6 +15,11 @@ import traceback
 from urllib.parse import quote, urlencode, urlsplit
 import uuid
 
+from media_understanding import (
+    image_descriptors,
+    load_config as load_media_config,
+    understand_message_images,
+)
 from model_adapters import (
     QuotaError,
     approved_route,
@@ -259,7 +264,8 @@ class Worker:
                        if t["key"] in self.config.get("recruit_keys", [])}
             removable = [t["key"] for t in context.get("recruitTemplates", []) if t.get("joined") and t["key"] in choices]
             scoped = {**self.config, "members":allowed, "_recruit_choices":choices,"_release_choices":removable}
-            prompt = turn_prompt(scoped, history[::-1], message_view(source))
+            task_view = message_view(source)
+            prompt = turn_prompt(scoped, history[::-1], task_view)
             previous = self.db.execute("SELECT native FROM sessions WHERE lane=?", (lane,)).fetchone()
             with self.db:
                 self.db.execute(
@@ -269,6 +275,26 @@ class Worker:
                 )
             try:
                 pulse()
+                if not rebuild:
+                    # The text model receives a verified image description, not a
+                    # signed URL or the bytes.  Rebuild only republishes an already
+                    # paid answer, so it must not call the media interface again.
+                    # Pure text (and non-image files) must not require a media
+                    # interface or resolve its credentials.
+                    image_like = any(
+                        (isinstance(item.get("type"), str) and item["type"].startswith("image/"))
+                        or "error" in item
+                        for item in image_descriptors(source)
+                    )
+                    if image_like:
+                        description = understand_message_images(
+                            source, task_view.get("text", ""), load_media_config(self.config)
+                        )
+                        if description:
+                            if not task_view.get("text", "").strip():
+                                task_view["text"] = "Describe and transcribe the attached image."
+                            task_view = {**task_view, "imageUnderstanding": description}
+                            prompt = turn_prompt(scoped, history[::-1], task_view)
                 if os.name == "nt":
                     # Windows native transcript names alone use ~80 characters.
                     # An immutable integer directory keeps them inside MAX_PATH.
@@ -410,14 +436,16 @@ class Worker:
                 # A recognizable quota or disconnect interruption keeps the native
                 # session so the same goal/task can resume on this worktree.
                 failure = ("usage_limit" if isinstance(error, QuotaError)
-                           else "disconnected" if isinstance(error, TimeoutError) else None)
+                           else "disconnected" if isinstance(error, TimeoutError)
+                           else getattr(error, "failure_code", None))
                 if failure is None:
                     with self.db:
                         self.db.execute("DELETE FROM sessions WHERE lane=?", (lane,))
                         self.db.execute(
                             "UPDATE jobs SET status='failed',failure=NULL WHERE id=?", (job_id,)
                         )
-                    update("fail")
+                    update("fail", failure="error")
+                    failure = "error"
                 else:
                     with self.db:
                         # Keep the native session id the interrupted turn created so

@@ -16,6 +16,7 @@ MAX_BYTES = 100 * 1024**2
 UPLOAD_SECONDS = 15 * 60
 READ_SECONDS = 60
 LINK_SECONDS = 86400
+IMAGE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/webp")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS chat_media (
     id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms(id), actor TEXT NOT NULL REFERENCES actors(id),
@@ -144,6 +145,65 @@ def install_media(app, store, objects=None):
 
     def sign(room, media_id, actor, expires):
         return hmac.new(sign_key,encode([room,media_id,actor,expires]).encode(),hashlib.sha256).hexdigest()
+
+    def runner_media(room, actor, messages, now=None):
+        """Short-lived grants for the images attached to one runner's trigger.
+
+        The runner is a service, so it cannot use a person's bearer token.  This
+        helper is installed by the media module and called by the runner context
+        after the lease and membership checks.  Every item is re-authorized for
+        this room, this companion and the linked message; a missing or unlinked
+        attachment is returned as a stable error instead of being silently
+        dropped.  Signed URLs are not persisted anywhere.
+        """
+        now = int(time.time()) if now is None else int(now)
+        result = []
+        for message in messages if isinstance(messages, list) else []:
+            content = message.get("content") if isinstance(message, dict) else None
+            for block in content if isinstance(content, list) else []:
+                if not isinstance(block, dict) or block.get("type") != "media":
+                    continue
+                media_id = block.get("mediaId")
+                if (not isinstance(media_id, str) or
+                        not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", media_id)):
+                    continue
+                item = {"mediaId": media_id}
+                caption = block.get("caption")
+                if isinstance(caption, str) and caption:
+                    item["caption"] = caption[:1024]
+                try:
+                    check(objects is not None, "MEDIA_STORAGE_UNAVAILABLE", 503)
+                    row = store.media.get(room, media_id)
+                    check(row["version"] and (row["linked"] or row["actor"] == actor),
+                          "MEDIA_NOT_AVAILABLE", 403)
+                    check(row["linked"] or row["created"]+LINK_SECONDS > now,
+                          "UPLOAD_EXPIRED", 410)
+                    store.role(room, actor)
+                    absolute_type = row["mime"].split(";",1)[0].lower()
+                    if absolute_type not in IMAGE_TYPES:
+                        # Non-image attachments remain usable by other product
+                        # paths; only an unsupported image blocks the image turn.
+                        item.update({"name":row["name"],"type":absolute_type,"size":row["bytes"]})
+                        if absolute_type.startswith("image/"):
+                            item["error"] = "MEDIA_UNSUPPORTED"
+                        result.append(item)
+                        continue
+                    expires = now+READ_SECONDS
+                    params = urlencode({"actor":actor,"expires":expires,
+                                        "signature":sign(room,media_id,actor,expires)})
+                    item.update({"name":row["name"],"type":absolute_type,"size":row["bytes"],
+                                 "url":f"{objects.public}/selfhost/media/{room}/{media_id}?{params}"})
+                except ApiError as error:
+                    # A companion that is no longer a member gets the same stable
+                    # unavailable result as any other denied attachment.
+                    item["error"] = "MEDIA_NOT_AVAILABLE" if error.status == 403 else error.code
+                    item["status"] = error.status
+                result.append(item)
+        return result
+
+    # The runner context is installed after media; keep this additive and opt-in so
+    # unit tests that construct Store directly still work as a text-only service.
+    store.media.runner_media = runner_media
 
     async def storage(method, *args):
         from botocore.exceptions import BotoCoreError, ClientError

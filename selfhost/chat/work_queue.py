@@ -11,7 +11,7 @@ WORK_TABLE = """CREATE TABLE IF NOT EXISTS group_work (
     bot TEXT NOT NULL REFERENCES actors(id), source TEXT NOT NULL REFERENCES messages(id),
     requested_by TEXT NOT NULL REFERENCES actors(id), lane TEXT NOT NULL, seq INTEGER NOT NULL,
     depth INTEGER NOT NULL, status TEXT NOT NULL, epoch INTEGER NOT NULL DEFAULT 0,
-    executor TEXT, device TEXT, offline_notice INTEGER NOT NULL DEFAULT 0,
+    executor TEXT, device TEXT, offline_notice INTEGER NOT NULL DEFAULT 0, failure TEXT,
     expires REAL, created TEXT NOT NULL, updated TEXT NOT NULL,
     mask_owner TEXT REFERENCES actors(id), mask_kind TEXT,
     plan TEXT NOT NULL DEFAULT '', plan_step INTEGER NOT NULL DEFAULT -1,
@@ -82,6 +82,8 @@ def view(row, access=("chat", 1)):
     if row["device"]:
         # §9: the group Cindy runs on the member's chosen computer; clients name it.
         result["executor"] = {"deviceId": row["device"]}
+    if "failure" in row.keys() and row["failure"]:
+        result["failure"] = row["failure"]
     return result
 
 
@@ -99,7 +101,8 @@ class GroupWork:
         # A database created before personal proxy replies gains the two columns in place.
         columns = {row[1] for row in self.db.execute("PRAGMA table_info(group_work)")}
         for name, kind in (("mask_owner", "TEXT REFERENCES actors(id)"), ("mask_kind", "TEXT"),
-                           ("device", "TEXT"), ("offline_notice", "INTEGER NOT NULL DEFAULT 0")):
+                           ("device", "TEXT"), ("offline_notice", "INTEGER NOT NULL DEFAULT 0"),
+                           ("failure", "TEXT")):
             if name not in columns:
                 self.db.execute(f"ALTER TABLE group_work ADD COLUMN {name} {kind}")
         for name, kind in (("plan", "TEXT NOT NULL DEFAULT ''"), ("plan_step", "INTEGER NOT NULL DEFAULT -1")):
@@ -146,7 +149,7 @@ class GroupWork:
                     bot TEXT NOT NULL REFERENCES actors(id), source TEXT NOT NULL REFERENCES messages(id),
                     requested_by TEXT NOT NULL REFERENCES actors(id), lane TEXT NOT NULL, seq INTEGER NOT NULL,
                     depth INTEGER NOT NULL, status TEXT NOT NULL, epoch INTEGER NOT NULL DEFAULT 0,
-                    executor TEXT, device TEXT, offline_notice INTEGER NOT NULL DEFAULT 0,
+                    executor TEXT, device TEXT, offline_notice INTEGER NOT NULL DEFAULT 0, failure TEXT,
                     expires REAL, created TEXT NOT NULL, updated TEXT NOT NULL,
                     mask_owner TEXT REFERENCES actors(id), mask_kind TEXT,
                     plan TEXT NOT NULL DEFAULT '', plan_step INTEGER NOT NULL DEFAULT -1,
@@ -590,10 +593,10 @@ class GroupWork:
         if self.recruitment:
             self.recruitment.retire_room(room)
 
-    def finish(self, room, bot, work, status, *, posted=False, ends_round=False):
+    def finish(self, room, bot, work, status, *, posted=False, ends_round=False, failure=None):
         row = self.db.execute("SELECT round FROM group_work WHERE id=?", (work,)).fetchone()
-        self.db.execute("UPDATE group_work SET status=?,expires=NULL,updated=? WHERE id=?",
-                        (status, now(), work))
+        self.db.execute("UPDATE group_work SET status=?,failure=?,expires=NULL,updated=? WHERE id=?",
+                        (status, failure, now(), work))
         self.notify(room, bot, work, status)
         if row is None or not row["round"]:
             return
@@ -677,7 +680,7 @@ class GroupWork:
             self.milestones.charge(row["id"])
         # Reclaim keeps the pause flag: a lease takeover must not publish a held turn.
         self.db.execute("""UPDATE group_work SET status='running',epoch=epoch+1,executor=?,device=?,
-            expires=?,updated=? WHERE id=?""",
+            failure=NULL,expires=?,updated=? WHERE id=?""",
             (executor, device, self.clock()+LEASE_SECONDS, now(), row["id"]))
         self.notify(row["room"], row["bot"], row["id"], "running")
         return view(self.db.execute("SELECT * FROM group_work WHERE id=?", (row["id"],)).fetchone(),
@@ -1080,7 +1083,8 @@ class GroupWork:
             if attribution:
                 self.mask.answer(room, row["source"], row["mask_owner"], posted["id"])
         self.finish(room, bot, work, endings[action], posted=posted_id is not None,
-                    ends_round=(action == "cancel"))
+                    ends_round=(action == "cancel"),
+                    failure=body.get("failure") if action == "fail" else None)
         if self.milestones:
             self.milestones.after_turn(row, body)
         if row["plan"] and self.plans is not None:

@@ -30,6 +30,14 @@ CREATE TABLE IF NOT EXISTS runner_operations (
 """
 HISTORY_LIMIT = 50
 RUNNER_ROUTE = "/selfhost/v1/runner"
+# Safe, stable failure categories the runner may report.  The group UI and
+# milestone wait logic can query the status after the turn; raw provider text is
+# never accepted here.
+FAILURE_CODES = {
+    "usage_limit", "disconnected", "error", "media_unavailable",
+    "media_unsupported", "media_too_large", "media_understanding_unavailable",
+    "media_understanding_failed",
+}
 
 
 class RunnerAPI:
@@ -266,8 +274,25 @@ class RunnerAPI:
         if thread:
             history.insert(0, self.store.message(room, thread, bot))
         room_row = self.db.execute("SELECT * FROM rooms WHERE id=?", (room,)).fetchone()
+        source = self.store.message(room,row["source"],bot)
+        # Image bytes stay in the operator-owned store.  Give the runner only a
+        # short-lived, room-scoped grant for images on the triggering message; a
+        # missing grant is reported as a stable item so the image turn fails closed.
+        runner_media = getattr(self.store.media, "runner_media", None)
+        if runner_media is not None:
+            # A personal stand-in speaks under its owner's group membership.
+            media = runner_media(room, row["mask_owner"] or bot, [source])
+            if media:
+                source = {**source, "media": media}
+        elif any(isinstance(block, dict) and block.get("type") == "media"
+                 for block in (source.get("content") or [])):
+            source = {**source, "media": [
+                {"mediaId": block.get("mediaId"), "error": "MEDIA_STORAGE_UNAVAILABLE"}
+                for block in (source.get("content") or [])
+                if isinstance(block, dict) and block.get("type") == "media"
+            ]}
         return {"execution":self.store.work.view(row), "room":self.store.room_view(room_row), "members":self.store.members(room),
-                "message":self.store.message(room,row["source"],bot), "history":history}
+                "message":source, "history":history}
 
     def update(self, grant, work, body):
         check(not set(body) - {"operationId","executorId","epoch","action","content","mentions","failure","capabilities","acknowledged"})
@@ -276,7 +301,8 @@ class RunnerAPI:
         epoch, action = body.get("epoch"), body.get("action")
         check(type(epoch) is int and epoch > 0 and action in ("heartbeat","complete","fail","cancel"))
         check(body.get("failure") is None
-              or (action == "fail" and body["failure"] in ("usage_limit","disconnected","error")),
+              or (action == "fail" and isinstance(body["failure"], str)
+                  and body["failure"] in FAILURE_CODES),
               "INVALID_FAILURE")
         check(body.get("capabilities") is None
               or (action == "heartbeat" and isinstance(body["capabilities"], list)

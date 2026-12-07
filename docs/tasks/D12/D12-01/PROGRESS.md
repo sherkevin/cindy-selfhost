@@ -37,3 +37,14 @@
 - 阻塞：无。
 - 候选完整代码 SHA：`4e0d78c7a8d382a9b4fa23d4d6886462ebde7f88`
 - 可复核证据：上述测试与 [附件配置/证据说明](../../../../selfhost/chat/MEDIA.zh-CN.md#2026-12-06-图片理解p0)、[runner 说明](../../../../selfhost/runner/TEXT-RUNNER.zh-CN.md#图片理解p0)。
+
+## 2026-12-07 · P0 独立验收（第 1 轮）
+
+- 固定候选：`4e0d78c7a8d382a9b4fa23d4d6886462ebde7f88`；目标基础：`bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5`。
+- 结论：**退回开发（development_candidate），P0 未通过**。本轮不合入，远端 `selfhost` 仍为 `bcf3f8d3`。
+- S1-1：`preview-release` 把四个 `OPEN_CINDY_MEDIA_UNDERSTANDING_*` 加到了 `admin_env()`，真实 runner 使用的 `runner_env()` 不含这些变量；按文档启动预览时带图任务会以 `media_understanding_unavailable` 失败，媒体接口在真实产品路径不可用。
+- S1-2：缺少真实产品附件入口到最终群消息的端到端独立证据；开发完成情况与 README 均明确未跑完整附件入口旅程，现有 live 测试只到 runner prompt。
+- 已独立复跑：媒体边界 10/10、runner 图片注入 4/4、文本 runner 8/8、预览代理契约 18/18 通过。
+- 未能独立复跑：`test_runner_media.py` 因本环境缺 `aiohttp` 无法执行；真实视觉 live 测试因缺 `OPEN_CINDY_MEDIA_UNDERSTANDING_*` 被 skip。
+- S2：`MEDIA.zh-CN.md` 的 `test_media_understanding.py` 命令缺少 `PYTHONPATH=selfhost/runner`；live 测试未断言最终群回复。
+- 详见[独立验收报告](ACCEPTANCE.md)。修复后由 QA 以新的固定候选复审。

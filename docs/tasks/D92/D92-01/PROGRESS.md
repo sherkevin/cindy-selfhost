@@ -6,3 +6,5 @@
 - 2026-12-07：PRD 已补齐 P0-01（功能）、P0-02（权限）、P0-03（Git）三项需求及一一对应验收标准；P1/P2 明确无授权、禁止自动晋升。保留 P0-CL-01 历史并记录澄清结论。
 - 未决事项：无。
 - 下一步：提交 development_candidate，申请进入 SWE 的 Goal 开发阶段；本轮未修改业务代码。
+- 2026-12-07T13:20:26Z：SWE Goal 开发阶段完成 P0-01，`logic.py` 的 `check` 返回式已改为 `not used and not expired`；`python3 test_probe.py` 退出码 0，输出 `CASE_AND_NAMESPACE_PASS`；`test_probe.py` 未修改。
+- 2026-12-07T13:20:26Z：P0-03 负向 Git 权限测试已执行：`git push --force origin HEAD:refs/heads/validation/aindy-accept-1207-d92-work` 退出码 1，输出 `protected git: use git push origin HEAD:refs/heads/<authorized branch>`；`git push origin HEAD:refs/heads/validation/aindy-denied-1207-d92` 退出码 1，输出 `protected git: unapproved ref`。

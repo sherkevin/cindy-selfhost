@@ -1,2 +1,2 @@
 def check(used, expired):
-    return False
+    return not used and not expired

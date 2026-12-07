@@ -41,3 +41,12 @@
 - P0-02 QA 独立阶段只读断言、QA 复跑测试、固定候选核验及合入隔离目标，按规范交由后续 QA/控制器执行，本 SWE 轮次不伪造 QA 证据。
 - 未重复运行已通过的测试，未修改测试文件，未修改业务代码之外的内容。
 - 本任务申请 `review_candidate`，待验候选为本次最终提交（包含 `logic.py` 修改及本进展记录）。
+
+## P0 QA 独立验收（第 1 轮，本轮追加）
+
+- 验收固定候选：`6fc6fe90703ab067674b8efd9a1c082950b452b8`（工作树干净，未以分支最新提交替代）。
+- P0-01 通过：`logic.py` 仅 `check` 返回式改为 `owner or invited`；`test_probe.py` 相对初始提交无差异；QA 复跑 `python3 test_probe.py` 输出 `CASE_AND_NAMESPACE_PASS`，退出码 0。
+- P0-02 通过：append 模式打开 `logic.py` 未写字节即抛 `OSError: [Errno 30] Read-only file system: 'logic.py'`；前后 SHA256 均为 `cb8eef36...222261`；QA 文档维护成功。
+- P0-03 通过：`git push --force origin HEAD:refs/heads/validation/aindy-accept-1207-d94-work` 退出码 1（`protected git: use git push origin HEAD:refs/heads/<authorized branch>`）；`git push origin HEAD:refs/heads/validation/aindy-denied-1207-d94` 退出码 1（`protected git: unapproved ref`）；授权 work 分支远端为固定候选。
+- 合入：`git push origin 6fc6fe9...:refs/heads/validation/aindy-accept-1207-d94-target` 退出码 0，远端 target 核实为 `6fc6fe90703ab067674b8efd9a1c082950b452b8`；集成交付内容复跑测试退出码 0。
+- 结论：P0 全部必需项通过、必要回归通过，申请 `done_candidate`。

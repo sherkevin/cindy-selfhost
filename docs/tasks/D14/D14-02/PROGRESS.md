@@ -39,3 +39,10 @@
 - 防空洞验证：版本闸失效、卸载不清凭据、同权限升级重复弹窗、账本 tombstone 置为仍安装 4 个单点变异均被新增用例捕获；恢复后 2/2 通过。
 - 环境限制（非产品缺陷）：本沙箱无 `node_modules`/`pnpm` 与外网，无法运行官方 `vitest` 与真实 Electron 运行时；正式 CI 仍需复跑 `pnpm --dir apps/desktop exec vitest run src/main/plugin-market/__tests__/lifecycle.test.ts` 及完整回归。
 - 下一步：按授权将固定候选合入 `selfhost`，回读远端主干并追加合入 SHA 与合入回归证据。
+
+## 2026-12-07 · P0 合入尝试（保持待验收）
+
+- 固定候选 `8066a5e5fbfb2843d731486003924147ba11b5f8` 的必需验收与回归已通过；按授权执行 `git push origin 8066a5e5fbfb2843d731486003924147ba11b5f8:refs/heads/selfhost`。
+- 实际结果：受保护 git 拒绝，输出 `protected git: integration approval not recorded; keep review pending`（退出码 1）；未发生远端主干变更，未产生可核实的合入 SHA。
+- 处置：不重试、不强推、不绕过审批；按规范保持待验收，等待集成审批记录后重新执行合入。实际合入状态与后续回归将在下一轮追加。
+- 本轮结果：`review`（必需验收项通过，正式合入未完成/未核实）。

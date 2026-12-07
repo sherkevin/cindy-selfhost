@@ -10628,6 +10628,19 @@
       "guidance": "Patientez avant de demander un autre code. Redémarrer, réinstaller ou changer de réseau ne garantit pas la levée de la limite.",
       "support": "Si le problème persiste après l'attente, envoyez en privé les journaux à feedback@cindy.app en indiquant votre système d'exploitation, votre version de Cindy, l'heure de l'erreur et le code ci-dessous. Ne publiez pas les journaux publiquement."
     },
+    "qr": {
+      "entry": "Se connecter avec le téléphone",
+      "title": "Se connecter avec le téléphone",
+      "subtitle": "Scannez avec l’appareil photo du téléphone, puis confirmez dans le navigateur. Aucune application requise.",
+      "imageAlt": "QR code de connexion pour l’ordinateur",
+      "waiting": "En attente de votre téléphone…",
+      "claimed": "Scanné. Confirmez sur votre téléphone.",
+      "expired": "Ce QR code a expiré",
+      "refresh": "Actualiser le QR code",
+      "denied": "Cette connexion a été refusée",
+      "cancelled": "Cette connexion a été annulée",
+      "renderFailed": "Impossible de générer le QR code. Réessayez."
+    },
     "signup": {
       "title": "Pas encore de compte Cindy",
       "subtitle": "{{target}} n'est pas inscrit sur Cindy. Déjà connecté autrement ? Revenez pour le choisir.",

@@ -21,3 +21,16 @@
 - 原 PRD/进展/验收固定来源均保留。
 - 当前前置：无。
 - 旧 Git 进展保留为证据检查点；新版完成情况迁移为唯一在线文档，生产启用前由控制器完成同步验收。
+
+## 2026-12-07 · P0 网页扫码开发与自测
+
+- 状态：P0 代码已实现，待真实验收环境复验；未宣称完整验收或正式合入。
+- 服务端：新增 `/api/auth/desktop-qr/handoffs` 建码、inspect、claim、decision、poll、cancel；扫码凭据与轮询凭据只保存摘要，默认 120 秒、一次使用。仅接受 Web 会话领取和确认；超时、取消、重复领取、错误扫码/轮询凭据、未登录/非 Web 会话及跨账号确认均返回失败。
+- 官方手机网页：新增 `/device-sign-in/` 页面、同源脚本与样式。二维码凭据放在 URL fragment，页面读取后从地址栏移除；手机可用个人邮箱验证码登录 Web 会话，核对电脑名称后明确允许或拒绝。旧的原生 App 出码方向仍由同一路径接收并显示兼容说明。
+- 桌面：登录页在自建端点且邮箱登录可用时显示「手机扫码登录」圆钮；新增二维码状态、2 秒轮询、取消、过期刷新，以及 `pollSecret` 仅保存在 main 的 IPC 动作。桌面拿到一次性会话后走既有 `completeLogin` 持久化路径。
+- 协议层：新增独立 `DesktopQrLoginClient` 与二维码 fragment 编解码，不修改固定的上游 `CindyAuthClient`/`types.ts`，保持原版 wire 快照可核对。
+- 自测证据：
+  - `cd selfhost/chat && python3 -m unittest test_desktop_qr_login -v`：6/6 PASS。覆盖真实邮箱验证码发放/校验后的 Web 会话领取、成功换取桌面会话且可刷新、重复领取、超时、取消、错误扫码/轮询凭据、未登录、非 Web 会话、跨账号确认、批准后撤销原 Web 会话、页面资产不含凭据。
+  - `node --test selfhost/tests/device_sign_in_core.test.mjs`：6/6 PASS。覆盖 fragment 编解码、非 Cindy/旧二维码区分、双语状态与错误文案、API 请求只把 token 放在 Authorization 头、页面静态资源无凭据。
+  - 原方向回归：`test_qr_login` 3/3 PASS（当前轻量环境以 aiohttp 测试桩运行状态机）；`python3 -m py_compile` 与 `node --check` 覆盖本轮修改的 Python/JS 文件；`prepare-edge.mjs` 生成临时 Caddy 目录并核对移动页和四个静态文件。
+  - HTTPS/真实设备边界：本工作区没有 aiohttp/Caddy/Playwright/Electron 运行依赖和真实手机，未在本轮声称真实桌面/手机浏览器或 HTTPS 端到端通过。已扩展 `selfhost/tests/edge.py` 与 `upstream_auth.mjs`，在具备原规定获准环境的下一轮中覆盖新方向的真实 HTTPS 客户端链路；届时仍需补真实桌面/手机证据并执行合入审批。

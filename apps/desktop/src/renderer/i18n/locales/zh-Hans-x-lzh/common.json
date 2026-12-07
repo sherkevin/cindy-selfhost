@@ -10506,6 +10506,19 @@
       "guidance": "请稍待再取验证码。重新启动、重新安装或切换网络，皆不保解除限制。",
       "support": "稍待之后仍无法登录，请将记录私下寄予 feedback@cindy.app，并附操作系统、Cindy 版本、出错时间及下方错误码。请勿公开发布记录。"
     },
+    "qr": {
+      "entry": "手机扫码登录",
+      "title": "手机扫码登录",
+      "subtitle": "用手机相机扫码，在网页中确认登录。无需安装 App。",
+      "imageAlt": "桌面登录二维码",
+      "waiting": "等待手机扫码…",
+      "claimed": "已扫码，请在手机上确认。",
+      "expired": "二维码已过期",
+      "refresh": "刷新二维码",
+      "denied": "这次登录已被拒绝",
+      "cancelled": "这次登录已取消",
+      "renderFailed": "二维码生成失败，请重试"
+    },
     "signup": {
       "title": "尚无 Cindy 名籍",
       "subtitle": "{{target}} 尚未注籍于 Cindy。昔以他法登门乎？请归而择之。",

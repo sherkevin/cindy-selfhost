@@ -8,6 +8,7 @@ import socket
 import ssl
 import subprocess
 import tempfile
+import time
 from unittest.mock import patch
 
 from aiohttp import ClientSession, TCPConnector
@@ -16,6 +17,8 @@ from aiosmtpd.smtp import SMTP
 
 from upstream_auth import FixtureMailbox, bundle_auth_client, deliver_and_wait
 from upstream_mobile import Store, build_app, build_client
+from auth import REFRESH_SECONDS
+from store import uid
 
 HERE = Path(__file__).resolve().parent
 
@@ -45,8 +48,14 @@ async def verify(args, temp):
             db = temp / "state.sqlite"
             store = Store(db)
             try:
-                store.auth.enroll(recipient, "Edge login tester")
+                login_actor = store.auth.enroll(recipient, "Edge login tester")["actorId"]
                 owner = store.create_user("Group owner")
+                now = int(time.time())
+                with store.transaction(True):
+                    web_session = store.auth.issue(
+                        uid(), login_actor, "edge-web", now, now + REFRESH_SECONDS,
+                        client="web", method="email",
+                    )
             finally:
                 store.db.close()
             backend = TestServer(build_app(db), host="127.0.0.1")
@@ -93,7 +102,8 @@ async def verify(args, temp):
                             raise RuntimeError("Native manifest verification failed")
                         proc = await asyncio.create_subprocess_exec("node", str(HERE / "upstream_auth.mjs"),
                                 str(temp / "auth.cjs"), env={**common, "AUTH_TEST_API": manifest["authApiBaseUrl"],
-                                "AUTH_TEST_CHAT": origin, "AUTH_TEST_EMAIL": recipient, "AUTH_TEST_QR": "1"}, stdin=asyncio.subprocess.PIPE)
+                                "AUTH_TEST_CHAT": origin, "AUTH_TEST_EMAIL": recipient, "AUTH_TEST_QR": "1",
+                                "AUTH_TEST_WEB_TOKEN": web_session["accessToken"]}, stdin=asyncio.subprocess.PIPE)
                         await deliver_and_wait(proc, mailbox.delivery)
                         proc = await asyncio.create_subprocess_exec("node", str(HERE / "upstream_mobile.mjs"),
                                 str(mobile), env={**common, "MOBILE_TEST_BASE": origin + "/v1",

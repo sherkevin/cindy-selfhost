@@ -31,6 +31,24 @@ export {
   QR_LOGIN_QUERY_PARAM,
 } from "./qrLoginPayload.js";
 export type { QrLoginPayload } from "./qrLoginPayload.js";
+export {
+  decodeDesktopQrLoginUrl,
+  DESKTOP_QR_LOGIN_HASH_PREFIX,
+  encodeDesktopQrLoginUrl,
+} from "./desktopQrLoginPayload.js";
+export type { DesktopQrLoginPayload } from "./desktopQrLoginPayload.js";
+export {
+  DesktopQrLoginClient,
+  desktopQrHandoffCreatedSchema,
+  desktopQrInspectSchema,
+  desktopQrPollSchema,
+} from "./desktopQrLogin.js";
+export type {
+  DesktopQrHandoffCreated,
+  DesktopQrInspect,
+  DesktopQrPoll,
+  DesktopQrLoginClientOptions,
+} from "./desktopQrLogin.js";
 export type {
   AccountMetadataVault,
   StoredAccountMetadata,

@@ -43,11 +43,22 @@ def bundle_auth_client(upstream, esbuild, zod, bundle):
     if json.loads((package / "package.json").read_text(encoding="utf-8"))["version"] != "4.3.6":
         raise ValueError("The upstream auth-client lockfile specifies zod@4.3.6")
     entry = bundle.with_name("auth-entry.mjs")
-    entry.write_text(
-        f"export {{ CindyAuthClient, AuthApiError }} from {json.dumps((root / 'src/client.ts').as_posix())};\n"
-        f"export {{ encodeQrLoginUrl, decodeQrLoginUrl }} from {json.dumps((root / 'src/qrLoginPayload.ts').as_posix())};\n"
+    desktop_qr = root / "src/desktopQrLoginPayload.ts"
+    lines = [
+        f"export {{ CindyAuthClient, AuthApiError }} from {json.dumps((root / 'src/client.ts').as_posix())};\n",
+        f"export {{ encodeQrLoginUrl, decodeQrLoginUrl }} from {json.dumps((root / 'src/qrLoginPayload.ts').as_posix())};\n",
         f"export {{ discoverEmailLogin }} from {json.dumps((root / 'src/emailLoginDiscovery.ts').as_posix())};\n",
-        encoding="utf-8")
+    ]
+    desktop_qr_client = root / "src/desktopQrLogin.ts"
+    if desktop_qr.is_file():
+        lines.append(
+            f"export {{ encodeDesktopQrLoginUrl, decodeDesktopQrLoginUrl }} from {json.dumps(desktop_qr.as_posix())};\n"
+        )
+    if desktop_qr_client.is_file():
+        lines.append(
+            f"export {{ DesktopQrLoginClient }} from {json.dumps(desktop_qr_client.as_posix())};\n"
+        )
+    entry.write_text("".join(lines), encoding="utf-8")
     subprocess.run([esbuild, str(entry), "--bundle", "--platform=node",
                     "--format=cjs", f"--alias:zod={package.resolve()}", f"--outfile={bundle}",
                     "--log-level=warning"], check=True)

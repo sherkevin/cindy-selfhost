@@ -73,6 +73,9 @@ function setup({ cached = false, sealed = false, credentialStoreUnavailable = fa
     let pendingAccountToken = null, pendingAccountRefreshToken = null, pendingAccountMemberships = [];
     let pendingLoginTicket = 'old-ticket', pendingBindTicket = null, pendingSsoVerificationTicket = null;
     let pendingAuthRealm = null, pendingAccountDeletionRestored = false;
+    const nativeEndpointProfile = null;
+    ${functionSource('function reduceLoginFlow(', 'function providerLoginState(')}
+    ${functionSource('function providerLoginState(', 'async function loadLoginProviders(')}
     ${functionSource('function resetLoginFlowState()', 'function sealLoginFlowCommit(')}
     ${functionSource('async function loadLoginProviders(', 'async function discoverOrganizationRealm(')}
     ${functionSource('export async function getLoginState()', 'async function completeLogin(')}

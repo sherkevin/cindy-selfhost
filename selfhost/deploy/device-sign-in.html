@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Cindy · 从手机登录</title>
+  <link rel="stylesheet" href="/device-sign-in/app.css">
+  <script type="module" src="/device-sign-in/app.mjs"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <span class="brand" aria-label="Cindy">Cindy</span>
+      <span id="region-label" class="region" hidden></span>
+    </header>
+
+    <section class="card" aria-live="polite">
+      <div id="view-loading" class="view loading-view">
+        <span class="spinner" aria-hidden="true"></span>
+        <p id="loading-text">正在读取登录请求…</p>
+      </div>
+
+      <div id="view-invalid" class="view" hidden>
+        <h1 id="invalid-title">无法继续</h1>
+        <p id="invalid-body"></p>
+      </div>
+
+      <div id="view-legacy" class="view" hidden>
+        <h1 id="legacy-title">扫码登录</h1>
+        <p id="legacy-body"></p>
+      </div>
+
+      <div id="view-login" class="view" hidden>
+        <p id="login-preamble" class="eyebrow"></p>
+        <h1 id="login-title">登录并确认</h1>
+        <p id="login-intro"></p>
+        <form id="login-form" novalidate>
+          <label id="email-label" for="email">邮箱</label>
+          <input id="email" name="email" type="email" inputmode="email" autocomplete="email"
+                 spellcheck="false" maxlength="254" required>
+          <p id="login-status" class="status" role="status"></p>
+          <button id="send-code" type="button" class="primary"></button>
+          <div id="code-block" hidden>
+            <label id="code-label" for="code">验证码</label>
+            <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code"
+                   pattern="[0-9]{6}" maxlength="6" required>
+            <button id="login-submit" type="submit" class="primary"></button>
+            <button id="resend-code" type="button" class="link"></button>
+          </div>
+        </form>
+      </div>
+
+      <div id="view-confirm" class="view" hidden>
+        <p class="eyebrow" id="confirm-eyebrow"></p>
+        <h1 id="confirm-title"></h1>
+        <p id="confirm-device" class="device"></p>
+        <p id="confirm-account" class="account"></p>
+        <p id="confirm-body"></p>
+        <div class="actions">
+          <button id="confirm-allow" type="button" class="primary"></button>
+          <button id="confirm-reject" type="button" class="secondary"></button>
+        </div>
+        <p id="confirm-status" class="status" role="status"></p>
+      </div>
+
+      <div id="view-done" class="view" hidden>
+        <h1 id="done-title"></h1>
+        <p id="done-body"></p>
+        <p id="done-hint" class="hint"></p>
+      </div>
+    </section>
+
+    <p class="footer-note" id="footer-note"></p>
+    <noscript>请启用 JavaScript 完成扫码登录。</noscript>
+  </main>
+</body>
+</html>

@@ -10550,6 +10550,19 @@
       "guidance": "Wait before requesting another code. Restarting, reinstalling, or changing networks does not guarantee that the limit will be lifted.",
       "support": "If this continues after waiting, privately send logs to feedback@cindy.app with your OS, Cindy version, error time, and the code below. Do not post logs publicly."
     },
+    "qr": {
+      "entry": "Sign in with your phone",
+      "title": "Sign in with your phone",
+      "subtitle": "Scan with your phone camera and confirm in the browser. No app required.",
+      "imageAlt": "Desktop sign-in QR code",
+      "waiting": "Waiting for your phone…",
+      "claimed": "Scanned. Confirm on your phone.",
+      "expired": "This QR code expired",
+      "refresh": "Refresh QR code",
+      "denied": "This sign-in was rejected",
+      "cancelled": "This sign-in was cancelled",
+      "renderFailed": "Could not draw the QR code. Try again."
+    },
     "signup": {
       "title": "No Cindy account yet",
       "subtitle": "{{target}} isn't registered with Cindy. Signed in another way before? Go back and choose it.",

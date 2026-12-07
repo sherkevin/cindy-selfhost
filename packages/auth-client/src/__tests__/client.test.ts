@@ -4,6 +4,7 @@ import {
   AuthApiError,
   captchaRequiredActionForVerificationKind,
   CindyAuthClient,
+  DesktopQrLoginClient,
   discoverSsoOrgRealm,
   parseAccountDeletionReceiptRecord,
   parseAuthSessionRecord,
@@ -13,7 +14,9 @@ import {
   soleLoginMethod,
   ssoOrgDiscoveryToMethods,
   serializeAuthSessionRecord,
+  decodeDesktopQrLoginUrl,
   decodeQrLoginUrl,
+  encodeDesktopQrLoginUrl,
   encodeQrLoginUrl,
   SIGNUP_CONFIRMATION_CAPABILITY,
   type AuthFetch,
@@ -593,6 +596,43 @@ describe("CindyAuthClient", () => {
     expect(decodeQrLoginUrl(tampered.toString())).toBeNull();
     expect(decodeQrLoginUrl("https://cindy.app/download/")).toBeNull();
     expect(decodeQrLoginUrl("WIFI:S:home;T:WPA;P:secret;;")).toBeNull();
+  });
+
+  it("round-trips desktop QR links in a fragment and keeps the polling secret out of the wire", async () => {
+    const id = "D".repeat(24);
+    const scanToken = "e".repeat(43);
+    const body: Record<string, unknown>[] = [];
+    const fetch: AuthFetch = vi.fn(async (_url, init) => {
+      body.push(JSON.parse(init?.body ?? "{}"));
+      return response(200, {
+        handoffId: id, scanToken, expiresAt: "2026-12-06T12:02:00+00:00", region: "global",
+      });
+    });
+    const created = await new DesktopQrLoginClient({
+      baseUrl: "https://auth.example.com/", deviceId: "device-1", clientType: "desktop", fetch,
+    }).createDesktopQrHandoff({
+      pollSecretHash: "f".repeat(43), deviceName: "Workstation", platform: "linux",
+    });
+    expect(created.handoffId).toBe(id);
+    expect(body[0]).toEqual({
+      pollSecretHash: "f".repeat(43), deviceId: "device-1", clientType: "desktop",
+      deviceName: "Workstation", platform: "linux",
+    });
+
+    const link = encodeDesktopQrLoginUrl("https://edge.example/global/auth", {
+      region: "global", handoffId: id, scanToken,
+      deviceName: "Workstation", platform: "linux",
+    });
+    const url = new URL(link);
+    expect(url.pathname).toBe("/device-sign-in/");
+    expect(url.search).toBe("");
+    expect(url.hash.startsWith("#cindy_desktop=")).toBe(true);
+    expect(link).not.toContain(scanToken);
+    expect(decodeDesktopQrLoginUrl(link)).toEqual({
+      region: "global", handoffId: id, scanToken,
+      deviceName: "Workstation", platform: "linux",
+    });
+    expect(decodeDesktopQrLoginUrl(link.replace("cindy_desktop=", "cindy_login="))).toBeNull();
   });
 
   it("parses all auth-server outcome states", async () => {

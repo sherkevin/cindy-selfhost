@@ -37,6 +37,7 @@ caddy run --config Caddyfile
 
 - 在**专用客户端构建副本**中把生成的 `native-endpoint-profile.json` 放到 `config/`。把 `public/endpoint.json` 作为 `config/endpoint.global.json`，CN 使用 `config/endpoint.json`。在线清单在 `/<region>/endpoint.json`。此部署只服务所选区域，另一地区的清单返回 404。
 - 个人登录路径在 `/<region>/auth/api/…`。兼容已有 Web Host 的 `/api/auth/…` 也连到同一个身份服务。原版客户端通过 `/v1/…` 收发群消息。已授权的执行机和群外账号走各自的 `/selfhost/v1/…` 路径。所有读写仍由后端核验凭据。
+- `/device-sign-in/` 提供桌面扫码登录的手机网页确认页：未登录的电脑出码，手机用系统相机打开网页、登录个人 Web 会话并明确允许。页面只加载同源脚本和样式，二维码凭据放在 fragment；旧的“已登录电脑出码、手机 App 扫码”二维码也由同一路径接收并显示对应说明。
 - 自有邀请站启用后，生成入口时加 `--share`。同时配置群服务的分享密钥和同一 HTTPS 来源，见[邀请配置](../chat/INVITATIONS.zh-CN.md)。要给群外 MCP 客户端提供入口，加 `--mcp-port 3019` 并在同主机启动[带 OAuth 的管理服务](../supervisor-mcp/REMOTE.zh-CN.md)。其 resource 必须等于此来源下的 `/mcp`，身份服务要从客户端可达。
 - Caddy 仅静态提供一份清单。完整原版 Web 群聊的 Host 仍按其原有配对流程单独运行。[原版网页群聊配置](../docs/WEB-GROUPS.zh-CN.md)
 - 邮件请求与错误尝试由身份服务限流。反向代理后，当前后端的 IP 配额按代理连接共同计算。多人公网部署需要按预期使用量另验。双区域用户目录、自动发证、证书续期和对公网 ChatGPT 工作区的实际接入均需独立验证。

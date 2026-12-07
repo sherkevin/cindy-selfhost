@@ -15,6 +15,7 @@
 ### 1. 待澄清事项
 
 - 沿用原已确认范围；无新增未决事项。常规技术核实由工程师负责；必要外部条件失效则按 SOP 退回澄清。
+- 2026-12-06 开发前环境核实｜当前隔离执行环境没有 `magpie` 实际 CLI：`command -v magpie` 为空，文件系统也没有 magpie 实现或包；`MAGPIE_URL`、`MAGPIE_TOKEN`、`MAGPIE_HOME` 均未设置。没有获准自有 API 的测试路由：`ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`、`ANTHROPIC_API_KEY`、`DEEPSEEK_API_KEY` 均未设置。外网不可用：`github.com`、`registry.npmjs.org` 均 DNS 解析失败。因此无法在本环境按“统一复用 Magpie 供应商、模型目录与网关接口”完成真实接入和验证。另请确认 P0 验收中的“禁用不误显示为可用”是指供应商/模型停用状态，还是 P2 的账号独立禁用；当前首版供应商页只有保存、切换和测试，没有停用控件。首版自有 API 的历史证据保留，本轮不重做。
 
 ### 2. 需求描述
 

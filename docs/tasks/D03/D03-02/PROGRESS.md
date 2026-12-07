@@ -22,3 +22,12 @@
 - 原 PRD/进展/验收固定来源均保留。
 - 当前前置：无。
 - 旧 Git 进展保留为证据检查点；新版完成情况迁移为唯一在线文档，生产启用前由控制器完成同步验收。
+
+## 2026-12-06 · P0 开发前环境核实与阻塞
+
+- **状态：P0 待澄清（Magpie 外部条件与“禁用”范围需确认）**。本轮没有开始可交付的 Magpie 接入开发，没有提交 review_candidate。
+- **实际核实**：`command -v magpie` 为空，`magpie --version` 无法执行；文件系统未找到 magpie 实现或 Python 模块。`MAGPIE_URL`、`MAGPIE_TOKEN`、`MAGPIE_HOME`、`MAGPIE_BIN` 均未设置；`ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`、`ANTHROPIC_API_KEY`、`DEEPSEEK_API_KEY` 也均未设置。`github.com`、`registry.npmjs.org` DNS 解析失败，无法下载或安装。
+- **基线自检**：`model_preview_release_model_ui.py` 2/2、`model_preview_config.py` 34/34、`model_preview_operator.py` 18/18、`model_preview_engine.py` 25/25 全部通过；Node 供应商页保存/切换/测试适配冒烟通过（临时假 model CLI；仅验证适配逻辑，不是真实引擎或 Magpie 验收）。历史浏览器测试因 verify venv、Chrome、Playwright 缺失未能重跑。
+- **已有成果不重做**：首版自有 API 的保存/切换/失败恢复/重启验证和 125 项回归按历史验收摘要保留有效；对应代码及 `selfhost/tests/provider_settings_browser.mjs` 保留。
+- **未计为通过**：首版页的供应商配置和模型字段是 Aindy 本地薄适配层，未调用 Magpie 的 `provider add/test`、`models` 或网关管理接口；“统一复用 Magpie 供应商、模型目录与网关接口”尚未完成或验证。`magpie --help` 的能力列表也不能替代真实产品验收。
+- **待决事项**：提供/授权 Magpie 实际版本、路径和接口方式；提供获准自有 API 测试配置；确认 P0 的“禁用不误显示为可用”是供应商/模型停用状态还是 P2 账号独立禁用。条件齐备后按正常产品入口补齐真实新增、连接测试、选择、调用、保存/重开、失败/停用状态证据及必要回归。

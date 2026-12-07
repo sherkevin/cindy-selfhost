@@ -70,3 +70,9 @@
 - 复审实测：`test_d06_03_p0` 1/1 PASS；干净候选 `auth_http.py` 正常入口适配器 harness 11 项全 PASS；`prepare-edge.mjs` 清单/profile/Caddy 路由断言 PASS；`test_qr_login` 3/3、`test_auth.ExpiryAndTransport` 3/3、`test_signup.PersonalSignup` 4/4 PASS；`git diff --check`、测试语法和凭据扫描通过。
 - 历史回执边界同第 1 轮：`auth-isolation-20261201.json`（base 84ee8c08 不在当前仓库对象库）与 `edge-receipt.json` 作为既有已验收机器回执引用；真实 HTTPS 未在当前候选重跑。
 - 结论：P0-01 审计/适配器判据通过，未发现 D06-03 自身 S0/S1 代码缺陷；干净集成候选可用，准备按授权合入 `selfhost`。实际合入 SHA 与远端核实见第 3 轮记录。
+
+## 2026-12-07 · 合入尝试：受保护 git 等待集成审批（保持待验收）
+
+- 尝试按控制器授权推送 `d2a79edf466fc6c2b30caa199dff116729962825` 到 `selfhost`；受保护 git 拒绝：`protected git: integration approval not recorded; keep review pending`，未发生合入。
+- 远端 `selfhost` 仍为 `bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5`；无合入提交 SHA。
+- 当前状态：P0-01 复审通过，但正式合入等待集成审批；按 SOP 保持 `review`（待验收），不绕过审批。

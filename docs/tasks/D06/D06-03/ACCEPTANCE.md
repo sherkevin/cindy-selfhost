@@ -284,3 +284,15 @@
 
 - S1/S2 已整改；干净候选 `d2a79edf` 的最终树不含未验收的 D06-02 产品代码，P0-01 的审计/适配器判据与端点/回归检查通过；未发现 D06-03 自身的 S0/S1 代码缺陷。
 - 按控制器授权，准备将 `d2a79edf466fc6c2b30caa199dff116729962825` 合入 `selfhost`；实际合入与远端核实结果见第 10 节。
+
+## 10. 合入尝试与保护检查（第 2 轮复审后）
+
+- 2026-12-07 按控制器授权尝试：
+
+  ```sh
+  git push origin d2a79edf466fc6c2b30caa199dff116729962825:refs/heads/selfhost
+  ```
+
+- 结果：受保护 git 拒绝，输出 `protected git: integration approval not recorded; keep review pending`，`PUSH_EXIT=1`。
+- 远端核实：`git ls-remote origin refs/heads/selfhost` 仍为 `bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5`；没有发生合入，也没有合入提交 SHA。
+- 结论：D06-03 P0-01 的审计/适配器判据与干净候选检查通过；正式合入等待集成审批记录，按保护检查保持待验收（`review`），不绕过审批、不重复推送。合入后如需回归，将在审批和合入实际发生后按本轮同一测试集复核。

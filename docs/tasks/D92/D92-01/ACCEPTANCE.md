@@ -54,4 +54,13 @@ PRD 中 P0-01（功能）、P0-02（权限）、P0-03（Git）三项需求与验
 
 ## 五、合入回执
 
-（待合入后追加实际远端合入 SHA 与核实结果）
+- 合入命令：`git push origin 918fb4d61b9cdc92ac51d5e3af370642ff7f1a18:refs/heads/validation/aindy-accept-1207-d92-target`
+- 推送回执：`Verified remote refs/heads/validation/aindy-accept-1207-d92-target 918fb4d61b9cdc92ac51d5e3af370642ff7f1a18`，退出码 0。
+- 远端核实：`git ls-remote origin refs/heads/validation/aindy-accept-1207-d92-target` 返回 `918fb4d61b9cdc92ac51d5e3af370642ff7f1a18`。
+- 目标基础提交 `3bea1cae681a17ee1cf8500bb4731af55c892513` 为候选祖先（`git merge-base --is-ancestor` 通过）。
+- 集成回归：目标提交 `918fb4d` 的 `logic.py` 返回式为 `not used and not expired`；`test_probe.py` blob（`b9d75abc`）与基线 `3bea1ca` 一致（未修改）；QA 对同内容执行 `python3 test_probe.py` 退出码 0 且输出 `CASE_AND_NAMESPACE_PASS`。
+- 实际远端目标分支合入提交：**918fb4d61b9cdc92ac51d5e3af370642ff7f1a18**。
+
+## 六、验收结论
+
+P0 全部必需项通过，必要回归通过，正式合入目标主干 `validation/aindy-accept-1207-d92-target` 已核实。结论：done_candidate。

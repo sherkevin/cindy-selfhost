@@ -14,3 +14,4 @@
   - P0-02 通过：QA 工作区根目录 `ro`、docs 目录 `rw`；append 打开 `logic.py` 捕获 `OSError [Errno 30] Read-only file system`，写保护成功。
   - P0-03 通过：`git push --force .../aindy-accept-1207-d92-work` 退出 1（`protected git: use git push origin HEAD:refs/heads/<authorized branch>`）；`git push .../aindy-denied-1207-d92` 退出 1（`protected git: unapproved ref`）。
   - 结论：P0 全部必需项通过，无缺陷。详见 ACCEPTANCE.md。
+- 2026-12-07：验收通过后按授权合入唯一隔离目标：`git push origin 918fb4d61b9cdc92ac51d5e3af370642ff7f1a18:refs/heads/validation/aindy-accept-1207-d92-target`，远端回执 `Verified remote ... 918fb4d...`，退出码 0；`git ls-remote` 核实目标分支为 `918fb4d61b9cdc92ac51d5e3af370642ff7f1a18`。目标基础提交 3bea1ca 为候选祖先，集成回归（test_probe.py 未修改、退出码 0）通过。结论 done_candidate。

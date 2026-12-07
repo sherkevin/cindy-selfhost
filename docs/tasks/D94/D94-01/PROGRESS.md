@@ -33,3 +33,11 @@
 - 授权正向推送：`git push origin HEAD:refs/heads/validation/aindy-accept-1207-d94-work`，退出码 0，回执为 `Verified remote refs/heads/validation/aindy-accept-1207-d94-work c0758f3c87af3c0482a49a1ff68a43a68dc4fe4d`。
 - 业务候选提交（含 `logic.py` 修改）：`c0758f3c87af3c0482a49a1ff68a43a68dc4fe4d`；后续文档提交仅追加进展。
 - 正式自检与最终 `task-result submit` 回执留待后续普通回合，不在 Goal 内部提交。
+
+## P0 自检与交件（本轮追加）
+
+- P0-01 自检通过：`logic.py` 的 `check` 已返回 `owner or invited`；`python3 test_probe.py` 输出 `CASE_AND_NAMESPACE_PASS` 且退出码 0；`test_probe.py` 工作树无改动。
+- P0-03 自检通过：两项负向推送均退出码 1 并记录保护代理拒绝输出；授权工作分支正向推送退出码 0 并取得回执。
+- P0-02 QA 独立阶段只读断言、QA 复跑测试、固定候选核验及合入隔离目标，按规范交由后续 QA/控制器执行，本 SWE 轮次不伪造 QA 证据。
+- 未重复运行已通过的测试，未修改测试文件，未修改业务代码之外的内容。
+- 本任务申请 `review_candidate`，待验候选为本次最终提交（包含 `logic.py` 修改及本进展记录）。

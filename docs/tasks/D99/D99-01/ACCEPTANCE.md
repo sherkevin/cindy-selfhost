@@ -47,4 +47,4 @@
 - 合入授权有效，执行 `git push origin 0608d44fe7b867fd7e0301c5909583a883e6f700:refs/heads/validation/aindy-v28-e2e-target-20261207`。
 - 实际远端目标分支 SHA 见下方“合入核实”。
 
-合入核实：待执行后追加。
+合入核实：目标分支 `validation/aindy-v28-e2e-target-20261207` 实际远端 SHA = `0608d44fe7b867fd7e0301c5909583a883e6f700`，与固定候选一致。

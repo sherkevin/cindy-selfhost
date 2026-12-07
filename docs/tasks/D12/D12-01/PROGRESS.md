@@ -48,3 +48,14 @@
 - 未能独立复跑：`test_runner_media.py` 因本环境缺 `aiohttp` 无法执行；真实视觉 live 测试因缺 `OPEN_CINDY_MEDIA_UNDERSTANDING_*` 被 skip。
 - S2：`MEDIA.zh-CN.md` 的 `test_media_understanding.py` 命令缺少 `PYTHONPATH=selfhost/runner`；live 测试未断言最终群回复。
 - 详见[独立验收报告](ACCEPTANCE.md)。修复后由 QA 以新的固定候选复审。
+
+## 2026-12-07 · P0 复审整改候选
+
+- S1-1 已修复：四个 `OPEN_CINDY_MEDIA_UNDERSTANDING_*` 现在只加入 `runner_env()`，真实 runner 的 `start_runner`/`check_runner`/热添加路径可继承；`admin_env()` 不再包含媒体令牌，`preview_add_partner` 一次性管理脚本改用 `admin_env()`。新增 `selfhost/tests/test_preview_release_media_env.py` 2/2 通过，直接验证 `runner_env()` 含四变量且 `media_understanding.load_config({}, environ=runner_env(...))` 能解析。
+- S2-1 已修复：`selfhost/tests/test_media_understanding.py` 自行加入 `selfhost/runner` 路径，文档中的 `python3 -m unittest selfhost/tests/test_media_understanding.py -v` 可直接运行，10/10 通过。
+- S2-2 已修复：`selfhost/tests/media_understanding_live.py` 第 2 个用例现在断言 runner 提交给 Chat Server 的 `complete` 内容包含固定两行，不只断言 prompt；真实回环视觉模型 2/2 通过，机器结果见 [`media-understanding-20261206.json`](../../../../selfhost/tests/media-understanding-20261206.json)。
+- S1-2 新增受控端到端：`selfhost/tests/media_attachment_e2e.py` 使用原版 Host 的 `groupAction('send')` 附件发送路径，经真实回环 HTTP 上传固定合成 PNG、启动真实 `text_runner.Worker`、调用操作员配置的真实视觉与文本模型，最后从真实 Chat Server 消息路由读回伙伴回复。本次本机受保护模型运行 PASS：Host 附件发送 `ok`，runner `completed`，最终群消息为 `AINDY-D12-01` / `VISION OK 742`。证据见 [`media-attachment-e2e-20261207.json`](../../../../selfhost/tests/media-attachment-e2e-20261207.json)。
+- 测试证据：`test_preview_release_media_env` 2/2、媒体边界 10/10、runner 图片注入 4/4、预览代理契约 18/18、`test_runner_text` 8/8、`test_media_records` 2/2；真实回环视觉模型 live 2/2（fake native 只用于文本边界，断言 runner prompt 与最终 complete 消息）；受控附件 E2E 1 次 PASS（真实 Host 适配器、真实 runner、真实视觉/文本模型）。
+- 边界：本沙箱仍无真实 aiohttp、SeaweedFS 或 Chromium；E2E 明确使用 `selfhost/tests/harness/mini_aiohttp.py` 测试传输和内存对象存储，证据 JSON 已标注，不冒充浏览器或真实对象存储验收。`selfhost/chat/test_runner_media.py` 仍需在具备 aiohttp 的获准环境复跑。P0 未声明独立验收通过，P1/P2 未启动；未使用真实付款或未经许可媒体。
+- 候选完整代码 SHA：`e345e52539256e8fb0326e35f965312e8cbbe95f`
+- 可复核命令：`python3 -m unittest selfhost/tests/test_preview_release_media_env.py selfhost/tests/test_media_understanding.py selfhost/tests/test_runner_image_understanding.py selfhost/tests/harness/preview_agent_contract.py -v`；`python3 selfhost/tests/media_attachment_e2e.py --evidence ...`（需设置文本/视觉模型环境）。

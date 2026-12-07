@@ -59,3 +59,15 @@
 - 边界：本沙箱仍无真实 aiohttp、SeaweedFS 或 Chromium；E2E 明确使用 `selfhost/tests/harness/mini_aiohttp.py` 测试传输和内存对象存储，证据 JSON 已标注，不冒充浏览器或真实对象存储验收。`selfhost/chat/test_runner_media.py` 仍需在具备 aiohttp 的获准环境复跑。P0 未声明独立验收通过，P1/P2 未启动；未使用真实付款或未经许可媒体。
 - 候选完整代码 SHA：`e345e52539256e8fb0326e35f965312e8cbbe95f`
 - 可复核命令：`python3 -m unittest selfhost/tests/test_preview_release_media_env.py selfhost/tests/test_media_understanding.py selfhost/tests/test_runner_image_understanding.py selfhost/tests/harness/preview_agent_contract.py -v`；`python3 selfhost/tests/media_attachment_e2e.py --evidence ...`（需设置文本/视觉模型环境）。
+
+## 2026-12-07 · P0 独立验收复审（第 2 轮）
+
+- 固定候选：`e345e52539256e8fb0326e35f965312e8cbbe95f`；集成候选同候选；目标基础：`bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5`。
+- 结论：**P0 必需项通过，准予合入；合入审批未记录，保持 review（待验收），本轮未合入**。
+- S1-1 已修复并通过：`runner_env()` 含四个媒体变量，`admin_env()` 不含令牌，`test_preview_release_media_env` 2/2；独立检查 `load_config` 可解析。
+- S2-1 已修复：文档命令直接运行 `test_media_understanding` 10/10。
+- S2-2 已修复：live 测试断言 final complete 文本含两行；真实回环视觉模型 2/2，最终 `AINDY-D12-01 / VISION OK 742`。
+- S1-2 已补充：`media_attachment_e2e.py` 用原版 Host `groupAction('send')`、真实 Chat Server 路由、真实 runner、真实视觉/文本模型；独立复跑 PASS，最终群消息 `AINDY-D12-01` / `VISION OK 742`。边界为 `mini_aiohttp` 测试传输和内存对象存储，已在证据中标注。
+- 独立回归：runner API 8/8、runner grant management 6/6、scoped grant 7/7、work control 7/7、work queue 4/4、media records 2/2、group members 4/4、group lifecycle 5/5；`test_runner_media` 4/4（QA 进程内 aiohttp 兼容客户端）；文本 runner 8/8、preview 契约 18/18。
+- 合入尝试：`git push origin e345e525...:refs/heads/selfhost` 被保护策略拒绝，提示 `integration approval not recorded; keep review pending`；远端 `selfhost` 仍为 `bcf3f8d3`。
+- 详见[独立验收报告](ACCEPTANCE.md)第 2 轮复审；待审批记录后按授权合入并核实远端。

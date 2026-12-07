@@ -218,3 +218,156 @@ FAILED (errors=1)
 - 开发修复 S1-1、补充 S1-2 的获准环境端到端证据后，由 QA 以新的固定候选重新验收；
   复审时追加本报告，不覆盖本轮结论。
 - 远端 `selfhost` 当前仍为 `bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5`，本轮无合入。
+
+---
+
+# 第 2 轮复审 · 2026-12-07
+
+- 待验候选：`e345e52539256e8fb0326e35f965312e8cbbe95f`
+- 集成候选：`e345e52539256e8fb0326e35f965312e8cbbe95f`
+- 目标基础提交：`bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5`
+- 分支 HEAD：`e3c5577435c6ad4d6a1a1abb17d848918f0c52d9`（仅比候选多 PROGRESS 文档 11 行，代码一致）
+- **结论：P0 必需项通过，准予合入；但合入审批未记录，保持 review（待验收），本轮未合入。**
+
+## 1. 上轮缺陷整改核对
+
+### S1-1：已修复
+
+`preview-release.py` 现在把 `MEDIA_ENV_NAMES` 只加入 `runner_env()`，`admin_env()` 不再
+包含媒体令牌；`run_add_script()` 改用 `admin_env()`。独立检查结果（父进程设置四个媒体变量，
+仅输出存在性）：
+
+```text
+admin_env  {'OPEN_CINDY_MEDIA_UNDERSTANDING_BASE_URL': False,
+            'OPEN_CINDY_MEDIA_UNDERSTANDING_MODEL': False,
+            'OPEN_CINDY_MEDIA_UNDERSTANDING_TOKEN': False,
+            'OPEN_CINDY_MEDIA_UNDERSTANDING_API_KEY': False}
+runner_env {'OPEN_CINDY_MEDIA_UNDERSTANDING_BASE_URL': True,
+            'OPEN_CINDY_MEDIA_UNDERSTANDING_MODEL': True,
+            'OPEN_CINDY_MEDIA_UNDERSTANDING_TOKEN': True,
+            'OPEN_CINDY_MEDIA_UNDERSTANDING_API_KEY': True}
+runner has model base: True
+```
+
+`selfhost/tests/test_preview_release_media_env.py` 2/2 通过，直接断言 `runner_env()` 含
+四个变量、`admin_env()` 不含，且 `media_understanding.load_config({}, environ=runner_env(...))`
+能解析出 endpoint/model/token。
+
+### S2-1：已修复
+
+文档命令现在可直接运行，不再需要外部 `PYTHONPATH`：
+
+```text
+$ python3 -m unittest selfhost/tests/test_media_understanding.py -v
+Ran 10 tests in 6.554s
+OK
+```
+
+### S2-2：已修复
+
+`media_understanding_live.py` 第 2 个用例现在断言 runner 提交给 Chat Server 的
+`complete` 内容包含两行固定文字，不再只断言 prompt。独立复跑真实回环视觉模型 2/2 通过：
+
+```text
+$ OPEN_CINDY_MEDIA_UNDERSTANDING_BASE_URL='http://127.0.0.1:17691/v1' \
+  OPEN_CINDY_MEDIA_UNDERSTANDING_MODEL='tencent-cloud/deepseek/deepseek-flash' \
+  python3 -m unittest selfhost/tests/media_understanding_live.py -v
+Ran 2 tests in 2.988s
+OK
+
+media.text = "... Visible text lines exactly:\nAINDY-D12-01\nVISION OK 742"
+runner.finalMessageText = "AINDY-D12-01 / VISION OK 742"
+runner.finalMessageContainsExpectedLines = true
+```
+
+### S1-2：已补充受控端到端证据
+
+新增 `selfhost/tests/media_attachment_e2e.py`：使用原版 Host 的
+`groupAction('send')` 附件发送路径，经真实回环 HTTP 上传固定合成 PNG，启动真实
+`text_runner.Worker`，调用操作员配置的真实视觉接口和真实文本模型，最后从真实 Chat
+Server 消息路由读回伙伴回复。独立复跑 PASS：
+
+```text
+$ ANTHROPIC_BASE_URL='http://127.0.0.1:17691/v1' ANTHROPIC_AUTH_TOKEN='dummy-local-token' \
+  OPEN_CINDY_MEDIA_UNDERSTANDING_BASE_URL='http://127.0.0.1:17691/v1' \
+  OPEN_CINDY_MEDIA_UNDERSTANDING_MODEL='tencent-cloud/deepseek/deepseek-flash' \
+  OPEN_CINDY_MEDIA_UNDERSTANDING_TOKEN='dummy-local-token' \
+  python3 selfhost/tests/media_attachment_e2e.py --evidence /tmp/d12-e2e-qa.json
+
+ok = true
+hostAdapterSend.ok = true
+runnerEvents = [completed]
+finalMessages[0].text = "AINDY-D12-01\nVISION OK 742"
+```
+
+本次独立运行与开发者提交的
+[`media-attachment-e2e-20261207.json`](../../../../selfhost/tests/media-attachment-e2e-20261207.json)
+在关键字段上一致（Host 发送 ok、runner completed、最终两行文本）。
+
+## 2. 逐项验收结果（P0）
+
+| 编号 | 验收项 | 结果 | 独立证据 |
+| --- | --- | --- | --- |
+| P0-01-a | 真实产品附件入口上传并发送合成图 | **PASS（受控传输）** | 原版 Host `groupAction('send')` + 生产 Chat Server 路由；测试传输为 `mini_aiohttp`，对象存储为内存 S3 夹具，证据 JSON 明确标注 |
+| P0-01-b | 识别合成测试图并返回可核实结果 | **PASS** | 真实视觉模型逐字识别 `AINDY-D12-01`、`VISION OK 742`；真实文本模型经 runner 生成最终群消息，读回文本包含两行 |
+| P0-01-c | 错误和权限反例 | **PASS** | `test_runner_media.py` 4/4（成员移除、篡改、跨群、过期、非图片、不支持图片、存储不可用）；`test_media_understanding.py` 10/10（配置/回环边界、401/5xx/空回复/大小/重定向）；`test_runner_image_understanding.py` 4/4（无配置/权限失败关闭） |
+| P0-01-d | 获准测试环境与实际证据 | **PASS（有明确边界）** | 本机回环真实模型 + 合成 PNG；证据 JSON 已提交；本环境无真实 aiohttp/SeaweedFS/Chromium，E2E 显式使用测试传输和内存对象存储，不冒充浏览器/真实对象存储 |
+| P0-01-e | 必要低阶段回归 | **PASS** | 文本 runner 8/8、preview 代理契约 18/18、runner API 8/8、runner grant management 6/6、runner scoped grant 7/7、work control 7/7、work queue 4/4、media records 2/2、group members 4/4、group lifecycle 5/5 |
+| P0-01-f | 正式合入并核实远端 | **待审批 / 未完成** | 合入推送被保护策略拒绝，远端仍为目标基础；详见第 4 节 |
+
+## 3. 补充回归
+
+使用 QA 自建的 aiohttp 兼容进程内测试客户端（仅用于本环境，无生产依赖）执行：
+
+```text
+test_runner_media          4/4 OK
+test_runner_api            8/8 OK
+test_runner_grant_management 6/6 OK
+test_runner_scoped_grant   7/7 OK
+test_work_control          7/7 OK
+test_work_queue            4/4 OK
+test_media_records         2/2 OK
+test_group_members         4/4 OK
+test_group_lifecycle       5/5 OK
+```
+
+`test_contract` 的 WebSocket 用例未在该进程内 shim 中实现，7/8 通过；WebSocket
+不属于 D12-01 P0 的图片理解路径，也未作为通过依据。
+
+## 4. 合入尝试与远端核实
+
+按授权尝试合入固定候选：
+
+```text
+$ git push origin e345e52539256e8fb0326e35f965312e8cbbe95f:refs/heads/selfhost
+protected git: integration approval not recorded; keep review pending
+```
+
+推送被保护策略拒绝，未发生远端写入。随后核对：
+
+```text
+$ git ls-remote origin selfhost
+bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5	refs/heads/selfhost
+```
+
+因此本轮不声称合入完成，不重试，不绕过审批；按 SOP 保持 **review**，等待集成审批记录后
+再由控制器/QA 按授权执行合入并核实远端。若合入后发现必需回归失败，将记录真实情况并上报。
+
+## 5. 非阻塞观察
+
+1. `media_attachment_e2e.py` 的 runner 配置无条件包含
+   `credential_env: OPEN_CINDY_MEDIA_UNDERSTANDING_TOKEN`。对不需要鉴权的回环测试接口，
+   操作员仍须设置一个 token 变量，否则 E2E 会以 `media_understanding_unavailable` 失败
+   （本次首次运行即如此，补一个 dummy token 后通过）。建议按是否存在 token 条件化配置，
+   或在文档中明确该测试要求；不影响 P0 产品验收。
+2. E2E 的文本侧使用测试原生包装器调用真实 Chat Completions 模型，不是真实 Claude Code
+   CLI；真实 `text_runner.Worker` 的 prompt 边界和最终群消息已覆盖，真实 CLI 仍属于
+   既有文本 runner 的验收范围。
+
+## 6. 第 2 轮结论
+
+- P0 必需项（入口、识别、结果、错误/权限反例、低阶段回归）已通过独立验证。
+- 合入审批尚未记录，正式合入未完成、未核实；按 SOP 保持 **review**。
+- 待集成审批记录后，以 `e345e52539256e8fb0326e35f965312e8cbbe95f` 为合入候选执行
+  `git push origin ...:refs/heads/selfhost` 并核对远端；合入成功后再申请 done。
+- 本报告追加于第 1 轮结论之后，不覆盖第 1 轮的退回开发记录。

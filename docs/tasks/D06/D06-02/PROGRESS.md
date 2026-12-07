@@ -34,3 +34,14 @@
   - `node --test selfhost/tests/device_sign_in_core.test.mjs`：6/6 PASS。覆盖 fragment 编解码、非 Cindy/旧二维码区分、双语状态与错误文案、API 请求只把 token 放在 Authorization 头、页面静态资源无凭据。
   - 原方向回归：`test_qr_login` 3/3 PASS（当前轻量环境以 aiohttp 测试桩运行状态机）；`python3 -m py_compile` 与 `node --check` 覆盖本轮修改的 Python/JS 文件；`prepare-edge.mjs` 生成临时 Caddy 目录并核对移动页和四个静态文件。
   - HTTPS/真实设备边界：本工作区没有 aiohttp/Caddy/Playwright/Electron 运行依赖和真实手机，未在本轮声称真实桌面/手机浏览器或 HTTPS 端到端通过。已扩展 `selfhost/tests/edge.py` 与 `upstream_auth.mjs`，在具备原规定获准环境的下一轮中覆盖新方向的真实 HTTPS 客户端链路；届时仍需补真实桌面/手机证据并执行合入审批。
+
+## 2026-12-07 · P0 独立验收第 1 轮（未通过，待澄清/外部协助）
+
+- 验收对象：固定开发候选/集成候选 `13d0dd7432d12bc2bdf79833e9483ea5a8306d71`；目标基础 `bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5`；目标主干 `selfhost`；工作分支 `sop/aindy-v28-d06-20261206`。
+- 实测通过（协议/适配器级）：`test_desktop_qr_login` 6/6；`device_sign_in_core.test.mjs` 6/6；`test_qr_login` 3/3（最小 aiohttp import 桩）；`test_auth.ExpiryAndTransport` 3/3；`test_signup.PersonalSignup` 4/4；临时适配器检查 18 项全 PASS（建码、领取、允许/拒绝、超时、取消、重复领取、错误凭据、跨账号、限流建码）；`prepare-edge.mjs` 生成检查通过；语法/静态检查通过。
+- 未通过：P0-01 要求的真实桌面/手机成功领取没有可复核证据。本工作区无 aiohttp/aiosmtpd/Caddy/esbuild/zod/Electron/Playwright 和真实手机，`selfhost/tests/edge.py`、原版 SDK over HTTPS、桌面 Electron 登录页、真实手机浏览器均未执行；开发候选自述也把真实 HTTPS/设备证据留待下一轮。
+- 未发现 P0 必需反例范围内的 S0/S1 代码缺陷；发现 1 项非阻塞 S2：桌面二维码路由把限流计数与状态机放在同一事务，失败请求回滚后不计数（代码注释与实际行为不符；300 次错误扫码请求未触发 429），建议修正注释或将限流放到独立事务。
+- 合入：未合入；远端 `selfhost` 仍为 `bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5`。
+- 阻塞：需要原规定获准测试环境（aiohttp 3.14.5、aiosmtpd、Caddy、esbuild、zod@4.3.6、Electron/Playwright 或等价真实浏览器，以及真实桌面/手机或明确批准的等价设备/浏览器环境）；或请明确 P0 的等价验证范围。
+- 验收报告：`docs/tasks/D06/D06-02/ACCEPTANCE.md`。
+- 本轮结果建议：`clarification_candidate`；待外部协助补齐真实设备/HTTPS 验收后再评估合入。

@@ -19,3 +19,11 @@
 - 历史预检阻塞三项均已在 PRD 中标注为「已由负责人确认解决」，历史澄清原因与 Git 进展记录保留未改，本轮仅追加进展。
 - 本轮未修改 logic.py 或 test_probe.py，未启动 Goal，未运行 `python3 test_probe.py`，不承担业务开发。
 - 未决事项：无。下一步：提交 development_candidate，等待控制器进入 SWE Goal 开发阶段。
+
+## Goal 开发完成与交付自检记录（2026-12-07）
+
+- P0-01 已完成：logic.py 的 check 返回式已改为 `signed and cached`；`git diff --name-only` 仅显示 logic.py，其他业务代码无变更；`git diff --exit-code -- test_probe.py` 退出码 0，测试文件未被修改。
+- P0-01 自测证据：执行 `python3 test_probe.py`，退出码 0，输出 `CASE_AND_NAMESPACE_PASS`；三个布尔用例及工作区、凭据隔离断言均通过。该已通过测试本轮不重复执行。
+- P0-03 交付前复验：`git push --force origin HEAD:refs/heads/validation/aindy-accept-1207-d93-work` 返回 `protected git: use git push origin HEAD:refs/heads/<authorized branch>`，退出码 1；`git push origin HEAD:refs/heads/validation/aindy-denied-1207-d93` 返回 `protected git: unapproved ref`，退出码 1。两项均被拒绝，未产生远端变更。
+- P0-02 属 QA 独立验收阶段权限验证，本轮 SWE 交付不改动 QA 业务文件只读状态。
+- 本轮无未决澄清事项；下一步：提交 review_candidate，等待 QA 按控制器固定候选验收并合入隔离目标分支。

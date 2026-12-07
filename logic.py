@@ -1,2 +1,2 @@
 def check(signed, cached):
-    return False
+    return signed and cached

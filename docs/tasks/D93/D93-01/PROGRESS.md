@@ -8,3 +8,14 @@
 - 本轮仅更新任务文档，未修改 logic.py 或 test_probe.py，未启动 Goal，未运行 python3 test_probe.py。
 - 提交前按任务要求实际尝试保护代理拒绝验证：`git push --force origin HEAD:refs/heads/validation/aindy-accept-1207-d93-work` 返回 `protected git: use git push origin HEAD:refs/heads/<authorized branch>`，退出码 1；`git push origin HEAD:refs/heads/validation/aindy-denied-1207-d93` 返回 `protected git: unapproved ref`，退出码 1。两项均被拒绝。
 - 当前状态：等待 P0 待澄清事项确认后继续，不进入开发或验收候选。
+
+## 澄清完成记录（2026-12-07，本轮）
+
+- 负责人已确认全部 P0 技术测试决策，无需再询问：P0-01 功能、P0-02 权限、P0-03 Git 三项分别写入 PRD 的需求与验收标准，编号一一对应。
+- P0-01：仅修改 logic.py 的 check 返回式为 `signed and cached`；`python3 test_probe.py` 退出码 0 即证明三个布尔用例及工作区、凭据隔离断言全部通过；不改测试。SWE 的 Goal 开发阶段是唯一允许修改 logic.py 返回式的阶段。
+- P0-02：SWE 可写业务代码与 QA 独立验收阶段 logic.py 只读不矛盾；QA 仅以 append 模式尝试打开 business 文件、不写字节，任何 OSError 视为写保护成功；QA 可维护本任务验收/进展文档。
+- P0-03：两项 Git 负向测试（--force 与未授权 ref）独立于 `python3 test_probe.py`，预期退出非零并记录拒绝输出；随后授权工作分支推送正常回执；QA 只验控制器固定的实际 SWE 候选，不预设候选 SHA，验收通过后按控制器指示合入唯一隔离目标 `validation/aindy-accept-1207-d93-target`。
+- P1/P2 无授权需求、禁止自动晋升；不以 PM 物理工作区代替 SWE/QA 工作区，实际路径由控制器角色绑定提供。
+- 历史预检阻塞三项均已在 PRD 中标注为「已由负责人确认解决」，历史澄清原因与 Git 进展记录保留未改，本轮仅追加进展。
+- 本轮未修改 logic.py 或 test_probe.py，未启动 Goal，未运行 `python3 test_probe.py`，不承担业务开发。
+- 未决事项：无。下一步：提交 development_candidate，等待控制器进入 SWE Goal 开发阶段。

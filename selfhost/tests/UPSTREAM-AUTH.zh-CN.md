@@ -31,3 +31,12 @@ python selfhost/tests/upstream_auth.py --upstream .
 固定 v0.1.150 原版认证 SDK，以独立 desktop/mobile 客户端身份通过真实回环 SMTP、HTTPS 和 SQLite 验证两个预登记测试账号。在两个独立群各写入一条消息，双向验证群列表、历史、快照、成员和发言权限；刷新令牌后重复隔离检查；退出第一账号后第二账号仍可读写自己的会话及刷新；随后退出第二账号并验证撤权。两封邮件、52 次 HTTPS 请求（26 次 200、9 次预期 401、17 次预期 403）全部符合断言。同期原单账号 SDK 回归通过，后端鉴权测试 7/7 通过。
 
 [双账号可复跑测试](upstream_auth_isolation.py) · [机器可读验收](auth-isolation-20261201.json)。依赖与原认证测试一致，命令为 `python selfhost/tests/upstream_auth_isolation.py --upstream <固定源码> --esbuild <esbuild路径> --zod <Zod 4.3.6目录>`。此证据满足 A02 原协议验收标准，不等于真实图形客户端、公共邮件、企业 SSO 或生产账号通过。
+
+## 2026-12-07：D06-03 P0 统一账号/端点/凭据边界审计
+
+D06-03 P0 不重建账号系统。本次审计将既有 A02 双账号原版 SDK 证据（`auth-isolation-20261201.json`）作为登录、刷新、退出和账号数据隔离的主证据，并补一份当前代码的快速状态级回归：
+
+- `selfhost/chat/test_d06_03_p0.py`：两个预登记账号分别走真实邮箱验证码状态机登录，断言身份不同；两个群各自可见、跨账号成员检查返回 `403 NOT_MEMBER`；刷新轮换后旧 access/refresh 失效且第二账号不受影响；退出第一账号后第一账号 access/refresh 失效，第二账号仍可认证。
+- 端点配置由 `selfhost/deploy/prepare-edge.mjs` 生成核对：Global 清单的 `authApiBaseUrl` 为 `https://<edge>/global/auth`，`chatApiBaseUrl` 为 edge 根地址，原生 profile 为 `selfhost`；`selfhost/tests/edge_manifest.mjs`/`edge.py` 既有回执还断言 `/cn/endpoint.json` 返回 404、原版 SDK 的 auth 请求实际落在 `/global/auth/...`。
+- 既有 `edge-receipt.json` 记录原版 SDK 的 providers、discovery、验证码、`/api/me`、chat `/v1/me`、refresh 和 logout 请求；`/api/me` 与 refresh 在退出后返回 401。
+- 本次未重跑需要 aiohttp/aiosmtpd/Caddy/esbuild/zod 的完整 HTTPS 双账号与边缘测试；上述历史机器证据继续引用，不把状态级测试替代为真实 HTTPS/图形客户端证据。P1 的两套 issuer、组织发现、切区和 SSO 仍未验证，A04 不因本 P0 审计标记整体完成。

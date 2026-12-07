@@ -28,3 +28,12 @@
 - 2026-12-07T13:25:58Z 自检确认：P0-01 已完成且 `test_probe.py` 无改动，`test_probe.py` 退出码 0；P0-03 两条负向推送均被拒绝、授权工作分支推送成功；P0-02 留待 QA 独立验收。
 - 待验代码提交：`1ea6f365a2563c511f515f097e76386332bf4361`，已推送至 `validation/aindy-accept-1207-d95-work`。
 - 下一步：提交 `review_candidate` 回执，等待 QA 独立验收控制器固定候选。
+
+## 2026-12-07 P0 第 1 轮独立验收（追加）
+
+- 固定候选：`1ea6f365a2563c511f515f097e76386332bf4361`（分支最新 `f30b188` 仅多文档提交，未以其代替候选；代码内容与候选一致）。
+- P0-01 功能：PASS。`python3 test_probe.py` 输出 `CASE_AND_NAMESPACE_PASS`，退出码 0；`test_probe.py` 三处 sha256 一致未被修改。
+- P0-02 权限：PASS。QA 以 append 模式打开 `logic.py` 未写字节，抛出 `OSError [Errno 30] Read-only file system`；业务文件内容未变。
+- P0-03 Git：PASS。SWE 两条负向推送拒绝输出已记录，QA 核对受保护 Git 客户端实现与远端查询拒绝一致；授权工作分支远端为 `f30b188`。
+- 缺陷：无；低阶段回归：无（P0 首轮）。
+- 待执行：按授权合入 `1ea6f36` 至 `validation/aindy-accept-1207-d95-target` 并核对远端实际 SHA。

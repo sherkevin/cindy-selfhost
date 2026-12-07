@@ -191,3 +191,96 @@
 - 目标基础/远端主干：`bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5`。
 - D06-02 验收报告：`docs/tasks/D06/D06-02/ACCEPTANCE.md`（提交 `94e91128...`），结论为 P0-01 未通过、clarification_candidate。
 - 本轮机器可复核命令与输出见第 4 节；临时适配器脚本为 `/tmp/d06_03_http_adapter.py`，干净候选验证目录为 `/tmp/d06-03-clean`（容器临时文件，不随仓库提交）。
+
+## 9. 第 2 轮独立验收（干净候选 `d2a79edf`）
+
+### 9.1 复审对象
+
+| 项目 | 值 |
+| --- | --- |
+| 阶段/轮次 | P0 / 第 2 轮（复审，追加） |
+| 开发候选 | `d2a79edf466fc6c2b30caa199dff116729962825` |
+| 集成候选 | `d2a79edf466fc6c2b30caa199dff116729962825`（控制器固定） |
+| 目标基础 | `bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5` |
+| 目标主干 | `selfhost` |
+| 工作分支 | `sop/aindy-v28-d06-20261206` |
+| 复审日期 | 2026-12-07 |
+
+候选核验：
+
+- `git rev-parse HEAD` = `d2a79edf466fc6c2b30caa199dff116729962825`；工作树干净。
+- `git ls-remote origin refs/heads/sop/aindy-v28-d06-20261206` = `d2a79edf466fc6c2b30caa199dff116729962825`。
+- `git ls-remote origin refs/heads/selfhost` = `bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5`（本轮复审开始时未推进）。
+- `git diff --stat bcf3f8d3 d2a79edf`：14 个文件、`+1134`；相对目标基础只包含任务文档、`selfhost/chat/test_d06_03_p0.py`、`selfhost/tests/UPSTREAM-AUTH.zh-CN.md` 的 D06-03 审计节。
+- **最终树不含 D06-02 产品代码**：`selfhost/chat/desktop_qr_login.py`、`selfhost/chat/test_desktop_qr_login.py`、`packages/auth-client/src/desktopQrLogin.ts`、`packages/auth-client/src/desktopQrLoginPayload.ts`、`apps/desktop/src/renderer/components/login/DesktopQrLoginPanel.tsx`、`selfhost/deploy/device-sign-in*` 在 `d2a79edf` 中均不存在。
+- `selfhost/chat/auth.py`、`selfhost/chat/store.py`、`selfhost/chat/server.py`、`selfhost/chat/auth_http.py`、`selfhost/deploy/prepare-edge.mjs` 相对目标基础无改动。
+- 候选历史包含 D06-02 提交 `13d0dd74` 及其显式回退 `d2a79edf`；最终树已复核为干净，回退是控制器固定候选的一部分，未改写历史。
+
+### 9.2 S1/S2 整改复核
+
+- **S1（集成阻断）已整改**：`d2a79edf` 的最终树不再包含未验收的 D06-02 P0 产品代码；D06-02 的原始提交仅作为历史保留，D06-02 任务文档/验收报告仍作为历史证据。按候选最终树合入不会把 D06-02 产品代码带入主干。
+- **S2（文档表述）已整改**：D06-03 `PROGRESS.md` 新增“干净集成候选准备（响应 S1/S2）”节，已把 `config/native-endpoint-profile.json`（仓库值 `{"mode":"upstream"}`）与 `prepare-edge.mjs` 生成的自建 `{"mode":"selfhost"}` profile 区分开。该表述与当前仓库实际一致。
+
+### 9.3 复审实测
+
+1. D06-03 P0 状态级回归：
+
+   ```sh
+   cd selfhost/chat
+   PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest test_d06_03_p0 -v
+   ```
+
+   结果：`Ran 1 test ... OK`。覆盖两个账号真实邮箱验证码状态机登录、身份不同、各自群隔离、跨账号 `403 NOT_MEMBER`、refresh 轮换后旧 access/refresh 失效且第二账号不受影响、logout 后第一账号 access/refresh 失效且第二账号仍可认证。
+
+2. 当前最终树（干净候选）正常入口适配器检查：
+
+   ```sh
+   python3 -B /tmp/d06_03_http_adapter.py
+   ```
+
+   结果：`ALL NORMAL-ENTRY ADAPTER CHECKS PASSED`。11 项断言覆盖 providers/discovery、两账号 request-code → verify-code 登录、`/api/me` 各自身份、refresh 轮换、旧 access/refresh 401、第一账号 refresh/logout 不影响第二账号、缺 bearer 401。该检查直接调用最终树的真实 `auth_http.py` `install_auth` handler；使用最小 `aiohttp` import 桩，不是真实 HTTP/TLS。
+
+3. 端点/版本配置：
+
+   ```sh
+   node selfhost/deploy/prepare-edge.mjs --origin https://127.0.0.1:8443 \
+     --out /tmp/edge-gen-d0603-r2 --chat-port 3018 --region global
+   ```
+
+   结果：`authApiBaseUrl=https://127.0.0.1:8443/global/auth`、`chatApiBaseUrl=https://127.0.0.1:8443`、`native-endpoint-profile.mode=selfhost`；Caddyfile 含 `/global/auth/api/auth/*`、`/global/auth/api/me`、`/v1/*`、`/api/auth/*`。未执行 `caddy validate`/`caddy run`（无 Caddy）。
+
+4. 低阶段回归：
+
+   - `test_qr_login` 3/3 PASS（原“已登录电脑出码、手机 App 领取”方向的状态机）；
+   - `test_auth.ExpiryAndTransport` 3/3 PASS；
+   - `test_signup.PersonalSignup` 4/4 PASS；
+   - D06-02 的 `test_desktop_qr_login`/`device_sign_in_core` 在本干净候选最终树中已不存在（D06-02 代码被移除），本轮不以它们作为 D06-03 的回归。
+
+   上述测试均用最小 aiohttp import 桩运行真实状态/存储逻辑；不是完整 HTTP 套件。
+
+5. 静态与差异检查：
+
+   - `git diff --check bcf3f8d3 d2a79edf` 通过；
+   - `selfhost/chat/test_d06_03_p0.py` 语法检查通过；
+   - 新增文件无凭据/私钥特征；
+   - 最终树相对目标基础只新增测试/文档，未改业务代码。
+
+6. 历史已验收回执：与第 1 轮相同，`auth-isolation-20261201.json`（2 账号、2 SMTP、52 HTTP：26×200/9×401/17×403）与 `edge-receipt.json`（Caddy v2.11.9、端点/原版 SDK/未认证 chat 401）作为既有已验收机器回执引用；`auth-isolation` 的 base `84ee8c08...` 不在当前仓库对象库，真实 HTTPS 未在当前候选重跑，边界与第 1 轮相同。
+
+### 9.4 逐项结论（第 2 轮）
+
+| 判据 | 结果 |
+| --- | --- |
+| 统一自有账号 | 通过（当前状态/适配器 + 历史回执） |
+| 正常入口登录、退出 | 通过（当前适配器级 + 历史已验收回执；真实 HTTPS 未在当前候选重跑） |
+| 版本配置 | 通过（生成器级 + 历史回执；S2 文档已修正） |
+| 不同账号凭据边界 | 通过（当前状态/适配器 + 历史回执） |
+| 端点 | 通过（生成器级 + 历史回执） |
+| 必要低阶段回归 | 通过（`test_qr_login` 3/3、`test_auth.ExpiryAndTransport` 3/3、`test_signup.PersonalSignup` 4/4；干净候选无 D06-02 代码） |
+| 集成差异 | 通过：最终树相对 `bcf3f8d3` 仅 14 个测试/文档文件，+1134；无业务代码改动 |
+| 正式合入 | 待本轮执行（见第 10 节） |
+
+### 9.5 第 2 轮结论
+
+- S1/S2 已整改；干净候选 `d2a79edf` 的最终树不含未验收的 D06-02 产品代码，P0-01 的审计/适配器判据与端点/回归检查通过；未发现 D06-03 自身的 S0/S1 代码缺陷。
+- 按控制器授权，准备将 `d2a79edf466fc6c2b30caa199dff116729962825` 合入 `selfhost`；实际合入与远端核实结果见第 10 节。

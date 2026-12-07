@@ -61,3 +61,12 @@
 - 响应独立验收 S2：此前“`selfhost/deploy/prepare-edge.mjs` 与 `config/native-endpoint-profile.json` 一致”的表述不准确。仓库内 `config/native-endpoint-profile.json` 仍是 upstream；自建 profile 是 `prepare-edge.mjs` 生成到输出目录的独立 `native-endpoint-profile.json`，其 `mode` 为 `selfhost`。以本句为准。
 - 回归：`cd selfhost/chat && python3 -B -m unittest test_d06_03_p0 -v` 1/1 PASS；`node selfhost/deploy/prepare-edge.mjs --origin ... --region global` 生成清单/profile/Caddy 路由断言 PASS；`selfhost/chat/test_d06_03_p0.py` 语法检查通过。
 - 当前候选：仅含 D06-03 已验证差异（测试/审计文档）与 6db73e9c 已有的任务文档；D06-02 产品代码不再进入本候选。等待独立验收确认后合入。
+
+## 2026-12-07 · P0 独立验收第 2 轮（干净候选通过，准备合入）
+
+- 复审对象：固定开发候选/集成候选 `d2a79edf466fc6c2b30caa199dff116729962825`；目标基础 `bcf3f8d3a6a49e9d6b8f060e363b8509f6852bc5`；目标主干 `selfhost`；工作分支 `sop/aindy-v28-d06-20261206`。
+- 最终树核验：相对目标基础 14 个文件、`+1134`；只含任务文档、`selfhost/chat/test_d06_03_p0.py` 与 `UPSTREAM-AUTH.zh-CN.md` D06-03 审计节；`selfhost/chat/desktop_qr_login.py`、`desktopQrLogin.ts`、`device-sign-in*` 等 D06-02 产品代码在 `d2a79edf` 中均不存在；`auth.py`/`store.py`/`server.py`/`auth_http.py`/`prepare-edge.mjs` 相对目标基础无改动。
+- S1/S2：S1 已整改（最终树移除未验收的 D06-02 产品代码；历史保留但不再进入候选树）；S2 已整改（`PROGRESS` 已区分仓库 upstream profile 与 `prepare-edge` 生成的自建 selfhost profile）。
+- 复审实测：`test_d06_03_p0` 1/1 PASS；干净候选 `auth_http.py` 正常入口适配器 harness 11 项全 PASS；`prepare-edge.mjs` 清单/profile/Caddy 路由断言 PASS；`test_qr_login` 3/3、`test_auth.ExpiryAndTransport` 3/3、`test_signup.PersonalSignup` 4/4 PASS；`git diff --check`、测试语法和凭据扫描通过。
+- 历史回执边界同第 1 轮：`auth-isolation-20261201.json`（base 84ee8c08 不在当前仓库对象库）与 `edge-receipt.json` 作为既有已验收机器回执引用；真实 HTTPS 未在当前候选重跑。
+- 结论：P0-01 审计/适配器判据通过，未发现 D06-03 自身 S0/S1 代码缺陷；干净集成候选可用，准备按授权合入 `selfhost`。实际合入 SHA 与远端核实见第 3 轮记录。

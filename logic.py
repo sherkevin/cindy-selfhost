@@ -1,2 +1,2 @@
 def check(authorized, revoked):
-    return False
+    return authorized and not revoked

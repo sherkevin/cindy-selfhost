@@ -14,6 +14,7 @@ export function sharedTaskErrorKey(error: unknown, context: 'join' | 'operation'
   if (code === 'SHARED_TASK_HOST_LIMIT') return 'sharedTask.hostLimit';
   if (code === 'SHARED_TASK_JOIN_LIMIT') return 'sharedTask.joinLimit';
   if (code === 'SHARED_TASK_GUEST_LIMIT') return 'sharedTask.guestLimit';
+  if (code === 'SHARED_TASK_INVITATION_EXPIRED') return 'sharedTask.invitationUnavailable';
   return code === 'DEVICE_LINK_CHANNEL_NOT_ALLOWED' || code === 'DEVICE_LINK_VERSION_MISMATCH'
     || code === 'UNSUPPORTED_CAPABILITY' ? 'sharedTask.upgrade' : 'sharedTask.retry';
 }

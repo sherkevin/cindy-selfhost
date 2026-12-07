@@ -6,7 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   parseSharedTaskPeer, sharedTaskHostPeer, sharedTaskAccountName, SHARED_TASK_HOST_CHANNEL,
   type SharedTaskDetail, type SharedTaskHostCommand,
-  type SharedTaskHostState, type SharedTaskListItem, type SharedTaskOwnedItem,
+  type SharedTaskHostState, type SharedTaskListItem, type SharedTaskOwnedItem, type SharedTaskPermission,
 } from '@cindy/device-link';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
@@ -70,6 +70,7 @@ export function SharedTaskDialog({ open, onOpenChange, session, returnFocus, ini
   const [success, setSuccess] = useState<{ sharedTaskId: string; title: string } | null>(null);
   const [confirm, setConfirm] = useState<Confirmation | null>(null);
   const [busy, setBusy] = useState(false);
+  const [invitePermission, setInvitePermission] = useState<SharedTaskPermission>('collaborate');
   const [manualOpen, setManualOpen] = useState(false);
   const epoch = useRef(0);
   const targetEpoch = useRef(0);
@@ -311,7 +312,8 @@ export function SharedTaskDialog({ open, onOpenChange, session, returnFocus, ini
   }, [open, isAuthenticated, initialInvitation, invitation, ownerGeneration]);
   const invite = () => void run(async current => {
     if (!detail || !target) return;
-    const result = await host(target, { action: 'invite', sharedTaskId: detail.sharedTaskId }) as { invitation: string; invitationLink?: string };
+    const result = await host(target, { action: 'invite', sharedTaskId: detail.sharedTaskId,
+      permission: invitePermission, expiresInMs: 7 * 24 * 60 * 60 * 1000 }) as { invitation: string; invitationLink?: string };
     if (!current()) return;
     const content = result.invitationLink
       ? t('sharedTask.invitationMessage', { title: detail.title || target.title, link: result.invitationLink })
@@ -319,6 +321,13 @@ export function SharedTaskDialog({ open, onOpenChange, session, returnFocus, ini
     try { await navigator.clipboard.writeText(content); }
     catch { if (current()) toast.error(t('sharedTask.invitationCopyFailed')); return; }
     if (current()) toast.success(t('sharedTask.invitationCopied'));
+  });
+  const changePermission = (memberId: string, permission: SharedTaskPermission) => void run(async current => {
+    if (!detail || !target) return;
+    await host(target, { action: 'setPermission', sharedTaskId: detail.sharedTaskId, memberId, permission });
+    if (!current()) return;
+    changed();
+    await loadDetail(target, false);
   });
   const closeCurrent = () => {
     if (detail && target) ask({ kind: 'close', all: false, targets: [{ ...detail, local: !target.deviceId }] });
@@ -355,21 +364,29 @@ export function SharedTaskDialog({ open, onOpenChange, session, returnFocus, ini
           changed(); await loadDetail(target); invalidateLists(); void loadList('owned');
         })}>{t('sharedTask.open')}</Button>
       </> : target.guestId ? <>
-        {empty('sharedTask.joined', 'sharedTask.joinedBody')}<p className="mb-4 break-words text-14 font-medium">{detail.title}</p>
+        {empty('sharedTask.joined', 'sharedTask.joinedBody')}<p className="mb-1 break-words text-14 font-medium">{detail.title}</p>
+        {detail.guests.some(member => member.accountId === user?.id) && <p className="mb-4 text-12 text-[var(--text-secondary)]">{t(detail.guests.find(member => member.accountId === user?.id)?.permission === 'read' ? 'sharedTask.roleRead' : 'sharedTask.roleCollaborate')}</p>}
         <Button variant="secondary" className="w-full text-[var(--error-fg)]" onClick={() => ask({ kind: 'leave', item: detail })}>{t('sharedTask.leaveShort')}</Button>
       </> : <>
         <h3 className="break-words text-14 font-medium">{detail.title || target.title}</h3>
         <p className="mt-1 text-12 text-[var(--text-secondary)]">{deviceName({ local: !target.deviceId, hostDeviceId: detail.hostDeviceId })} · {t('sharedTask.sharingBadge')}</p>
-        <div className="my-5 flex flex-wrap items-center gap-3 rounded-xl border border-[var(--border-default)] p-4"><Link2 size={18} className="shrink-0" aria-hidden />
+        <div className="my-5 rounded-xl border border-[var(--border-default)] p-4"><div className="flex flex-wrap items-center gap-3"><Link2 size={18} className="shrink-0" aria-hidden />
           <div className="min-w-0 flex-1 text-12"><p className="font-medium">{t('sharedTask.inviteBoxTitle')}</p><p className="mt-1 text-[var(--text-secondary)]">{t('sharedTask.inviteBoxHint')}</p></div>
           <Button variant="cta" size="lg" disabled={busy} onClick={invite}>{t('sharedTask.invite')}</Button></div>
+          <div className="mt-4 border-t border-[var(--border-default)] pt-3"><p className="text-12 font-medium">{t('sharedTask.guestAccess')}</p>
+            <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label={t('sharedTask.guestAccess')}>
+              {(['read', 'collaborate'] as const).map(permission => <Button key={permission} variant={invitePermission === permission ? 'primary' : 'secondary'} size="sm" disabled={busy} onClick={() => setInvitePermission(permission)}>{t(permission === 'read' ? 'sharedTask.permissionRead' : 'sharedTask.permissionCollaborate')}</Button>)}
+            </div>
+            <p className="mt-2 text-11 leading-relaxed text-[var(--text-secondary)]">{t(invitePermission === 'read' ? 'sharedTask.readOnlyHint' : 'sharedTask.collaborateHint')}</p>
+            <p className="mt-1 text-11 text-[var(--text-secondary)]">{t('sharedTask.inviteExpiryNote', { days: 7 })}</p></div></div>
         <p className="mb-2 text-12 text-[var(--text-secondary)]">{t('sharedTask.membersWithLimit', { count: detail.guests.length + 1 })}</p>
         <div className="flex min-h-12 items-center gap-3 py-2"><span className="inline-flex size-8 items-center justify-center rounded-full border border-[var(--border-default)] text-12">{t('sharedTask.me')}</span>
           <div className="grow text-13 font-medium">{t('sharedTask.me')}</div><span className="text-12 text-[var(--text-secondary)]">{t('sharedTask.roleHost')}</span></div>
         {detail.guests.map(member => {
           const name = detail.memberLabels.find(label => label.memberId === member.memberId)?.displayName ?? member.accountId;
-          return <div key={member.memberId} className="flex min-h-12 items-center gap-3 py-2"><span className="inline-flex size-8 shrink-0 items-center justify-center rounded-full border border-[var(--border-default)] text-12" aria-hidden>{Array.from(name)[0]}</span>
-            <div className="min-w-0 flex-1"><p className="break-words text-13 font-medium">{name}</p><p className="text-11 text-[var(--text-secondary)]">{t('sharedTask.roleGuest')}</p></div>
+          return <div key={member.memberId} className="flex min-h-12 flex-wrap items-center gap-2 py-2"><span className="inline-flex size-8 shrink-0 items-center justify-center rounded-full border border-[var(--border-default)] text-12" aria-hidden>{Array.from(name)[0]}</span>
+            <div className="min-w-0 flex-1"><p className="break-words text-13 font-medium">{name}</p><p className="text-11 text-[var(--text-secondary)]">{t(member.permission === 'read' ? 'sharedTask.roleRead' : 'sharedTask.roleCollaborate')}</p></div>
+            {detail.memberLabels.some(label => label.memberId === member.memberId && label.permission !== undefined) && <Button variant="secondary" disabled={busy} className="px-3 text-12" onClick={() => changePermission(member.memberId, member.permission === 'read' ? 'collaborate' : 'read')}>{t(member.permission === 'read' ? 'sharedTask.allowCollaboration' : 'sharedTask.makeReadOnly')}</Button>}
             <Button variant="secondary" tone="danger" disabled={busy} className="px-3 text-12" onClick={() => ask({ kind: 'remove', target: { ...target }, sharedTaskId: detail.sharedTaskId, memberId: member.memberId, name, title: detail.title })}>{t('sharedTask.removeShort')}</Button></div>;
         })}
         <div className="mt-4 border-t border-[var(--border-default)] pt-4">{notice(t(target.deviceId ? 'sharedTask.remoteHostOfflineNote' : 'sharedTask.hostOfflineNote'), true)}</div>

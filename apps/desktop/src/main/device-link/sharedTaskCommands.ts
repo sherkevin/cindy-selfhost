@@ -1,4 +1,4 @@
-import type { SharedTaskApi, SharedTaskCloseResult, SharedTaskHostCommand, SharedTaskHostState, SharedTaskOwnedItem } from '@cindy/device-link';
+import type { SharedTaskApi, SharedTaskCloseResult, SharedTaskHostCommand, SharedTaskHostState, SharedTaskOwnedItem, SharedTaskPermission } from '@cindy/device-link';
 import type { SharedTaskHost } from './sharedTaskHost.js';
 import { requireString, throwIpcError } from '../utils/ipcValidate.js';
 
@@ -10,6 +10,18 @@ function id(value: unknown): string {
   const text = requireString(value, 'identifier');
   if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(text)) throwIpcError('INVALID_PARAMS', 'Invalid sharedTask identifier');
   return text;
+}
+function permission(value: unknown): SharedTaskPermission {
+  if (value === 'read' || value === 'collaborate') return value;
+  throwIpcError('INVALID_PARAMS', 'Invalid sharedTask permission');
+}
+function invitationLifetime(value: unknown): number | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
+    throwIpcError('INVALID_PARAMS', 'Invalid sharedTask invitation lifetime');
+  }
+  return value;
 }
 
 /** Owner management is never exposed through guest task invoke permissions. */
@@ -69,7 +81,11 @@ export async function executeSharedTaskHostCommand(raw: unknown, deps: {
   const host = deps.host();
   if (input.action === 'open') return { sharedTaskId: await host.open(id(input.sessionId)) };
   const sharedTaskId = id(input.sharedTaskId);
-  if (input.action === 'invite') return host.invite(sharedTaskId);
+  if (input.action === 'invite') return host.invite(sharedTaskId,
+    input.permission === undefined ? undefined : permission(input.permission),
+    invitationLifetime(input.expiresInMs));
+  if (input.action === 'revokeInvite') return host.revokeInvitation(sharedTaskId, requireString(input.invitation, 'invitation'));
+  if (input.action === 'setPermission') return host.setPermission(sharedTaskId, id(input.memberId), permission(input.permission));
   if (input.action === 'close') { await host.close(sharedTaskId); return { ok: true }; }
   if (input.action === 'remove') { await host.remove(sharedTaskId, id(input.memberId)); return { ok: true }; }
   throwIpcError('INVALID_PARAMS', 'Unknown sharedTask command');

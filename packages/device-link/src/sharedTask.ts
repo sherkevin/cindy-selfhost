@@ -18,6 +18,8 @@ export function isSharedTaskAttachment(value: string, sharedTaskId: string): boo
 
 export const SHARED_TASK_CAPABILITY = 'shared-task-v2';
 export const SHARED_TASK_MAX_GUESTS = 2;
+/** Two explicit guest access levels; the owner is never a guest. */
+export type SharedTaskPermission = 'read' | 'collaborate';
 /** Read existing development snapshots without revoking already joined guests.
  * Admission limits are enforced by the server, not by rejecting stored history. */
 export const SHARED_TASK_MAX_SNAPSHOT_GUESTS = 3;
@@ -37,6 +39,8 @@ export interface SharedTaskIdentity {
 export interface SharedTaskGrant {
   readonly memberId: string;
   readonly accountId: string;
+  /** Missing from servers that predate explicit guest permissions. */
+  readonly permission?: SharedTaskPermission;
   /** Changes when this member's authorization changes, not on presence changes. */
   readonly version: number;
   readonly deviceIds: readonly string[];
@@ -73,7 +77,7 @@ export interface SharedTaskQueueItem {
 
 export type SharedTaskDenial =
   | 'sharedTask-unavailable' | 'scope-mismatch' | 'not-a-member'
-  | 'owner-required' | 'queue-item-unavailable' | 'queue-item-not-owned'
+  | 'owner-required' | 'read-only' | 'queue-item-unavailable' | 'queue-item-not-owned'
   | 'unknown-operation';
 
 export type SharedTaskDecision =
@@ -84,6 +88,10 @@ const sharedOperations: ReadonlySet<string> = new Set<SharedTaskOperation>([
   'history.read', 'events.subscribe', 'attachment.read', 'attachment.upload',
   // Task workdir files follow the owner's read/write access (2026-10-10 product decision).
   'file.read', 'file.write', 'input.send', 'agent.stop', 'approval.resolve',
+]);
+/** A read-only guest observes the same task but never changes it or its files. */
+const readOnlyGuestOperations: ReadonlySet<string> = new Set<SharedTaskOperation>([
+  'history.read', 'events.subscribe', 'attachment.read', 'file.read',
 ]);
 const ownerOperations: ReadonlySet<string> = new Set<SharedTaskOperation>([
   'agent.configure', 'permission.configure', 'workdir.configure', 'plugins.configure',
@@ -114,9 +122,12 @@ export function authorizeSharedTaskOperation(
     memberId: isOwner ? snapshot.ownerAccountId : guest!.memberId,
     memberVersion: isOwner ? 0 : guest!.version,
   };
-  if (sharedOperations.has(operation)) return allowed;
+  const readOnly = !isOwner && guest!.permission === 'read';
+  if (sharedOperations.has(operation))
+    return readOnly && !readOnlyGuestOperations.has(operation) ? { allowed: false, reason: 'read-only' } : allowed;
   if (ownerOperations.has(operation)) return isOwner ? allowed : { allowed: false, reason: 'owner-required' };
   if (operation === 'input.edit' || operation === 'input.withdraw') {
+    if (readOnly) return { allowed: false, reason: 'read-only' };
     if (!queueItem || queueItem.sessionId !== sessionId || queueItem.state !== 'pending') {
       return { allowed: false, reason: 'queue-item-unavailable' };
     }
@@ -173,7 +184,10 @@ export function parseSharedTaskSnapshot(value: unknown): SharedTaskSnapshot {
       devices.add(deviceId);
       return deviceId;
     }).sort();
-    return Object.freeze({ memberId, accountId, version: version(guest.version), deviceIds: Object.freeze(deviceIds) });
+    const permission: SharedTaskPermission = guest.permission === undefined ? 'collaborate'
+      : guest.permission === 'read' || guest.permission === 'collaborate' ? guest.permission
+      : (() => { throw new Error('Invalid sharedTask permission'); })();
+    return Object.freeze({ memberId, accountId, permission, version: version(guest.version), deviceIds: Object.freeze(deviceIds) });
   }).sort((a, b) => a.memberId < b.memberId ? -1 : a.memberId > b.memberId ? 1 : 0);
   return Object.freeze({
     sharedTaskId: identifier(row.sharedTaskId), sessionId: identifier(row.sessionId),

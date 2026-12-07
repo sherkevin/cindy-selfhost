@@ -9,7 +9,7 @@ describe('shared-task compatibility errors', () => {
     expect(sharedTaskErrorKey(new Error('[CONFLICT] Too many member devices'), 'join')).toBe('sharedTask.retry');
   });
   it.each([['SHARED_TASK_HOST_LIMIT', 'sharedTask.hostLimit'], ['SHARED_TASK_JOIN_LIMIT', 'sharedTask.joinLimit'],
-    ['SHARED_TASK_GUEST_LIMIT', 'sharedTask.guestLimit']])('explains %s without suggesting retry', (code, key) => {
+    ['SHARED_TASK_GUEST_LIMIT', 'sharedTask.guestLimit'], ['SHARED_TASK_INVITATION_EXPIRED', 'sharedTask.invitationUnavailable']])('explains %s without suggesting retry', (code, key) => {
     expect(sharedTaskErrorKey(Object.assign(new Error('limit'), { code }))).toBe(key);
     expect(sharedTaskErrorKey(new Error('[' + code + '] limit'))).toBe(key);
   });

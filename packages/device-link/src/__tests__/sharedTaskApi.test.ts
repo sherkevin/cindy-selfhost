@@ -115,6 +115,31 @@ describe('sharedTask management client', () => {
     expect(request).toHaveBeenCalledWith('/api/device-link/shared-tasks/join', expect.objectContaining({ method: 'POST', body: { invitation, displayName: 'Guest' } }));
     expect(request.mock.calls[0][0]).not.toContain(invitation);
   });
+  it('passes explicit guest access and expiry when minting an invitation', async () => {
+    const { api, request } = setup();
+    request.mockResolvedValue({ sharedTaskId: 'sharedTask', invitation: 'x'.repeat(43), permission: 'read',
+      expiresAt: '2026-12-13T00:00:00.000Z' });
+    await expect(api.invite('sharedTask', 'read', 7 * 24 * 60 * 60_000)).resolves.toMatchObject({
+      sharedTaskId: 'sharedTask', permission: 'read', expiresAt: '2026-12-13T00:00:00.000Z',
+    });
+    expect(request).toHaveBeenCalledWith('/api/device-link/shared-tasks/sharedTask/invites', expect.objectContaining({
+      method: 'POST', body: { permission: 'read', expiresInMs: 7 * 24 * 60 * 60_000 },
+    }));
+  });
+  it('revokes one invitation and changes one member permission through POST bodies', async () => {
+    const { api, request } = setup();
+    const invitation = 'x'.repeat(43);
+    request.mockResolvedValueOnce({ sharedTaskId: 'sharedTask', revoked: true });
+    await expect(api.revokeInvitation('sharedTask', invitation)).resolves.toEqual({ sharedTaskId: 'sharedTask', revoked: true });
+    expect(request).toHaveBeenCalledWith('/api/device-link/shared-tasks/sharedTask/invites/revoke', expect.objectContaining({
+      method: 'POST', body: { invitation },
+    }));
+    request.mockResolvedValueOnce({ memberId: 'member', permission: 'collaborate' });
+    await expect(api.setPermission('sharedTask', 'member', 'collaborate')).resolves.toEqual({ memberId: 'member', permission: 'collaborate' });
+    expect(request).toHaveBeenCalledWith('/api/device-link/shared-tasks/sharedTask/members/member/permission', expect.objectContaining({
+      method: 'POST', body: { permission: 'collaborate' },
+    }));
+  });
   it('rejects late authority replies after account or region changes', async () => {
     const { api, request, changeAccountOrRegion } = setup();
     request.mockImplementation(async () => { changeAccountOrRegion(); return snapshot(); });

@@ -11,8 +11,8 @@ const snapshot = () => ({
   sharedTaskId: 'sharedTask-1', sessionId: 'session-1', ownerAccountId: 'owner', hostDeviceId: 'desktop',
   status: 'active', revision: 1,
   guests: [
-    { memberId: 'member-a', accountId: 'guest-a', version: 1, deviceIds: ['phone-a', 'desktop-a'] },
-    { memberId: 'member-b', accountId: 'guest-b', version: 1, deviceIds: ['phone-b'] },
+    { memberId: 'member-a', accountId: 'guest-a', permission: 'collaborate', version: 1, deviceIds: ['phone-a', 'desktop-a'] },
+    { memberId: 'member-b', accountId: 'guest-b', permission: 'collaborate', version: 1, deviceIds: ['phone-b'] },
   ],
 });
 const guest = { accountId: 'guest-a', deviceId: 'phone-a' };
@@ -60,6 +60,26 @@ describe('sharedTask authorization', () => {
       expect(authorize(parse(snapshot()), owner, 'session-1', operation)).toMatchObject({ allowed: true, role: 'host' });
     },
   );
+  it('limits a read-only guest to reading while leaving the other guest collaborative', () => {
+    const input = snapshot();
+    input.guests[0].permission = 'read';
+    const state = parse(input);
+    for (const operation of ['history.read', 'events.subscribe', 'attachment.read', 'file.read']) {
+      expect(authorize(state, guest, 'session-1', operation)).toMatchObject({ allowed: true, role: 'guest', memberId: 'member-a' });
+    }
+    for (const operation of ['file.write', 'input.send', 'attachment.upload', 'agent.stop', 'approval.resolve']) {
+      expect(authorize(state, guest, 'session-1', operation)).toEqual({ allowed: false, reason: 'read-only' });
+    }
+    expect(authorize(state, guest, 'session-1', 'input.edit', { sessionId: 'session-1', authorAccountId: 'guest-a', state: 'pending' }))
+      .toEqual({ allowed: false, reason: 'read-only' });
+    expect(authorize(state, guest, 'session-1', 'agent.configure')).toEqual({ allowed: false, reason: 'owner-required' });
+    expect(authorize(state, owner, 'session-1', 'file.write')).toMatchObject({ allowed: true, role: 'host' });
+    expect(authorize(state, { accountId: 'guest-b', deviceId: 'phone-b' }, 'session-1', 'input.send')).toMatchObject({ allowed: true, role: 'guest' });
+  });
+  it('defaults older snapshots to collaboration and rejects an unknown permission', () => {
+    expect(parse(snapshot()).guests[0].permission).toBe('collaborate');
+    expect(() => parse({ ...snapshot(), guests: [{ ...snapshot().guests[0], permission: 'owner' }] })).toThrow('permission');
+  });
   it('does not authorize a different task, unapproved device, or swapped account', () => {
     const state = parse(snapshot());
     expect(authorize(state, guest, 'session-2', 'history.read').allowed).toBe(false);

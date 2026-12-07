@@ -1,4 +1,4 @@
-import { buildSharedTaskInvitationLink, createSharedTaskApi, parseSharedTaskInvitation, sharedTaskAccountName, SharedTaskScopeChangedError, type SharedTaskListItem } from '@cindy/device-link';
+import { buildSharedTaskInvitationLink, createSharedTaskApi, parseSharedTaskInvitation, sharedTaskAccountName, SharedTaskScopeChangedError, type SharedTaskListItem, type SharedTaskPermission } from '@cindy/device-link';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { activeOwnerScopeKey, isAppSessionBoundaryPending } from '../appSessionState.js';
 import { getAccessToken, getActiveAuthRealm, getAuthState, getCurrentUserId } from '../authManager.js';
@@ -66,7 +66,7 @@ const accountApi = createSharedTaskApi({
         logLabel: '/api/device-link/shared-tasks',
         redactErrorDetails: true,
         allowedRedactedErrorCodes: ['NOT_FOUND', 'CONFLICT', 'PERMISSION_DENIED', 'INVALID_PARAMS', 'RATE_LIMITED',
-          'SHARED_TASK_HOST_LIMIT', 'SHARED_TASK_JOIN_LIMIT', 'SHARED_TASK_GUEST_LIMIT', 'SHARED_TASK_SELF_JOIN'],
+          'SHARED_TASK_HOST_LIMIT', 'SHARED_TASK_JOIN_LIMIT', 'SHARED_TASK_GUEST_LIMIT', 'SHARED_TASK_INVITATION_EXPIRED', 'SHARED_TASK_SELF_JOIN'],
         }); };
         if (path === '/api/device-link/shared-tasks') {
           if (options.method === 'GET') {
@@ -90,6 +90,7 @@ const accountApi = createSharedTaskApi({
       });
     } catch (error) {
       const code = error && typeof error === 'object' ? (error as { code?: unknown }).code : undefined;
+      if (code === 'SHARED_TASK_INVITATION_EXPIRED') throwIpcError(code, 'Shared task invitation expired');
       if (code === 'SHARED_TASK_HOST_LIMIT' || code === 'SHARED_TASK_JOIN_LIMIT' || code === 'SHARED_TASK_GUEST_LIMIT') {
         throwIpcError(code, 'Shared task limit reached');
       }
@@ -121,9 +122,14 @@ export const sharedTaskApi = {
     entry.result.then(() => { entry.settledAt = Date.now(); }, () => { if (listCache === entry) listCache = null; });
     return entry.result;
   },
-  async invite(sharedTaskId: string) {
+  async invite(sharedTaskId: string, permission?: SharedTaskPermission, expiresInMs?: number | null) {
     const endpoint = getClientEndpoint('deviceLinkApiBaseUrl');
-    const result = await accountApi.invite(sharedTaskId);
+    // Only the private Agent-Net sharing service stores guest access and link
+    // lifetime. Legacy Device Link and account-sharing servers keep their
+    // original collaborative invitation shape.
+    const supportsGrant = agentNetSharingRoute('shared-task', sharedTaskId)?.v === 3;
+    const result = await accountApi.invite(sharedTaskId, supportsGrant ? permission : undefined,
+      supportsGrant ? expiresInMs : undefined);
     // Keep the bare token for older controlling clients; new clients copy the link.
     const region = import.meta.env.VITE_CINDY_AUTH_REGION;
     const app = region === 'cn' ? 'cindycn' : region === 'dev' ? 'cindydev' : 'cindy';

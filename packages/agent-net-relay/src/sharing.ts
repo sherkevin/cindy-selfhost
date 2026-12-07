@@ -342,11 +342,27 @@ export function createAgentNetSharing(options: AgentNetSharingOptions, host: Sha
       else if (action === 'leave' && parts.length === 2 && method === 'POST') {
         body([]); result = await ordinary.tasks.depart(actor, id);
       } else if (method === 'POST') {
-        body([]); const { tasks } = await certified();
-        if (action === 'invites' && parts.length === 2) result = await tasks.invite(actor, id);
-        else if (action === 'close' && parts.length === 2) result = await tasks.close(actor, id);
-        else if (action === 'members' && parts.length === 4 && parts[3] === 'remove') result = await tasks.depart(actor, id, parts[2]);
-        else throw notFound();
+        const { tasks } = await certified();
+        if (action === 'invites' && parts.length === 2) {
+          body(['permission', 'expiresInMs']);
+          const permission = input.permission;
+          if (permission !== undefined && permission !== 'read' && permission !== 'collaborate') throw invalidParams('Invalid shared task permission');
+          const expiresInMs = input.expiresInMs;
+          if (expiresInMs !== undefined && expiresInMs !== null
+            && (typeof expiresInMs !== 'number' || !Number.isSafeInteger(expiresInMs) || expiresInMs <= 0)) throw invalidParams('Invalid shared task invitation lifetime');
+          const options: { permission?: 'read' | 'collaborate'; expiresInMs?: number | null } = {};
+          if (permission !== undefined) options.permission = permission;
+          if (expiresInMs !== undefined) options.expiresInMs = expiresInMs;
+          result = await tasks.invite(actor, id, options);
+        } else if (action === 'invites' && parts.length === 3 && parts[2] === 'revoke') {
+          body(['invitation']); result = await tasks.revokeInvitation(actor, id, text(input.invitation));
+        } else if (action === 'close' && parts.length === 2) { body([]); result = await tasks.close(actor, id); }
+        else if (action === 'members' && parts.length === 4 && parts[3] === 'remove') { body([]); result = await tasks.depart(actor, id, parts[2]); }
+        else if (action === 'members' && parts.length === 4 && parts[3] === 'permission') {
+          body(['permission']); const permission = input.permission;
+          if (permission !== 'read' && permission !== 'collaborate') throw invalidParams('Invalid shared task permission');
+          result = await tasks.setPermission(actor, id, parts[2], permission);
+        } else throw notFound();
       } else throw notFound();
     } else if (path === '/provider-shares' && method === 'GET') result = { shares: (await (await certified()).providers.listOwner(actor)).filter(row => inNetwork('provider-share', row.shareId)) };
     else if (path === '/provider-shares/links' && method === 'POST') {

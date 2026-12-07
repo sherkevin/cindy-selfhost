@@ -27,7 +27,7 @@ const detail = (revision = 1): SharedTaskDetail => ({
 });
 const api = {
   create: vi.fn(), list: vi.fn(), get: vi.fn(), invite: vi.fn(), join: vi.fn(),
-  remove: vi.fn(), leave: vi.fn(), close: vi.fn(),
+  remove: vi.fn(), leave: vi.fn(), close: vi.fn(), revokeInvitation: vi.fn(), setPermission: vi.fn(),
 };
 let records: Map<string, SharedTaskJournalEntry>;
 let options: SharedTaskHostOptions;
@@ -64,6 +64,16 @@ beforeEach(() => {
 });
 // Unit, shared-task-mode.md: copying used to be hidden; ordinary history cannot
 // read a guest peer. Follow the same copied link across a new reply and removal.
+it('refreshes a member access change and applies it to host authorization', async () => {
+  await host.open('session');
+  const changed = { ...detail(2), guests: detail(2).guests.map((member) => member.memberId === 'member-a'
+    ? { ...member, permission: 'read' as const, version: 2 } : member) };
+  api.setPermission.mockImplementation(async () => { serverDetail = changed; return { memberId: 'member-a', permission: 'read' }; });
+  await expect(host.setPermission('sharedTask', 'member-a', 'read')).resolves.toEqual({ memberId: 'member-a', permission: 'read' });
+  expect(host.detail('sharedTask')?.guests.find((member) => member.memberId === 'member-a')?.permission).toBe('read');
+  expect(host.authorize('sharedTask', { accountId: 'guest-a', deviceId: 'phone-a' }, 'session', 'history.read').allowed).toBe(true);
+  expect(host.authorize('sharedTask', { accountId: 'guest-a', deviceId: 'phone-a' }, 'session', 'input.send')).toEqual({ allowed: false, reason: 'read-only' });
+});
 it('follows a copied guest link through the scoped host and stops on membership loss', async () => {
   await host.open('session');
   const peer = sharedTaskHostPeer('sharedTask', 'desktop');

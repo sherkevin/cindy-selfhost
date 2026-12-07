@@ -509,9 +509,17 @@ describe('independent V2 relay', () => {
     if (kind === 'shared-task') {
       const created = await call('/shared-tasks', 'POST', { sessionId: 'private-task', title: 'Private task' }, true);
       expect(created.status).toBe(200); resourceId = created.body.sharedTaskId;
-      const invite = await call('/shared-tasks/' + resourceId + '/invites', 'POST', {}, true);
+      const invite = await call('/shared-tasks/' + resourceId + '/invites', 'POST', { permission: 'read', expiresInMs: 60_000 }, true);
+      expect(invite.body).toMatchObject({ sharedTaskId: resourceId, permission: 'read' });
+      expect(typeof invite.body.expiresAt).toBe('number');
       const joined = await call('/shared-tasks/join', 'POST', { invitation: invite.body.invitation, displayName: 'Unit guest' });
-      expect(joined.body.status).toBe('joined'); memberId = joined.body.memberId;
+      expect(joined.body).toMatchObject({ status: 'joined', permission: 'read' }); memberId = joined.body.memberId;
+      const promoted = await call('/shared-tasks/' + resourceId + '/members/' + memberId + '/permission', 'POST', { permission: 'collaborate' }, true);
+      expect(promoted.body).toEqual({ memberId, permission: 'collaborate' });
+      const revokedInvite = await call('/shared-tasks/' + resourceId + '/invites', 'POST', { permission: 'read' }, true);
+      const revoked = await call('/shared-tasks/' + resourceId + '/invites/revoke', 'POST', { invitation: revokedInvite.body.invitation }, true);
+      expect(revoked.body).toEqual({ sharedTaskId: resourceId, revoked: true });
+      expect((await call('/shared-tasks/join', 'POST', { invitation: revokedInvite.body.invitation, displayName: 'Revoked guest' })).status).toBe(404);
     } else {
       const link = await call('/provider-shares/links', 'POST', { providerId: 'unit-provider', providerLabel: 'Provider',
         deviceName: 'Host', identityCard: 'unit-verified-card' }, true);

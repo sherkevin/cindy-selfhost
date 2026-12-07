@@ -77,6 +77,23 @@ it('starts an unshared task and loads its members', async () => {
   await openWindow(); click('open'); await screen.findByRole('button', { name: 'sharedTask.invite' });
   expect(state.host).toHaveBeenCalledWith({ action: 'open', sessionId: ownerSession.id });
 });
+it('sends the selected guest access and switches a member permission', async () => {
+  const copy = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: copy } });
+  const granted = { ...memberDetail,
+    guests: [{ ...memberDetail.guests[0], permission: 'read' as const }],
+    memberLabels: [{ ...memberDetail.memberLabels[0], permission: 'read' as const }] };
+  state.host.mockImplementation(async c => ({ available: true, detail: granted }));
+  await openWindow();
+  click('permissionRead'); click('invite');
+  await waitFor(() => expect(state.host).toHaveBeenCalledWith(expect.objectContaining({
+    action: 'invite', sharedTaskId: granted.sharedTaskId, permission: 'read', expiresInMs: 7 * 24 * 60 * 60 * 1000,
+  })));
+  click('allowCollaboration');
+  await waitFor(() => expect(state.host).toHaveBeenCalledWith({
+    action: 'setPermission', sharedTaskId: granted.sharedTaskId, memberId: 'guest-1', permission: 'collaborate',
+  }));
+});
 it('distinguishes a clipboard failure from a request failure and allows retry', async () => {
   const copy = vi.fn().mockRejectedValue(new DOMException('Not focused', 'NotAllowedError'));
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: copy } });

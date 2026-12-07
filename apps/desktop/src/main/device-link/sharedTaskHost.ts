@@ -1,6 +1,6 @@
 import {
   parseSharedTaskSnapshot, parseSharedTaskPeer, type SharedTaskApi, type SharedTaskCaller,
-  type SharedTaskDetail, type SharedTaskIdentity, type SharedTaskQueueItem,
+  type SharedTaskDetail, type SharedTaskIdentity, type SharedTaskPermission, type SharedTaskQueueItem,
 } from '@cindy/device-link';
 import { CINDY_MAKE_ENABLED, isCindyMakeSource } from '@cindy/maker-shared/cindy-make-feature';
 import type { SharedTaskJournal } from '../localDb/sharedTasks.js';
@@ -357,12 +357,30 @@ export class SharedTaskHost {
     return this.entries.get(sharedTaskId)?.access.authorize(caller, sessionId, operation, queueItem) ?? { allowed: false as const, reason: 'sharedTask-unavailable' as const };
   }
 
-  invite(sharedTaskId: string) {
+  invite(sharedTaskId: string, permission?: SharedTaskPermission, expiresInMs?: number | null) {
     return this.serial(sharedTaskId, async () => {
       this.requireEntry(sharedTaskId);
-      const invitation = await this.options.api.invite(sharedTaskId);
+      const invitation = await this.options.api.invite(sharedTaskId, permission, expiresInMs);
       this.assertCurrent();
       return invitation;
+    });
+  }
+  revokeInvitation(sharedTaskId: string, invitation: string) {
+    return this.serial(sharedTaskId, async () => {
+      this.requireEntry(sharedTaskId);
+      const revoked = await this.options.api.revokeInvitation(sharedTaskId, invitation);
+      this.assertCurrent();
+      return revoked;
+    });
+  }
+  setPermission(sharedTaskId: string, memberId: string, permission: SharedTaskPermission) {
+    return this.serial(sharedTaskId, async () => {
+      this.requireEntry(sharedTaskId);
+      const changed = await this.options.api.setPermission(sharedTaskId, memberId, permission);
+      this.assertCurrent();
+      await this.refreshNow(sharedTaskId);
+      this.assertCurrent();
+      return changed;
     });
   }
   remove(sharedTaskId: string, memberId: string): Promise<void> {

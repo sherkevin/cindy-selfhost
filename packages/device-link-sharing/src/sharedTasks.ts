@@ -4,6 +4,15 @@ import { AppError, conflict, invalidParams, notFound, permissionDenied } from '.
 const MAX_SHARED_TASKS = 5;
 const MAX_JOINED_SHARED_TASKS = 5;
 const MAX_GUESTS = 2;
+/** Longest accepted invitation lifetime; the caller may choose a shorter one. */
+export const MAX_SHARED_TASK_INVITATION_TTL_MS = 30 * 24 * 60 * 60_000;
+
+/**
+ * A share grants one of two explicit access levels. `read` only opens history,
+ * attachments and task files; `collaborate` additionally sends input, edits the
+ * queue and resolves in-task interactions. The owner is never a guest role.
+ */
+export type SharedTaskPermission = 'read' | 'collaborate';
 
 /** Identity supplied exclusively by the verified access-token adapter. */
 export interface SharedTaskActor { accountId: string; deviceId: string }
@@ -11,6 +20,8 @@ export interface SharedTaskGuest {
   memberId: string;
   accountId: string;
   displayName: string;
+  /** Absent in documents written before explicit guest permissions existed. */
+  permission?: SharedTaskPermission;
   deviceIds: string[];
   status: 'joined' | 'left' | 'removed';
   version: number;
@@ -33,6 +44,17 @@ export interface StoredSharedTaskInvitation {
   sharedTaskId: string;
   ownerAccountId: string;
   sequence: number;
+  /** Absent in documents written before explicit guest permissions existed. */
+  permission?: SharedTaskPermission;
+  /** `null` means valid until the share closes or the host removes the guest. */
+  expiresAt?: number | null;
+  /** Owner-revoked links are indistinguishable from absent links. */
+  revoked?: boolean;
+}
+export interface SharedTaskInviteOptions {
+  permission?: SharedTaskPermission;
+  /** `null` explicitly keeps the link valid until the share closes. */
+  expiresInMs?: number | null;
 }
 export interface SharedTaskTransaction {
   get(sharedTaskId: string): Promise<StoredSharedTask | null>;
@@ -66,6 +88,19 @@ function validateActor(actor: SharedTaskActor): void {
   }
 }
 const digest = (token: string) => createHash('sha256').update(token).digest('hex');
+const guestPermission = (value: unknown): SharedTaskPermission =>
+  value === 'read' ? 'read' : 'collaborate';
+const requestedPermission = (value: unknown): SharedTaskPermission => {
+  if (value === undefined || value === null) return 'collaborate';
+  if (value === 'read' || value === 'collaborate') return value;
+  throw invalidParams('Invalid shared task permission');
+};
+const invitationLifetime = (value: unknown, at: number): number | null => {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0
+    || value > MAX_SHARED_TASK_INVITATION_TTL_MS) throw invalidParams('Invalid shared task invitation lifetime');
+  return at + value;
+};
 
 /**
  * SharedTask lifecycle and account-scoped membership. The transport stays disabled
@@ -115,32 +150,77 @@ export function createSharedTaskService(repo: SharedTaskRepository, now: () => n
         return sharedTask;
       });
     },
-    async invite(actor: SharedTaskActor, sharedTaskId: string) {
+    async invite(actor: SharedTaskActor, sharedTaskId: string,
+      options: SharedTaskPermission | SharedTaskInviteOptions = {}) {
+      const settings: SharedTaskInviteOptions = typeof options === 'string' ? { permission: options } : options;
+      const permission = requestedPermission(settings.permission);
       return modify(actor, sharedTaskId, async (sharedTask, tx) => {
         owner(actor, sharedTask);
         const token = randomBytes(32).toString('base64url');
+        const expiresAt = invitationLifetime(settings.expiresInMs, now());
         sharedTask.inviteSequence++;
-        await tx.invite({ digest: digest(token), sharedTaskId, ownerAccountId: sharedTask.ownerAccountId, sequence: sharedTask.inviteSequence });
+        await tx.invite({ digest: digest(token), sharedTaskId, ownerAccountId: sharedTask.ownerAccountId,
+          sequence: sharedTask.inviteSequence, permission, expiresAt, revoked: false });
         await save(tx, sharedTask);
-        return { sharedTaskId, invitation: token };
+        return { sharedTaskId, invitation: token, permission, expiresAt };
+      });
+    },
+    /** Owner-only acceptance of a link revocation; the link itself never returns again. */
+    async revokeInvitation(actor: SharedTaskActor, sharedTaskId: string, invitation: string) {
+      validateActor(actor);
+      if (typeof invitation !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(invitation)) throw notFound();
+      const found = await repo.findInvitation(digest(invitation));
+      if (!found || found.sharedTaskId !== sharedTaskId) throw notFound();
+      return modify(actor, sharedTaskId, async (sharedTask, tx) => {
+        owner(actor, sharedTask);
+        if (found.ownerAccountId !== sharedTask.ownerAccountId) throw notFound();
+        await tx.invite({ ...found, revoked: true });
+        await save(tx, sharedTask);
+        return { sharedTaskId, revoked: true as const };
+      });
+    },
+    /** Owner-only change between read and collaborate access; existing devices stay bound. */
+    async setPermission(actor: SharedTaskActor, sharedTaskId: string, memberId: string, permission: SharedTaskPermission) {
+      const next = requestedPermission(permission);
+      return modify(actor, sharedTaskId, async (sharedTask, tx) => {
+        owner(actor, sharedTask);
+        const member = sharedTask.guests.find((item) => item.memberId === memberId && item.status === 'joined');
+        if (!member) throw notFound();
+        if (guestPermission(member.permission) !== next) {
+          member.permission = next;
+          member.version++;
+          await save(tx, sharedTask);
+        }
+        return { memberId, permission: next };
       });
     },
     async join(actor: SharedTaskActor, invitation: string, displayName: string) {
       validateActor(actor); label(displayName);
       if (typeof invitation !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(invitation)) throw notFound();
       const invite = await repo.findInvitation(digest(invitation));
-      if (!invite) throw notFound();
-      return modify(actor, invite.sharedTaskId, async (sharedTask, tx) => {
+      const usable = (row: StoredSharedTaskInvitation | null) => {
+        if (!row || row.revoked) throw notFound();
+        if (row.expiresAt !== undefined && row.expiresAt !== null && row.expiresAt <= now()) {
+          throw new AppError('SHARED_TASK_INVITATION_EXPIRED', 410, 'Shared task invitation expired');
+        }
+        return row;
+      };
+      const initial = usable(invite);
+      return modify(actor, initial.sharedTaskId, async (sharedTask, tx) => {
+        // Recheck under the owner lock so a revocation that raced the first read
+        // cannot be turned into membership by this request.
+        usable(await repo.findInvitation(digest(invitation)));
         if (actor.accountId === sharedTask.ownerAccountId) {
           throw new AppError('SHARED_TASK_SELF_JOIN', 409, 'Use existing same-account device control');
         }
         let member = sharedTask.guests.find((item) => item.accountId === actor.accountId);
-        if (member && invite.sequence <= member.blockedThroughInviteSequence) throw permissionDenied('A new invitation is required');
+        if (member && initial.sequence <= member.blockedThroughInviteSequence) throw permissionDenied('A new invitation is required');
         if (member?.status === 'joined') {
           const version = member.version;
           attachDevice(member, actor.deviceId);
           if (version !== member.version) await save(tx, sharedTask);
-          return { sharedTaskId: sharedTask.sharedTaskId, memberId: member.memberId, status: member.status, created: false };
+          return { sharedTaskId: sharedTask.sharedTaskId, memberId: member.memberId, status: member.status,
+            permission: guestPermission(member.permission), created: false };
         }
         if (sharedTask.guests.filter((item) => item.status === 'joined').length >= MAX_GUESTS) {
           throw new AppError('SHARED_TASK_GUEST_LIMIT', 409, 'At most two guests per shared task');
@@ -153,10 +233,12 @@ export function createSharedTaskService(repo: SharedTaskRepository, now: () => n
         member = {
           memberId: randomUUID(), accountId: actor.accountId, displayName: label(displayName), deviceIds: [actor.deviceId],
           status: 'joined', version: 1, joinedAt: now(), blockedThroughInviteSequence,
+          permission: requestedPermission(initial.permission),
         };
         sharedTask.guests.push(member);
         await save(tx, sharedTask);
-        return { sharedTaskId: sharedTask.sharedTaskId, memberId: member.memberId, status: member.status, created: true };
+        return { sharedTaskId: sharedTask.sharedTaskId, memberId: member.memberId, status: member.status,
+          permission: guestPermission(member.permission), created: true };
       }, actor.accountId);
     },
     async depart(actor: SharedTaskActor, sharedTaskId: string, memberId?: string) {
@@ -221,7 +303,7 @@ export function createSharedTaskService(repo: SharedTaskRepository, now: () => n
         hostDeviceId: sharedTask.hostDeviceId, revision: sharedTask.revision, status: sharedTask.status, title: sharedTask.title,
         guests: sharedTask.guests.filter((item) => item.status === 'joined').map((item) => ({
           memberId: item.memberId, accountId: item.accountId, version: item.version, deviceIds: [...item.deviceIds],
-          displayName: item.displayName, joinedAt: item.joinedAt,
+          displayName: item.displayName, joinedAt: item.joinedAt, permission: guestPermission(item.permission),
         })),
       };
     },
@@ -251,10 +333,15 @@ export function createSharedTaskService(repo: SharedTaskRepository, now: () => n
       return (await repo.listForActor(actor)).filter((sharedTask) => sharedTask.status === 'active' && (
         sharedTask.ownerAccountId === actor.accountId || sharedTask.guests.some((member) =>
           member.accountId === actor.accountId && member.status === 'joined')
-      )).map((sharedTask) => ({
-        sharedTaskId: sharedTask.sharedTaskId, sessionId: sharedTask.sessionId, hostDeviceId: sharedTask.hostDeviceId,
-        ownerAccountId: sharedTask.ownerAccountId, title: sharedTask.title, revision: sharedTask.revision,
-      }));
+      )).map((sharedTask) => {
+        const membership = sharedTask.guests.find((member) =>
+          member.accountId === actor.accountId && member.status === 'joined');
+        return {
+          sharedTaskId: sharedTask.sharedTaskId, sessionId: sharedTask.sessionId, hostDeviceId: sharedTask.hostDeviceId,
+          ownerAccountId: sharedTask.ownerAccountId, title: sharedTask.title, revision: sharedTask.revision,
+          ...(membership ? { permission: guestPermission(membership.permission) } : {}),
+        };
+      });
     },
   };
 }

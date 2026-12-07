@@ -1,11 +1,14 @@
-import { parseSharedTaskSnapshot, SHARED_TASK_MAX_SNAPSHOT_GUESTS, type SharedTaskIdentity, type SharedTaskSnapshot } from './sharedTask.js';
+import { parseSharedTaskSnapshot, SHARED_TASK_MAX_SNAPSHOT_GUESTS, type SharedTaskIdentity, type SharedTaskPermission, type SharedTaskSnapshot } from './sharedTask.js';
 import { sharedTaskDeviceId } from './protocol.js';
 
 export const SHARED_TASK_HOST_CHANNEL = 'maker:shared-task';
 export const SHARED_TASK_ACCOUNT_CHANNEL = 'shared-task:account';
 export type SharedTaskHostCommand =
   | { action: 'state' | 'open'; sessionId: string }
-  | { action: 'invite' | 'close'; sharedTaskId: string }
+  | { action: 'invite'; sharedTaskId: string; permission?: SharedTaskPermission; expiresInMs?: number | null }
+  | { action: 'revokeInvite'; sharedTaskId: string; invitation: string }
+  | { action: 'setPermission'; sharedTaskId: string; memberId: string; permission: SharedTaskPermission }
+  | { action: 'close'; sharedTaskId: string }
   | { action: 'remove'; sharedTaskId: string; memberId: string };
 export type SharedTaskAccountCommand =
   /** `fresh`: Desktop-local hint to skip Main's short list reuse after an external event. */
@@ -28,7 +31,7 @@ export type SharedTaskOwnedItem = SharedTaskListItem & { local: boolean };
 export interface SharedTaskCloseResult { closed: string[]; failed: { sharedTaskId: string }[] }
 export interface SharedTaskDetail extends SharedTaskSnapshot {
   readonly title: string;
-  readonly memberLabels: readonly { memberId: string; displayName: string; joinedAt: number | null }[];
+  readonly memberLabels: readonly { memberId: string; displayName: string; joinedAt: number | null; permission?: SharedTaskPermission }[];
 }
 export interface SharedTaskApiOptions {
   /** Use Desktop serverApiFetch / Mobile apiFetch; no independent auth or retry stack. */
@@ -71,6 +74,10 @@ function array(value: unknown, max: number): unknown[] {
 function matching(value: unknown, expected: string): string {
   if (id(value) !== expected) throw new Error('SharedTask response scope mismatch');
   return expected;
+}
+function permissionValue(value: unknown): SharedTaskPermission {
+  if (value === 'read' || value === 'collaborate') return value;
+  throw new Error('Invalid sharedTask permission');
 }
 
 export class SharedTaskScopeChangedError extends Error {
@@ -127,15 +134,41 @@ export function createSharedTaskApi(options: SharedTaskApiOptions) {
       const memberLabels = array(value.guests, SHARED_TASK_MAX_SNAPSHOT_GUESTS).map((item) => {
         const member = row(item);
         return Object.freeze({ memberId: id(member.memberId), displayName: label(member.displayName),
-          joinedAt: member.joinedAt === null ? null : integer(member.joinedAt, 0) });
+          joinedAt: member.joinedAt === null ? null : integer(member.joinedAt, 0),
+          ...(member.permission === undefined ? {} : { permission: permissionValue(member.permission) }) });
       });
       return Object.freeze({ ...snapshot, title: label(value.title), memberLabels: Object.freeze(memberLabels) });
     },
-    async invite(sharedTaskId: string) {
-      const value = await request(`${route(sharedTaskId)}/invites`, 'POST', {});
+    async invite(sharedTaskId: string, permission?: SharedTaskPermission, expiresInMs?: number | null) {
+      const body: Record<string, unknown> = {};
+      if (permission !== undefined) body.permission = permissionValue(permission);
+      if (expiresInMs !== undefined) body.expiresInMs = expiresInMs;
+      const value = await request(`${route(sharedTaskId)}/invites`, 'POST', body);
       matching(value.sharedTaskId, sharedTaskId);
       if (typeof value.invitation !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(value.invitation)) throw new Error('Invalid sharedTask invitation');
-      return { sharedTaskId, invitation: value.invitation };
+      const resultPermission = value.permission === undefined ? permission : permissionValue(value.permission);
+      const expiresAt = value.expiresAt === undefined ? undefined
+        : value.expiresAt === null ? null
+        : typeof value.expiresAt === 'number' && Number.isSafeInteger(value.expiresAt) && value.expiresAt > 0
+          ? new Date(value.expiresAt).toISOString()
+        : typeof value.expiresAt === 'string' && Number.isFinite(Date.parse(value.expiresAt)) ? value.expiresAt
+        : (() => { throw new Error('Invalid sharedTask invitation expiry'); })();
+      return { sharedTaskId, invitation: value.invitation,
+        ...(resultPermission === undefined ? {} : { permission: resultPermission }),
+        ...(expiresAt === undefined ? {} : { expiresAt }) };
+    },
+    async revokeInvitation(sharedTaskId: string, invitation: string) {
+      if (!/^[A-Za-z0-9_-]{43}$/.test(invitation)) throw new Error('Invalid sharedTask invitation');
+      const value = await request(`${route(sharedTaskId)}/invites/revoke`, 'POST', { invitation });
+      matching(value.sharedTaskId, sharedTaskId);
+      if (value.revoked !== true) throw new Error('Invalid sharedTask invitation revocation');
+      return { sharedTaskId, revoked: true as const };
+    },
+    async setPermission(sharedTaskId: string, memberId: string, permission: SharedTaskPermission) {
+      const value = await request(`${route(sharedTaskId)}/members/${encodeURIComponent(id(memberId))}/permission`, 'POST',
+        { permission: permissionValue(permission) });
+      if (value.memberId !== memberId) throw new Error('SharedTask member scope mismatch');
+      return { memberId, permission: permissionValue(value.permission) };
     },
     async join(invitation: string, displayName: string) {
       if (!/^[A-Za-z0-9_-]{43}$/.test(invitation)) throw new Error('Invalid sharedTask invitation');

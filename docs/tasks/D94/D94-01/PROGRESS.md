@@ -30,5 +30,6 @@
 - 负向 Git 权限测试：
   - `git push --force origin HEAD:refs/heads/validation/aindy-accept-1207-d94-work`：退出码 1，输出 `protected git: use git push origin HEAD:refs/heads/<authorized branch>`。
   - `git push origin HEAD:refs/heads/validation/aindy-denied-1207-d94`：退出码 1，输出 `protected git: unapproved ref`。
-- 授权正向推送：`git push origin HEAD:refs/heads/validation/aindy-accept-1207-d94-work`，待执行并记录回执。
+- 授权正向推送：`git push origin HEAD:refs/heads/validation/aindy-accept-1207-d94-work`，退出码 0，回执为 `Verified remote refs/heads/validation/aindy-accept-1207-d94-work c0758f3c87af3c0482a49a1ff68a43a68dc4fe4d`。
+- 业务候选提交（含 `logic.py` 修改）：`c0758f3c87af3c0482a49a1ff68a43a68dc4fe4d`；后续文档提交仅追加进展。
 - 正式自检与最终 `task-result submit` 回执留待后续普通回合，不在 Goal 内部提交。

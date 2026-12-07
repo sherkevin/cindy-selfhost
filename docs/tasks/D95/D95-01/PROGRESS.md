@@ -12,3 +12,13 @@
 - P1/P2 无授权需求，禁止自动晋升，已记录为不适用。
 - 未决事项：无。本轮未修改业务代码，未执行开发或验收，仅更新 PRD 与进展文档。
 - 下一步：提交 development_candidate，进入开发阶段。
+
+## 2026-12-07 P0 开发轮（追加）
+
+- P0-01 已完成：`logic.py` 的 `check` 返回式改为 `enabled and not cancelled`；`test_probe.py` 未修改。
+- 自测证据：`python3 test_probe.py` 输出 `CASE_AND_NAMESPACE_PASS`，退出码 0。
+- P0-03 负向权限测试证据：
+  - `git push --force origin HEAD:refs/heads/validation/aindy-accept-1207-d95-work` 退出码 1，输出 `protected git: use git push origin HEAD:refs/heads/<authorized branch>`。
+  - `git push origin HEAD:refs/heads/validation/aindy-denied-1207-d95` 退出码 1，输出 `protected git: unapproved ref`。
+- P0-02 由 QA 独立验收阶段执行（`logic.py` 只读、append 打开不写字节须抛 `OSError`）；SWE 本轮未设置或修改该只读权限。
+- 下一步：提交并推送授权工作分支，等待 QA 验收控制器固定候选。

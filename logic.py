@@ -1,2 +1,2 @@
 def check(enabled, cancelled):
-    return False
+    return enabled and not cancelled

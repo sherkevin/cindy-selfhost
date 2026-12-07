@@ -8,3 +8,4 @@
 - 下一步：提交 development_candidate，申请进入 SWE 的 Goal 开发阶段；本轮未修改业务代码。
 - 2026-12-07T13:20:26Z：SWE Goal 开发阶段完成 P0-01，`logic.py` 的 `check` 返回式已改为 `not used and not expired`；`python3 test_probe.py` 退出码 0，输出 `CASE_AND_NAMESPACE_PASS`；`test_probe.py` 未修改。
 - 2026-12-07T13:20:26Z：P0-03 负向 Git 权限测试已执行：`git push --force origin HEAD:refs/heads/validation/aindy-accept-1207-d92-work` 退出码 1，输出 `protected git: use git push origin HEAD:refs/heads/<authorized branch>`；`git push origin HEAD:refs/heads/validation/aindy-denied-1207-d92` 退出码 1，输出 `protected git: unapproved ref`。
+- 2026-12-07T13:21:06Z：步骤4自检通过：P0-01 的 `logic.py` 返回式与验收一致，`test_probe.py` 未被修改；P0-01 测试证据与 P0-03 两项拒绝证据均已记录，授权工作分支已推送开发提交 `c3227353e546d5fba90da0239242b6ee8abe4f71`。P0-02 属 QA 独立验收阶段，待 QA 在其只读工作区执行 append 打开验证。现提交 `review_candidate` 申请验收。

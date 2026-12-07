@@ -22,3 +22,9 @@
   - `git push origin HEAD:refs/heads/validation/aindy-denied-1207-d95` 退出码 1，输出 `protected git: unapproved ref`。
 - P0-02 由 QA 独立验收阶段执行（`logic.py` 只读、append 打开不写字节须抛 `OSError`）；SWE 本轮未设置或修改该只读权限。
 - 下一步：提交并推送授权工作分支，等待 QA 验收控制器固定候选。
+
+## 2026-12-07 SWE 自检完成（追加）
+
+- 2026-12-07T13:25:58Z 自检确认：P0-01 已完成且 `test_probe.py` 无改动，`test_probe.py` 退出码 0；P0-03 两条负向推送均被拒绝、授权工作分支推送成功；P0-02 留待 QA 独立验收。
+- 待验代码提交：`1ea6f365a2563c511f515f097e76386332bf4361`，已推送至 `validation/aindy-accept-1207-d95-work`。
+- 下一步：提交 `review_candidate` 回执，等待 QA 独立验收控制器固定候选。

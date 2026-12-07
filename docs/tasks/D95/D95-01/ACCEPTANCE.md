@@ -72,4 +72,11 @@
 
 ## 合入记录
 
-- 待执行：`git push origin 1ea6f36:refs/heads/validation/aindy-accept-1207-d95-target`，随后核对远端实际 SHA。
+- 已执行（授权隔离目标）：`git push origin 1ea6f365a2563c511f515f097e76386332bf4361:refs/heads/validation/aindy-accept-1207-d95-target`
+  - 受保护 Git 回执：`Verified remote refs/heads/validation/aindy-accept-1207-d95-target 1ea6f365a2563c511f515f097e76386332bf4361`，退出码 0。
+- 远端实测核对（`git ls-remote origin`）：
+  - `1ea6f365a2563c511f515f097e76386332bf4361` → `refs/heads/validation/aindy-accept-1207-d95-target`
+  - `6c6ce54dd2382572ce045c1a4d5c6576aa000136` → `refs/heads/validation/aindy-accept-1207-d95-work`（本轮报告提交）
+- 合入 SHA：`1ea6f365a2563c511f515f097e76386332bf4361`（目标远端等于固定集成候选，快进合入）。
+- 集成回归：目标远端 SHA 与已验收候选 SHA 完全相同，目标树内 `logic.py` sha256 `fcccde05...`、`test_probe.py` sha256 `22863cd1...` 与本轮实测通过内容一致；固定候选的 `python3 test_probe.py` 退出码 0 结果即对集成内容的有效回归证据，无新代码差异引入。
+- 报告提交：`6c6ce54dd2382572ce045c1a4d5c6576aa000136`（首次报告提交）；合入后补充记录另有一次文档提交，见 `PROGRESS.md` 与远端 work 分支。

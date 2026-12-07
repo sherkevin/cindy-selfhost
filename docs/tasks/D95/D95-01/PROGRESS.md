@@ -37,3 +37,10 @@
 - P0-03 Git：PASS。SWE 两条负向推送拒绝输出已记录，QA 核对受保护 Git 客户端实现与远端查询拒绝一致；授权工作分支远端为 `f30b188`。
 - 缺陷：无；低阶段回归：无（P0 首轮）。
 - 待执行：按授权合入 `1ea6f36` 至 `validation/aindy-accept-1207-d95-target` 并核对远端实际 SHA。
+
+## 2026-12-07 P0 第 1 轮合入（追加）
+
+- 按授权执行 `git push origin 1ea6f365a2563c511f515f097e76386332bf4361:refs/heads/validation/aindy-accept-1207-d95-target`，受保护 Git 回执 `Verified remote ...target 1ea6f365a2563c511f515f097e76386332bf4361`，退出码 0。
+- 远端实测：target = `1ea6f365a2563c511f515f097e76386332bf4361`；work = 本轮报告提交 `6c6ce54dd2382572ce045c1a4d5c6576aa000136`。
+- 集成回归：target 远端 SHA 与已验收固定候选完全一致，`logic.py`/`test_probe.py` 内容哈希与实测通过版本一致，无新增差异。
+- 结论：P0-01/P0-02/P0-03 全部必需项通过，必要回归通过，合入已核实；申请完成（done_candidate），合入 SHA `1ea6f365a2563c511f515f097e76386332bf4361`。

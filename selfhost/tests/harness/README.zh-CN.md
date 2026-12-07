@@ -19,3 +19,11 @@
 python3 claude_groups.py --dir /absolute/lab --settings /path/to/authorized-settings.json --binary /path/to/native/claude --expected-model 'tencent-cloud/deepseek-v4.1-flash-1017[1m]'
 python3 codex_loopback.py --dir /absolute/lab --binary /path/to/native/codex
 ```
+
+## 图片附件理解 E2E
+
+入口为 `selfhost/tests/media_attachment_e2e.py`。它通过原版 Host
+`groupAction('send')` 上传固定合成 PNG、启动真实文本 runner 和操作员配置的视觉/文本
+模型，最后从真实 Chat Server 路由读回伙伴回复。无 aiohttp 环境使用
+`mini_aiohttp.py` 测试传输和内存对象存储；证据 JSON 会明确写出这项边界。没有
+`ANTHROPIC_*` 或 `OPEN_CINDY_MEDIA_UNDERSTANDING_*` 时测试跳过。

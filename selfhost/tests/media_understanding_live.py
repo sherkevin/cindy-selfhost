@@ -85,7 +85,7 @@ class LiveMediaUnderstanding(unittest.TestCase):
 
             def native(_config, _lane, _current, prompt, _pulse):
                 captured["prompt"] = prompt
-                return "native-session", {"text": "AINDY-D12-01", "mentions": []}
+                return "native-session", {"text": "AINDY-D12-01 / VISION OK 742", "mentions": []}
 
             with tempfile.TemporaryDirectory() as root:
                 state = Path(root) / "state"
@@ -103,10 +103,19 @@ class LiveMediaUnderstanding(unittest.TestCase):
         self.assertFalse([call for call in api.calls
                           if call[0] == "POST" and isinstance(call[2], dict)
                           and call[2].get("action") == "fail"])
+        complete = [call[2] for call in api.calls
+                    if call[0] == "POST" and isinstance(call[2], dict)
+                    and call[2].get("action") == "complete"]
+        self.assertEqual(len(complete), 1)
+        final_text = "\n".join(block.get("text", "") for block in complete[0].get("content", [])
+                                if isinstance(block, dict) and block.get("type") == "text")
+        self.assertTrue(all(line in final_text for line in EXPECTED_LINES))
         self.__class__.evidence["runner"] = {
             "promptHasExpectedLines": True,
             "promptHasImageUnderstanding": True,
             "promptContainsMediaUrl": False,
+            "finalMessageText": final_text,
+            "finalMessageContainsExpectedLines": True,
             "visionPaths": [row["path"] for row in server.requests],
             "failureCalls": [],
         }

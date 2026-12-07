@@ -300,8 +300,10 @@ def backend_python(explicit):
 
 
 def admin_env():
+    # Administrative subprocesses need no media credential.  Keep the media
+    # interface environment on the runner path only.
     env = {key: os.environ[key] for key in ("PATH", "HOME", "LANG", "LC_ALL", "TZ", "TMPDIR",
-                                            "SYSTEMROOT", "COMSPEC", *MEDIA_ENV_NAMES)
+                                            "SYSTEMROOT", "COMSPEC")
            if key in os.environ}
     env.update(PYTHONUNBUFFERED="1", PYTHONDONTWRITEBYTECODE="1")
     return env
@@ -414,8 +416,12 @@ def inherited_model_env():
 
 
 def runner_env(model_values=None):
+    # The media interface is explicitly runner-only.  Its four environment
+    # names travel with the same inherited route as the text model reference;
+    # neither value is written to profile/config/argv.
     env = {key: os.environ[key] for key in ("PATH", "HOME", "LANG", "LC_ALL", "TZ", "TMPDIR",
-                                            "SYSTEMROOT", "COMSPEC") if key in os.environ}
+                                            "SYSTEMROOT", "COMSPEC", *MEDIA_ENV_NAMES)
+           if key in os.environ}
     env.update(PYTHONUNBUFFERED="1", PYTHONDONTWRITEBYTECODE="1")
     # Reference-only model routing: the approved gateway is inherited at
     # start/restart. It is never written to a file, argv, log or API.
@@ -866,7 +872,9 @@ def run_add_script(home, python, name=None, remove_partner_id=None):
         command += ["--remove", "--partner-id", remove_partner_id]
     else:
         command += ["--name", name]
-    result = subprocess.run(command, cwd=str(ROOT), env=runner_env(None),
+    # One-shot partner provisioning does not start a runner or read model
+    # credentials; it must not receive the media interface token either.
+    result = subprocess.run(command, cwd=str(ROOT), env=admin_env(),
                             capture_output=True, text=True, timeout=120)
     if result.returncode != 0:
         detail = (result.stderr or result.stdout).strip().splitlines()

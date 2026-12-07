@@ -159,3 +159,26 @@ python -m unittest selfhost/tests/media_understanding_live.py -v
 runner prompt 注入；完整产品附件入口的 HTTP 权限回归见
 `selfhost/chat/test_runner_media.py`（需要安装 `selfhost/chat/requirements.txt` 的
 aiohttp）。
+
+### 产品附件入口到最终群消息的受控端到端
+
+`selfhost/tests/media_attachment_e2e.py` 使用原版 Host 的
+`groupAction('send')` 附件发送路径，把固定合成 PNG 经真实回环 HTTP 上传并发送；随后
+启动真实 `text_runner.Worker`，让它领取任务、下载媒体 grant、调用操作员配置的视觉接口
+和文本模型，最后从真实 Chat Server 消息路由读回伙伴回复，断言其中包含两行固定文字。
+本沙箱没有真实 aiohttp/SeaweedFS/Chromium，因此该测试显式使用
+`selfhost/tests/harness/mini_aiohttp.py` 的测试传输和内存对象存储；证据 JSON 会写明这一
+边界，不把它冒充成浏览器或真实对象存储验收。
+
+```sh
+ANTHROPIC_BASE_URL='...' ANTHROPIC_AUTH_TOKEN='...' \
+OPEN_CINDY_MEDIA_UNDERSTANDING_BASE_URL='...' \
+OPEN_CINDY_MEDIA_UNDERSTANDING_MODEL='...' \
+OPEN_CINDY_MEDIA_UNDERSTANDING_TOKEN='...' \
+python3 selfhost/tests/media_attachment_e2e.py \
+  --evidence selfhost/tests/media-attachment-e2e-20261207.json
+```
+
+最近一次本机合成模型结果：Host 附件发送 `ok`，runner `completed`，最终群消息文本为
+`AINDY-D12-01` / `VISION OK 742`，见
+[`media-attachment-e2e-20261207.json`](../tests/media-attachment-e2e-20261207.json)。

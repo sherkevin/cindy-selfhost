@@ -8,9 +8,16 @@ model check is a separate opt-in test (media_understanding_live.py).
 from __future__ import annotations
 
 import json
+from pathlib import Path
+import sys
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = Path(__file__).resolve().parent
+RUNNER = HERE.parent / "runner"
+if str(RUNNER) not in sys.path:
+    sys.path.insert(0, str(RUNNER))
 
 from media_understanding import (
     MediaUnderstandingConfig,

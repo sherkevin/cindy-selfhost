@@ -206,7 +206,15 @@ def install_media(app, store, objects=None):
     store.media.runner_media = runner_media
 
     async def storage(method, *args):
-        from botocore.exceptions import BotoCoreError, ClientError
+        try:
+            from botocore.exceptions import BotoCoreError, ClientError
+        except ImportError:
+            # An injected object-store fixture does not need boto3.  Production
+            # ObjectStore still fails at construction without the media extras.
+            class BotoCoreError(Exception):
+                pass
+            class ClientError(Exception):
+                pass
         try:
             return await asyncio.to_thread(method,*args)
         except ClientError as exc:

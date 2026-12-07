@@ -20,7 +20,7 @@
     "credential": true
   },
   "media": {
-    "text": "A white rectangular label with a black border containing two lines of bold black text. No other visible details.\n\nVisible text:\nAINDY-D12-01\nVISION OK 742",
+    "text": "The image shows a white rectangular label with a black border, containing two lines of bold black text on a plain background.\n\nVisible text, transcribed exactly:\n\nAINDY-D12-01\nVISION OK 742",
     "model": "deepseek/deepseek-flash",
     "imageCount": 1
   },
@@ -28,6 +28,8 @@
     "promptHasExpectedLines": true,
     "promptHasImageUnderstanding": true,
     "promptContainsMediaUrl": false,
+    "finalMessageText": "AINDY-D12-01 / VISION OK 742",
+    "finalMessageContainsExpectedLines": true,
     "visionPaths": [
       "/selfhost/media/room/media"
     ],

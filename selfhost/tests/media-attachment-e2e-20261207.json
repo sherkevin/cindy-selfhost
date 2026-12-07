@@ -1,0 +1,43 @@
+{
+  "ok": true,
+  "productEntry": "apps/host/src/selfhost-web-groups.mjs groupAction('send') with attachment",
+  "chatRoutes": "production build_app handlers on test-only mini_aiohttp",
+  "objectStore": "in-memory S3-compatible fixture",
+  "visionInterface": {
+    "endpointHost": "127.0.0.1",
+    "model": "tencent-cloud/deepseek/deepseek-flash"
+  },
+  "textModel": "tencent-cloud/deepseek/deepseek-flash",
+  "fixtureSha256": "9b99be548588f77d2de2fa39cad5cfdc04d14c17b96dfa287bca3e0714bb3387",
+  "hostAdapterSend": {
+    "ok": true,
+    "messageId": "3782cebf-d080-411c-af6d-4ab488f48e14"
+  },
+  "runnerExit": 0,
+  "runnerEvents": [
+    {
+      "status": "completed",
+      "jobId": "4ae2f42d-7eeb-4af2-ba63-701d2d17670f",
+      "roomId": "06ad462f-27d4-4391-b992-a87d3fbc0c82",
+      "nativeSessionId": "b8815122-2391-4d62-bb29-c7d4e168fc9d",
+      "mentions": [],
+      "harness": "claude",
+      "model": "tencent-cloud/deepseek/deepseek-flash",
+      "heartbeatCount": 3,
+      "nativeElapsedSeconds": 1.374,
+      "role": "Vision engineer"
+    }
+  ],
+  "failedEvents": [],
+  "finalMessages": [
+    {
+      "id": "663fc140-3cba-4b52-9075-04b4b39998fb",
+      "text": "AINDY-D12-01\nVISION OK 742"
+    }
+  ],
+  "expectedLines": [
+    "AINDY-D12-01",
+    "VISION OK 742"
+  ],
+  "limits": "No Chromium, SeaweedFS or real aiohttp server; transport and object store are controlled fixtures."
+}

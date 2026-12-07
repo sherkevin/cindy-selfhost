@@ -10506,19 +10506,6 @@
       "guidance": "请等待后再获取验证码。重启、重装或切换网络不保证解除限流。",
       "support": "等待后仍无法登录，请将日志私下发给 feedback@cindy.app，并提供操作系统、Cindy 版本、出错时间和下方错误码。请勿公开发布日志。"
     },
-    "qr": {
-      "entry": "手机扫码登录",
-      "title": "手机扫码登录",
-      "subtitle": "用手机相机扫码，在网页中确认登录。无需安装 App。",
-      "imageAlt": "桌面登录二维码",
-      "waiting": "等待手机扫码…",
-      "claimed": "已扫码，请在手机上确认。",
-      "expired": "二维码已过期",
-      "refresh": "刷新二维码",
-      "denied": "这次登录已被拒绝",
-      "cancelled": "这次登录已取消",
-      "renderFailed": "二维码生成失败，请重试"
-    },
     "signup": {
       "title": "还没有 Cindy 账号",
       "subtitle": "{{target}} 还没有注册 Cindy。之前用其他方式登录过？请返回选择。",

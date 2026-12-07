@@ -10628,19 +10628,6 @@
       "guidance": "Aguarde antes de solicitar outro código. Reiniciar, reinstalar ou trocar de rede não garante que o limite seja removido.",
       "support": "Se o problema continuar após a espera, envie os logs em particular para feedback@cindy.app com seu sistema operacional, a versão do Cindy, o horário do erro e o código abaixo. Não publique logs."
     },
-    "qr": {
-      "entry": "Entrar com o celular",
-      "title": "Entrar com o celular",
-      "subtitle": "Escaneie com a câmera do celular e confirme no navegador. Não é necessário instalar nenhum aplicativo.",
-      "imageAlt": "Código QR de login do computador",
-      "waiting": "Aguardando seu celular…",
-      "claimed": "Escaneado. Confirme no celular.",
-      "expired": "Este código QR expirou",
-      "refresh": "Atualizar código QR",
-      "denied": "Este login foi rejeitado",
-      "cancelled": "Este login foi cancelado",
-      "renderFailed": "Não foi possível gerar o código QR. Tente novamente."
-    },
     "signup": {
       "title": "Ainda sem conta Cindy",
       "subtitle": "{{target}} não está cadastrado no Cindy. Já entrou de outro jeito? Volte e escolha.",

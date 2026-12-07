@@ -88,9 +88,6 @@ def install_auth(app, store, delivery=None, region=None):
 
     from qr_login import install_qr_login
     install_qr_login(app, auth, region, payload)
-    from desktop_qr_login import install_desktop_qr_login, install_device_sign_in_page
-    install_desktop_qr_login(app, auth, region, payload)
-    install_device_sign_in_page(app)
 
     async def handle(request):
         path = request.path

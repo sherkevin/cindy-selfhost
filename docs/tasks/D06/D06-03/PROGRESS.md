@@ -54,3 +54,10 @@
 - S2（非阻塞）：D06-03 `PROGRESS.md` 称 `config/native-endpoint-profile.json` 与自建 profile 一致；当前仓库该文件实际为 `{"mode":"upstream"}`，`prepare-edge` 生成的是 `{"mode":"selfhost"}`；建议把文档改为“生成的自建 `native-endpoint-profile.json`”。
 - 验收报告：`docs/tasks/D06/D06-03/ACCEPTANCE.md`。
 - 本轮结果建议：`development_candidate`（退回开发/集成准备干净候选）；P0-01 功能/审计判据已通过，非 P0-01 代码缺陷。
+
+## 2026-12-07 · 干净集成候选准备（响应 S1/S2）
+
+- 响应独立验收 S1：从当前工作树移除未验收的 D06-02 P0 产品代码、测试及非任务文档变更；D06-02 的原始提交仍在 Git 历史中，D06-02 任务进展/验收文档作为历史证据保留，可在 D06-02 独立验收后恢复其代码。当前树的非任务差异只保留 D06-03 的 `selfhost/chat/test_d06_03_p0.py` 与 `selfhost/tests/UPSTREAM-AUTH.zh-CN.md` D06-03 审计节，不再包含 D06-02 产品代码。
+- 响应独立验收 S2：此前“`selfhost/deploy/prepare-edge.mjs` 与 `config/native-endpoint-profile.json` 一致”的表述不准确。仓库内 `config/native-endpoint-profile.json` 仍是 upstream；自建 profile 是 `prepare-edge.mjs` 生成到输出目录的独立 `native-endpoint-profile.json`，其 `mode` 为 `selfhost`。以本句为准。
+- 回归：`cd selfhost/chat && python3 -B -m unittest test_d06_03_p0 -v` 1/1 PASS；`node selfhost/deploy/prepare-edge.mjs --origin ... --region global` 生成清单/profile/Caddy 路由断言 PASS；`selfhost/chat/test_d06_03_p0.py` 语法检查通过。
+- 当前候选：仅含 D06-03 已验证差异（测试/审计文档）与 6db73e9c 已有的任务文档；D06-02 产品代码不再进入本候选。等待独立验收确认后合入。

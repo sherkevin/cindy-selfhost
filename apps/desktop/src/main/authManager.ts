@@ -47,12 +47,10 @@ import { enrollTestCloudDesktop } from './cloudDesktopTestEnrollment';
 import {
   AuthApiError,
   CindyAuthClient,
-  DesktopQrLoginClient,
   retryAfterDeadline,
   discoverEmailLogin,
   discoverPersonalLoginOrganization,
   discoverSsoOrgRealm,
-  encodeDesktopQrLoginUrl,
   encodeQrLoginUrl,
   parseAccountDeletionReceiptRecord,
   parseAuthSessionRecord,
@@ -61,12 +59,10 @@ import {
   ssoOrgDiscoveryToMethods,
   serializeAuthSessionRecord,
   SIGNUP_CONFIRMATION_CAPABILITY,
-  type AuthFlowAction,
   type AuthFlowState,
   type AuthMembership,
   type AuthRegion,
   type AuthTokenPair,
-  type DesktopQrPoll,
   type AccountMembership,
   type AccountDeletionAvailability,
   type AccountDeletionStatus,
@@ -424,16 +420,6 @@ function profileDirForDeviceIdentity(): string | undefined {
 
 // The offline entry is a renderer landing page, not an auth-server flow step.
 let loginFlowState: Exclude<DesktopLoginState, { step: 'entry' }> | null = null;
-// P0 desktop QR login: the scan token goes into the QR, but the polling secret
-// and handoff id stay in this process. They are never projected to renderer.
-let pendingDesktopQrLogin: {
-  handoffId: string;
-  pollSecret: string;
-  expiresAt: number;
-  realm: AuthRegion;
-  generation: number;
-} | null = null;
-let desktopQrLoginGeneration = 0;
 let providerConfig: ProviderConfig | null = null;
 let discoveredMethods: LoginMethod[] = [];
 // These live only within the current fresh-login flow; no credentials reach Renderer.
@@ -509,24 +495,6 @@ function createAuthClient(
     onRequestError: (apiPath, status, error) => {
       log.warn('auth request failed', apiPath, { realm, status }, requestErrorMessage(error));
     },
-  });
-}
-
-/** Dedicated client for the P0 desktop QR endpoints; it never mutates the pinned login client. */
-function createDesktopQrLoginClient(realm: AuthRegion): DesktopQrLoginClient {
-  const scenarioFetch = resolveLoginScenarioFetch({
-    devModeActive: !app.isPackaged,
-    scenario: process.env.XDT_LOGIN_SCENARIO,
-    region: realm,
-  });
-  return new DesktopQrLoginClient({
-    baseUrl: authServerUrl(realm),
-    deviceId,
-    clientType: 'desktop',
-    fetch: withProviderResponseDiagnostics(
-      scenarioFetch ?? desktopAuthFetch,
-      (diagnostic) => log.warn('desktop QR auth non-JSON response', diagnostic),
-    ),
   });
 }
 
@@ -4280,9 +4248,6 @@ function clearPerAccountIntegrationsInBackground(): void {
 
 /** Clear renderer-safe login progress and all main-only login tickets. */
 function resetLoginFlowState(): void {
-  // Isolated renderer/unit harnesses extract this function without the desktop
-  // QR helpers.  In production the declaration is always present and hoisted.
-  if (typeof cancelPendingDesktopQrLogin === 'function') void cancelPendingDesktopQrLogin();
   handledLoginEmail = null;
   pendingPersonalLogin = null;
   loginFlowState = null;
@@ -6292,19 +6257,6 @@ async function runColdStartRefreshFlow(
   }
 }
 
-/** The state reducer is only used for the shared AuthFlowState; desktop QR has its own step. */
-function reduceLoginFlow(action: AuthFlowAction): AuthFlowState {
-  return reduceAuthFlow(loginFlowState?.step === 'desktop-qr' ? null : loginFlowState, action);
-}
-
-/** Attach the self-hosted QR capability to every provider-loaded login screen. */
-function providerLoginState(providers: ProviderConfig): AuthFlowState & { desktopQrLoginAvailable?: boolean } {
-  const state = reduceAuthFlow(null, { type: 'providers-loaded', providers });
-  return nativeEndpointProfile && providers.email
-    ? { ...state, desktopQrLoginAvailable: true }
-    : state;
-}
-
 async function loadLoginProviders(expectedLoginFlowEpoch = loginFlowEpoch): Promise<AuthFlowState> {
   handledLoginEmail = null;
   pendingPersonalLogin = null;
@@ -6326,7 +6278,10 @@ async function loadLoginProviders(expectedLoginFlowEpoch = loginFlowEpoch): Prom
   );
   assertLoginFlowCurrent(expectedLoginFlowEpoch);
   providerConfig = providers;
-  loginFlowState = providerLoginState(providerConfig);
+  loginFlowState = reduceAuthFlow(loginFlowState, {
+    type: 'providers-loaded',
+    providers: providerConfig,
+  });
   return loginFlowState;
 }
 
@@ -6554,7 +6509,7 @@ async function completeLogin(
     pendingSignupTicket = null;
     pendingPersonalLogin = null;
     handledLoginEmail = null;
-    loginFlowState = reduceLoginFlow({ type: 'outcome', outcome });
+    loginFlowState = reduceAuthFlow(loginFlowState, { type: 'outcome', outcome });
     notifyRenderer();
     notifyAuthListeners();
     settledLoginCommitCount += 1;
@@ -6608,7 +6563,7 @@ async function acceptLoginOutcome(
     pendingLoginTicket = null;
     pendingBindTicket = null;
   }
-  loginFlowState = reduceLoginFlow({ type: 'outcome', outcome });
+  loginFlowState = reduceAuthFlow(loginFlowState, { type: 'outcome', outcome });
   return loginFlowState;
 }
 
@@ -6626,7 +6581,7 @@ async function finishFreshLogin(
   if (discovery && providerConfig) {
     pendingPersonalLogin = { outcome, realm: personalRealm };
     discoveredMethods = [];
-    loginFlowState = reduceLoginFlow({
+    loginFlowState = reduceAuthFlow(loginFlowState, {
       type: 'realm-switch-required',
       targetRegion: discovery.region,
       personalLoginAvailable: true,
@@ -6642,117 +6597,6 @@ async function finishFreshLogin(
 function qrLoginDownloadPageUrl(): string {
   if (nativeEndpointProfile) return nativeEndpointProfile[activeAuthRealm] + '/device-sign-in/';
   return new URL('/download/', getClientEndpoint('websiteUrl')).toString();
-}
-
-// ── P0 桌面扫码登录：未登录的电脑出码，手机网页确认，电脑轮询领取 ─────────────
-
-/** Cancel a desktop QR handoff without letting a late network failure block login reset. */
-async function cancelPendingDesktopQrLogin(): Promise<void> {
-  const pending = pendingDesktopQrLogin;
-  pendingDesktopQrLogin = null;
-  desktopQrLoginGeneration += 1;
-  if (!pending) return;
-  try {
-    await createDesktopQrLoginClient(pending.realm).cancelDesktopQrHandoff(pending.handoffId, pending.pollSecret);
-  } catch (error) {
-    // A cancelled, expired or already collected code needs no cleanup; never
-    // turn a local login reset into a visible failure because of this request.
-    log.info(`desktop qr cancel skipped code=${error instanceof AuthApiError ? error.code : 'AUTH_REQUEST_FAILED'}`);
-  }
-}
-
-async function startDesktopQrLogin(expectedLoginFlowEpoch: number): Promise<Exclude<DesktopLoginState, { step: 'entry' }>> {
-  await cancelPendingDesktopQrLogin();
-  assertLoginFlowCurrent(expectedLoginFlowEpoch);
-  const pollSecret = crypto.randomBytes(32).toString('base64url');
-  const pollSecretHash = crypto.createHash('sha256').update(pollSecret).digest('base64url');
-  const name = localDeviceName().trim().slice(0, 64);
-  const created = await createDesktopQrLoginClient(AUTH_REGION).createDesktopQrHandoff({
-    pollSecretHash,
-    ...(name ? { deviceName: name } : {}),
-    platform: process.platform,
-  });
-  assertLoginFlowCurrent(expectedLoginFlowEpoch);
-  if (created.region !== AUTH_REGION) {
-    throw new AuthApiError('REGION_MISMATCH', 409, 'Desktop QR login returned another region');
-  }
-  const payload = encodeDesktopQrLoginUrl(authServerUrl(AUTH_REGION), {
-    region: created.region,
-    handoffId: created.handoffId,
-    scanToken: created.scanToken,
-    ...(name ? { deviceName: name } : {}),
-    platform: process.platform,
-  });
-  const parsedExpiry = Date.parse(created.expiresAt);
-  pendingDesktopQrLogin = {
-    handoffId: created.handoffId,
-    pollSecret,
-    expiresAt: Number.isFinite(parsedExpiry) ? parsedExpiry : Date.now() + 2 * 60_000,
-    realm: AUTH_REGION,
-    generation: ++desktopQrLoginGeneration,
-  };
-  pendingAuthRealm = AUTH_REGION;
-  loginFlowState = {
-    step: 'desktop-qr',
-    payload,
-    expiresAt: created.expiresAt,
-    phase: 'waiting',
-  };
-  return loginFlowState;
-}
-
-async function pollDesktopQrLogin(expectedLoginFlowEpoch: number): Promise<Exclude<DesktopLoginState, { step: 'entry' }>> {
-  const pending = pendingDesktopQrLogin;
-  if (!pending) {
-    throw new AuthApiError('INVALID_QR_LOGIN', 401, 'No desktop QR login is pending');
-  }
-  let polled: DesktopQrPoll;
-  try {
-    polled = await createDesktopQrLoginClient(pending.realm).pollDesktopQrHandoff(
-      pending.handoffId,
-      pending.pollSecret,
-    );
-  } catch (error) {
-    const code = error instanceof AuthApiError ? error.code : '';
-    if (
-      code === 'INVALID_QR_LOGIN' ||
-      code === 'QR_LOGIN_EXPIRED' ||
-      code === 'QR_LOGIN_STATE_CONFLICT'
-    ) {
-      pendingDesktopQrLogin = null;
-      desktopQrLoginGeneration += 1;
-      if (loginFlowState?.step === 'desktop-qr') {
-        loginFlowState = { ...loginFlowState, phase: 'expired' };
-        return loginFlowState;
-      }
-    }
-    throw error;
-  }
-  assertLoginFlowCurrent(expectedLoginFlowEpoch);
-  if (pendingDesktopQrLogin?.generation !== pending.generation) {
-    throw new AuthApiError('AUTH_FLOW_SUPERSEDED', 409, 'Desktop QR login was replaced');
-  }
-  if (polled.status === 'pending' || polled.status === 'claimed') {
-    const phase = polled.status === 'claimed' ? 'claimed' : 'waiting';
-    if (loginFlowState?.step === 'desktop-qr') {
-      loginFlowState = { ...loginFlowState, phase };
-      return loginFlowState;
-    }
-    return { step: 'error', code: 'INVALID_QR_LOGIN', recoverTo: 'identifier' };
-  }
-  if (polled.status === 'approved') {
-    pendingDesktopQrLogin = null;
-    desktopQrLoginGeneration += 1;
-    return acceptLoginOutcome(polled.outcome, expectedLoginFlowEpoch);
-  }
-  pendingDesktopQrLogin = null;
-  desktopQrLoginGeneration += 1;
-  const phase = polled.status;
-  if (loginFlowState?.step === 'desktop-qr') {
-    loginFlowState = { ...loginFlowState, phase };
-    return loginFlowState;
-  }
-  return { step: 'error', code: 'QR_LOGIN_EXPIRED', recoverTo: 'identifier' };
 }
 
 async function runLoginAction(
@@ -6823,14 +6667,6 @@ async function runLoginAction(
       return { success: true, state: await loadLoginProviders(actionLoginFlowEpoch) };
     }
     if (!accessToken && credentialStoreHealth.unavailable) return getLoginState();
-    if (action.type === 'poll-qr-login') {
-      return { success: true, state: await pollDesktopQrLogin(actionLoginFlowEpoch) };
-    }
-    if (action.type === 'start-qr-login') {
-      assertLoginCredentialStoreReady();
-      if (!providerConfig) await loadLoginProviders(actionLoginFlowEpoch);
-      return { success: true, state: await startDesktopQrLogin(actionLoginFlowEpoch) };
-    }
     if (action.type === 'confirm-sso-realm') {
       const confirmation = loginFlowState;
       if (
@@ -6858,7 +6694,7 @@ async function runLoginAction(
         pendingAuthRealm = confirmation.targetRegion;
       }
       discoveredMethods = confirmation.methods;
-      loginFlowState = reduceLoginFlow({
+      loginFlowState = reduceAuthFlow(loginFlowState, {
         type: 'discovery-loaded',
         email: confirmation.email ?? '',
         methods: confirmation.methods,
@@ -6885,17 +6721,10 @@ async function runLoginAction(
       }
       pendingAuthRealm = null;
       discoveredMethods = [];
-      loginFlowState = reduceLoginFlow({
+      loginFlowState = reduceAuthFlow(loginFlowState, {
         type: 'providers-loaded',
         providers: confirmation.providers,
       });
-      if (
-        typeof nativeEndpointProfile !== 'undefined' &&
-        nativeEndpointProfile &&
-        confirmation.providers.email
-      ) {
-        loginFlowState = { ...loginFlowState, desktopQrLoginAvailable: true };
-      }
       return { success: true, state: loginFlowState };
     }
     if (!providerConfig) await loadLoginProviders(actionLoginFlowEpoch);
@@ -6920,7 +6749,7 @@ async function runLoginAction(
         if (!providerConfig) {
           throw new AuthApiError('AUTH_SERVICE_UNAVAILABLE', 503, 'Login providers unavailable');
         }
-        loginFlowState = reduceLoginFlow({
+        loginFlowState = reduceAuthFlow(loginFlowState, {
           type: 'realm-switch-required',
           targetRegion: region,
           email,
@@ -6930,7 +6759,7 @@ async function runLoginAction(
         return { success: true, state: loginFlowState };
       }
       discoveredMethods = methods;
-      loginFlowState = reduceLoginFlow({
+      loginFlowState = reduceAuthFlow(loginFlowState, {
         type: 'discovery-loaded',
         email,
         methods: discoveredMethods,
@@ -6958,7 +6787,7 @@ async function runLoginAction(
           );
         }
         discoveredMethods = [];
-        loginFlowState = reduceLoginFlow({
+        loginFlowState = reduceAuthFlow(loginFlowState, {
           type: 'realm-switch-required',
           targetRegion: discovery.region,
           providers: providerConfig,
@@ -6967,7 +6796,7 @@ async function runLoginAction(
         return { success: true, state: loginFlowState };
       }
       discoveredMethods = methods;
-      loginFlowState = reduceLoginFlow({
+      loginFlowState = reduceAuthFlow(loginFlowState, {
         type: 'discovery-loaded',
         email: '',
         methods: discoveredMethods,
@@ -6986,7 +6815,7 @@ async function runLoginAction(
       assertLoginFlowCurrent(actionLoginFlowEpoch);
       pendingAuthRealm = AUTH_REGION;
       discoveredMethods = [];
-      loginFlowState = reduceLoginFlow({
+      loginFlowState = reduceAuthFlow(loginFlowState, {
         type: 'code-requested',
         kind: action.kind,
         identifier: action.identifier,
@@ -7030,7 +6859,7 @@ async function runLoginAction(
       // 拿它取回就能被旁观者抢先消费(见 createDesktopPollCredentials 的说明)。
       // 两条链路的值都只存在于本进程内存中,不落盘、不进日志。
       const state = crypto.randomUUID();
-      loginFlowState = reduceLoginFlow({
+      loginFlowState = reduceAuthFlow(loginFlowState, {
         type: 'browser-started',
         label: action.label,
       });
@@ -7115,7 +6944,7 @@ async function runLoginAction(
       }
       await client.requestSsoVerificationCode(pendingSsoVerificationTicket);
       assertLoginFlowCurrent(actionLoginFlowEpoch);
-      loginFlowState = reduceLoginFlow({
+      loginFlowState = reduceAuthFlow(loginFlowState, {
         type: 'sso-verification-code-requested',
         channel: loginFlowState.channel,
         targetMasked: loginFlowState.targetMasked,
@@ -7146,7 +6975,7 @@ async function runLoginAction(
       }
       await client.requestBindingCode(pendingBindTicket, loginFlowState.bindType, action.contact);
       assertLoginFlowCurrent(actionLoginFlowEpoch);
-      loginFlowState = reduceLoginFlow({
+      loginFlowState = reduceAuthFlow(loginFlowState, {
         type: 'binding-code-requested',
         bindType: loginFlowState.bindType,
         contact: action.contact,
@@ -7185,17 +7014,6 @@ async function runLoginAction(
     log.warn(
       `login action failed action=${action.type} status=${status} code=${code} serverCode=${serverCode} retryKnown=${retryKnown} requestId=${requestId}`,
     );
-    if (
-      action.type === 'poll-qr-login' &&
-      !pendingDesktopQrLogin &&
-      loginFlowState?.step === 'desktop-qr'
-    ) {
-      // The approved outcome was consumed but the final session commit failed
-      // (or the handoff disappeared). Stop the renderer poll loop instead of
-      // retrying a code that can never be collected again.
-      loginFlowState = { ...loginFlowState, phase: 'expired' };
-      return { success: true, state: loginFlowState };
-    }
     const flowCannotRetry = [
       'INVALID_LOGIN_TICKET',
       'INVALID_BIND_TICKET',
@@ -7267,27 +7085,7 @@ export async function dispatchLoginAction(action: unknown): Promise<DesktopLogin
     resetLoginFlowState();
     if (providers) {
       providerConfig = providers;
-      loginFlowState = providerLoginState(providers);
-      return { success: true, state: loginFlowState };
-    }
-    return { success: true, state: { step: 'entry' } };
-  }
-  if (parsedAction.type === 'cancel-qr-login') {
-    // This action must settle an in-flight poll instead of being rejected as
-    // LOGIN_BUSY. Advance the flow epoch first so the poll cannot commit after
-    // the user leaves the QR panel.
-    if (isLoginFlowCommitSealed(loginFlowEpoch)) {
-      return { success: false, code: 'LOGIN_BUSY', state: loginFlowState };
-    }
-    stopColdStartRecovery();
-    const providers = providerConfig;
-    loginFlowEpoch += 1;
-    browserAuthorizationSlot.cancelActive();
-    await cancelPendingDesktopQrLogin();
-    resetLoginFlowState();
-    if (providers) {
-      providerConfig = providers;
-      loginFlowState = providerLoginState(providers);
+      loginFlowState = reduceAuthFlow(null, { type: 'providers-loaded', providers });
       return { success: true, state: loginFlowState };
     }
     return { success: true, state: { step: 'entry' } };

@@ -10,7 +10,6 @@ import {
   type ReactNode,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { QrCode } from 'lucide-react';
 import type {
   AccountDeletionStatus,
   CaptchaConfig,
@@ -38,7 +37,6 @@ import wechatIcon from '@/assets/login/icons/wechat.svg';
 import ssoIcon from '@/assets/login/icons/sso.svg';
 import ssoIconDark from '@/assets/login/icons/sso-dark.svg';
 
-import { DesktopQrLoginPanel } from './DesktopQrLoginPanel';
 import { LoginStage } from './LoginStage';
 import { LoginCaptchaOverlay } from './LoginCaptchaOverlay';
 import {
@@ -181,25 +179,6 @@ export function LoginPageView({ intent = 'sign-in', onClose, login, targetLabel,
     if (accountCount <= 3 || !accountListRef.current) return;
     flashScrollbar(accountListRef.current);
   }, [accountCount]);
-
-  // Desktop QR login is polled from renderer only while its panel is visible.
-  // The main process owns the polling secret and the eventual credential commit.
-  const desktopQrPhase = loginState?.step === 'desktop-qr' ? loginState.phase : null;
-  useEffect(() => {
-    if (desktopQrPhase !== 'waiting' && desktopQrPhase !== 'claimed') return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const tick = async () => {
-      if (cancelled) return;
-      await dispatchWithResult({ type: 'poll-qr-login' });
-      if (!cancelled) timer = setTimeout(() => void tick(), 2_000);
-    };
-    timer = setTimeout(() => void tick(), 2_000);
-    return () => {
-      cancelled = true;
-      if (timer) clearTimeout(timer);
-    };
-  }, [desktopQrPhase, dispatchWithResult]);
 
   // 主题跟随(DESIGN.md §16.5):首次打开 Cindy → 亮色登录界面(默认);第二次起
   // → 跟随用户上一次使用的主题。首启亮色门在 bootstrap 已生效(品牌舞台首帧即
@@ -846,7 +825,7 @@ export function LoginPageView({ intent = 'sign-in', onClose, login, targetLabel,
             </LoginSkipEntry>
           ) : null}
         </LoginPanel>
-        <LoginSocialRow count={providers.social.length + 1 + (loginState.desktopQrLoginAvailable && !isAddAccount ? 1 : 0)}>
+        <LoginSocialRow count={providers.social.length + 1}>
           {providers.social.map((provider) => (
             <LoginSocialButton
               key={provider}
@@ -874,7 +853,7 @@ export function LoginPageView({ intent = 'sign-in', onClose, login, targetLabel,
               <SocialProviderIcon provider={provider} />
             </LoginSocialButton>
           ))}
-          {/* 企业 SSO 圆钮(329:243;取代旧文字链入口);手机扫码紧随其后。 */}
+          {/* 企业 SSO = 行内最后一颗圆钮(329:243;取代旧文字链入口) */}
           <LoginSocialButton
             testId="login-social-sso"
             label={t('login.ssoEntry')}
@@ -895,22 +874,6 @@ export function LoginPageView({ intent = 'sign-in', onClose, login, targetLabel,
           >
             <SsoGlyph />
           </LoginSocialButton>
-          {loginState.desktopQrLoginAvailable && !isAddAccount ? (
-            <LoginSocialButton
-              testId="login-qr-start"
-              label={t('login.qr.entry')}
-              isLoading={isLoading}
-              onClick={() => {
-                if (isLoading || localModePendingRef.current) return;
-                requireConsent(() => {
-                  clearError();
-                  void dispatch({ type: 'start-qr-login' });
-                });
-              }}
-            >
-              <QrCode className="h-12 w-12" strokeWidth={1.6} aria-hidden="true" />
-            </LoginSocialButton>
-          ) : null}
         </LoginSocialRow>
         {/* 协议同意行(figma 700:807:圆钮行下方 22 设计px,组坐标 y=642;
             渲染门 = 所在 identifier 主视图分支,面板底部预留恒定已含其区间) */}
@@ -1375,17 +1338,6 @@ export function LoginPageView({ intent = 'sign-in', onClose, login, targetLabel,
     );
   };
 
-  const renderDesktopQr = () => {
-    if (loginState?.step !== 'desktop-qr') return null;
-    return (
-      <DesktopQrLoginPanel
-        state={loginState}
-        onCancel={() => void dispatch({ type: 'cancel-qr-login' })}
-        onRefresh={() => void dispatch({ type: 'start-qr-login' })}
-      />
-    );
-  };
-
   const renderContent = (): { node: ReactNode; ssoOrgGroupY: boolean } => {
     const backToEntry = () => {
       if (localModePendingRef.current) return;
@@ -1590,8 +1542,7 @@ export function LoginPageView({ intent = 'sign-in', onClose, login, targetLabel,
         renderAccountSelection() ??
         renderSsoVerification() ??
         renderBinding() ??
-        renderSignupConfirmation() ??
-        renderDesktopQr(),
+        renderSignupConfirmation(),
     };
   };
 

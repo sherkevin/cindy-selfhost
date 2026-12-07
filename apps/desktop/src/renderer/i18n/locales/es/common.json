@@ -10628,19 +10628,6 @@
       "guidance": "Espera antes de solicitar otro código. Reiniciar, reinstalar o cambiar de red no garantiza que se elimine el límite.",
       "support": "Si esto continúa después de esperar, envía los registros de forma privada a feedback@cindy.app e incluye tu sistema operativo, la versión de Cindy, la hora del error y el código que aparece abajo. No publiques los registros."
     },
-    "qr": {
-      "entry": "Iniciar sesión con el teléfono",
-      "title": "Iniciar sesión con el teléfono",
-      "subtitle": "Escanea con la cámara del teléfono y confirma en el navegador. No hace falta ninguna app.",
-      "imageAlt": "Código QR de inicio de sesión del escritorio",
-      "waiting": "Esperando a tu teléfono…",
-      "claimed": "Escaneado. Confirma en tu teléfono.",
-      "expired": "Este código QR ha caducado",
-      "refresh": "Renovar código QR",
-      "denied": "Este inicio de sesión se rechazó",
-      "cancelled": "Este inicio de sesión se canceló",
-      "renderFailed": "No se pudo generar el código QR. Inténtalo de nuevo."
-    },
     "signup": {
       "title": "Aún no tienes cuenta de Cindy",
       "subtitle": "{{target}} no está registrado en Cindy. ¿Entraste de otra forma antes? Vuelve y elígela.",

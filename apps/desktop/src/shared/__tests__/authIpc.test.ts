@@ -186,14 +186,8 @@ describe('desktop auth IPC validation', () => {
     expect(parseDesktopLoginAction({ type: 'confirm-signup', signupTicket: 'smuggled' })).toEqual({
       type: 'confirm-signup',
     });
-    // 桌面扫码登录：电脑出码，手机网页确认；只放行无参动作，票据/secret 留在 main。
-    expect(parseDesktopLoginAction({ type: 'start-qr-login', secret: 'smuggled' })).toEqual({
-      type: 'start-qr-login',
-    });
-    expect(parseDesktopLoginAction({ type: 'poll-qr-login' })).toEqual({ type: 'poll-qr-login' });
-    expect(parseDesktopLoginAction({ type: 'cancel-qr-login' })).toEqual({
-      type: 'cancel-qr-login',
-    });
+    // 电脑登录页不出码:旧的扫码动作不再放行。
+    expect(parseDesktopLoginAction({ type: 'start-qr-login' })).toBeNull();
   });
 
   it('only forwards server-shaped QR handoff ids to main', () => {

@@ -4,8 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline/promises';
 
-const sdk = createRequire(import.meta.url)(process.argv[2]);
-const { CindyAuthClient, AuthApiError, discoverEmailLogin } = sdk;
+const { CindyAuthClient, AuthApiError, discoverEmailLogin } = createRequire(import.meta.url)(process.argv[2]);
 const apiOrigin = new URL(process.env.AUTH_TEST_API);
 const chatOrigin = new URL(process.env.AUTH_TEST_CHAT);
 for (const url of [apiOrigin, chatOrigin]) {
@@ -60,11 +59,8 @@ const { actor } = await before.json();
 assert.equal(actor.kind, 'human');
 assert.equal(typeof actor.id, 'string');
 if (process.env.AUTH_TEST_QR === '1') {
-  const { verifyQrFlow, verifyDesktopQrFlow } = await import('./upstream_qr.mjs');
-  await verifyQrFlow(sdk, client, login, apiOrigin, directFetch);
-  if (process.env.AUTH_TEST_WEB_TOKEN && sdk.encodeDesktopQrLoginUrl && sdk.DesktopQrLoginClient) {
-    await verifyDesktopQrFlow(sdk, client, process.env.AUTH_TEST_WEB_TOKEN, apiOrigin, directFetch);
-  }
+  const { verifyQrFlow } = await import('./upstream_qr.mjs');
+  await verifyQrFlow(createRequire(import.meta.url)(process.argv[2]), client, login, apiOrigin, directFetch);
 }
 const refreshed = await client.refresh(login.refreshToken);
 assert.equal(refreshed.membership.id, me.membership.id);

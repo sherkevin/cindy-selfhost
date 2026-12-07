@@ -28,11 +28,7 @@ export type DesktopLoginAction =
   | { type: 'request-binding-code'; contact: string }
   | { type: 'verify-binding'; contact: string; code: string }
   /** 「还没有 Cindy 账号」里确认创建；注册票据只在 main。 */
-  | { type: 'confirm-signup' }
-  /** 未登录的电脑出码，等待手机网页确认；pollSecret 只在 main。 */
-  | { type: 'start-qr-login' }
-  | { type: 'poll-qr-login' }
-  | { type: 'cancel-qr-login' };
+  | { type: 'confirm-signup' };
 
 /** 已登录电脑为另一台设备出码（「远程控制 Cindy」弹窗）。凭据不经过 renderer。 */
 export type DesktopQrHandoffResult =
@@ -51,21 +47,8 @@ export type DesktopQrHandoffStateResult =
 
 export type DesktopQrHandoffDecisionResult = { success: true } | { success: false; code: string };
 
-/** Desktop-only P0 QR step; the polling secret stays in main. */
-export type DesktopQrLoginState = {
-  step: 'desktop-qr';
-  payload: string;
-  expiresAt: string;
-  phase: 'waiting' | 'claimed' | 'expired' | 'denied' | 'cancelled';
-};
-
 /** In-memory presentation metadata; never a persisted cooldown or retry budget. */
-export type DesktopLoginState = (AuthFlowState | DesktopQrLoginState | { step: 'entry' }) & {
-  retryAt?: number;
-  httpStatus?: number;
-  /** The self-hosted auth service exposes the P0 mobile-web confirmation flow. */
-  desktopQrLoginAvailable?: boolean;
-};
+export type DesktopLoginState = (AuthFlowState | { step: 'entry' }) & { retryAt?: number; httpStatus?: number };
 
 export type DesktopLoginActionResult =
   | { success: true; state: DesktopLoginState }
@@ -348,12 +331,6 @@ export function parseDesktopLoginAction(value: unknown): DesktopLoginAction | nu
         ? { type: 'verify-binding', contact: value.contact, code: value.code }
         : null;
     case 'confirm-signup':
-      return { type: value.type };
-    case 'start-qr-login':
-      return { type: value.type };
-    case 'poll-qr-login':
-      return { type: value.type };
-    case 'cancel-qr-login':
       return { type: value.type };
     default:
       return null;

@@ -2,11 +2,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isIP } from 'node:net';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { parseNativeEndpointProfile } from '../../packages/maker-shared/src/nativeEndpointProfile.mjs';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
 
 const { values } = parseArgs({ options: {
   origin: { type: 'string' }, out: { type: 'string' }, region: { type: 'string', default: 'global' },
@@ -51,41 +48,12 @@ ${origin} {
         rewrite * /endpoint.json
         file_server
     }
-    redir /device-sign-in /device-sign-in/ 308
-    route /device-sign-in/app.mjs {
+    handle /device-sign-in/ {
         header Cache-Control no-store
         header Referrer-Policy no-referrer
-        header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
-        header X-Content-Type-Options nosniff
+        header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
         root * ./public
-        rewrite * /device-sign-in-app.mjs
-        file_server
-    }
-    route /device-sign-in/core.mjs {
-        header Cache-Control no-store
-        header Referrer-Policy no-referrer
-        header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
-        header X-Content-Type-Options nosniff
-        root * ./public
-        rewrite * /device-sign-in-core.mjs
-        file_server
-    }
-    route /device-sign-in/app.css {
-        header Cache-Control no-store
-        header Referrer-Policy no-referrer
-        header Content-Security-Policy "default-src 'none'; style-src 'self'; frame-ancestors 'none'"
-        header X-Content-Type-Options nosniff
-        root * ./public
-        rewrite * /device-sign-in-app.css
-        file_server
-    }
-    route /device-sign-in/ {
-        header Cache-Control no-store
-        header Referrer-Policy no-referrer
-        header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
-        header X-Content-Type-Options nosniff
-        root * ./public
-        rewrite * /device-sign-in.html
+        rewrite * /qr-login.html
         file_server
     }
     @regionalIdentity path /${region}/auth/api/auth/* /${region}/auth/api/me
@@ -106,14 +74,10 @@ const dest = path.resolve(values.out);
 fs.mkdirSync(dest, { mode: 0o700 });
 fs.mkdirSync(path.join(dest, 'public'));
 fs.writeFileSync(path.join(dest, 'Caddyfile'), caddy);
-for (const [source, target] of [
-  ['device-sign-in.html', 'device-sign-in.html'],
-  ['device-sign-in-app.mjs', 'device-sign-in-app.mjs'],
-  ['device-sign-in-core.mjs', 'device-sign-in-core.mjs'],
-  ['device-sign-in-app.css', 'device-sign-in-app.css'],
-]) {
-  fs.copyFileSync(path.join(here, source), path.join(dest, 'public', target));
-}
+fs.writeFileSync(path.join(dest, 'public/qr-login.html'), `<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>从手机登录</title><main><h1>从手机登录</h1><p>打开手机上的自建 Cindy，选择扫码登录，然后扫描电脑上的二维码。</p>
+<p>电脑会显示申请登录的设备。请核对设备名称，再选择允许。</p></main></html>`);
 for (const [name, value] of [['public/endpoint.json', manifest], ['native-endpoint-profile.json', profile]]) {
   fs.writeFileSync(path.join(dest, name), JSON.stringify(value, null, 2) + '\n');
 }

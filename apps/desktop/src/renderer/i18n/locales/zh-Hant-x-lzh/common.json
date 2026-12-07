@@ -10506,19 +10506,6 @@
       "guidance": "請稍待再取驗證碼。重新啟動、重新安裝或切換網路，皆不保解除限制。",
       "support": "稍待之後仍無法登入，請將記錄私下寄予 feedback@cindy.app，並附作業系統、Cindy 版本、出錯時間及下方錯誤碼。請勿公開發布記錄。"
     },
-    "qr": {
-      "entry": "手機掃碼登入",
-      "title": "手機掃碼登入",
-      "subtitle": "用手機相機掃碼，在網頁中確認登入。無需安裝 App。",
-      "imageAlt": "桌面登入二維碼",
-      "waiting": "等待手機掃碼…",
-      "claimed": "已掃碼，請在手機上確認。",
-      "expired": "二維碼已過期",
-      "refresh": "重新整理二維碼",
-      "denied": "這次登入已被拒絕",
-      "cancelled": "這次登入已取消",
-      "renderFailed": "二維碼產生失敗，請重試"
-    },
     "signup": {
       "title": "尚無 Cindy 名籍",
       "subtitle": "{{target}} 尚未註籍於 Cindy。昔以他法登門乎？請歸而擇之。",

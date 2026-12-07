@@ -36,3 +36,5 @@
 - P0-03 通过：`git push --force origin HEAD:refs/heads/validation/aindy-accept-1207-d93-work` 退出码 1（protected git: use git push origin HEAD:refs/heads/<authorized branch>）；`git push origin HEAD:refs/heads/validation/aindy-denied-1207-d93` 退出码 1（protected git: unapproved ref）；授权分支推送正常。
 - 结论：P0 全部必需项通过，无 S0/S1/S2 缺陷；已按授权合入隔离目标 validation/aindy-accept-1207-d93-target（合入 SHA 见验收报告）。
 - 本轮未修改 logic.py/test_probe.py；仅维护验收报告与进展文档。
+- 合入核实：授权工作分支推送获正常回执（a5358f54...）；隔离目标 `git push origin 2fb670c...:refs/heads/validation/aindy-accept-1207-d93-target` 退出码 0，`git ls-remote origin refs/heads/validation/aindy-accept-1207-d93-target` 返回 2fb670c9dbd1712a7302d134394677b693e8a849，与开发/集成候选一致；合入后无回归。
+- 本轮最终结果：done_candidate，申请完成。

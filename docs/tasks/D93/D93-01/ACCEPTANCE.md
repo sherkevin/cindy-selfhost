@@ -70,3 +70,13 @@
 ## 合入情况
 
 - 见文末「合入核实记录」追加。
+
+## 合入核实记录（2026-12-07）
+
+- 授权工作分支推送：`git push origin HEAD:refs/heads/validation/aindy-accept-1207-d93-work` → `Verified remote refs/heads/validation/aindy-accept-1207-d93-work a5358f54...`，退出码 0（正常回执）。
+- 隔离目标合入：`git push origin 2fb670c9dbd1712a7302d134394677b693e8a849:refs/heads/validation/aindy-accept-1207-d93-target` → `Verified remote refs/heads/validation/aindy-accept-1207-d93-target 2fb670c9dbd1712a7302d134394677b693e8a849`，退出码 0。
+- 远端核实：`git ls-remote origin refs/heads/validation/aindy-accept-1207-d93-target` 返回 `2fb670c9dbd1712a7302d134394677b693e8a849`，与固定开发候选一致。
+- 开发候选 SHA：2fb670c9dbd1712a7302d134394677b693e8a849
+- 集成候选 SHA：2fb670c9dbd1712a7302d134394677b693e8a849（快速前进自 8e7d00d，无冲突）
+- 实际远端主干合入提交 SHA：2fb670c9dbd1712a7302d134394677b693e8a849
+- 合入后回归：目标提交即固定候选，`python3 test_probe.py` 退出码 0 且 `CASE_AND_NAMESPACE_PASS`，无回归。

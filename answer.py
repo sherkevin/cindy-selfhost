@@ -1,1 +1,1 @@
-answer = 0
+answer = 42

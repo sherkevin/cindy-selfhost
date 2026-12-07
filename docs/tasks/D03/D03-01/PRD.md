@@ -15,6 +15,7 @@
 ### 1. 待澄清事项
 
 - 沿用原已确认范围；无新增未决事项。常规技术核实由工程师负责；必要外部条件失效则按 SOP 退回澄清。
+- 2026-12-06 开发前环境核实｜当前隔离执行环境没有安装 Claude Code、Codex 或 DeepSeek Harness 的实际 CLI：`command -v claude`、`command -v codex`、`command -v dsh` 均为空，`apps/claude-code-bin`、`apps/codex-package-bin` 也不存在。环境无外网：`registry.npmjs.org` DNS 解析失败，`npm view @deepseek-ai/dsh version` 超时，`scripts/ensure-agent-binaries.mjs --kinds=claude,codex` 报 upstream `fetch failed` 且没有本地 CDN 镜像。没有获准的 Aindy 模型测试环境变量：`ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`、`ANTHROPIC_API_KEY`、`DEEPSEEK_API_KEY` 均缺失。因此本轮无法产生 P0 要求的三个实际引擎的真实工具调用、真实 Session 恢复和错误反例。需要负责人提供或授权安装实际 CLI（含版本与路径）、Codex 与 DeepSeek Harness 的获准模型服务/测试配置，并确认 DeepSeek Harness 的实际 CLI 与启动方式；条件齐备前不将任何模拟结果计为 P0 验收。
 
 ### 2. 需求描述
 

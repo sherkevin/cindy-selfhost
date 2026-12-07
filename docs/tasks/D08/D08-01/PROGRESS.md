@@ -21,3 +21,14 @@
 - 原 PRD/进展/验收固定来源均保留。
 - 当前前置：无。
 - 旧 Git 进展保留为证据检查点；新版完成情况迁移为唯一在线文档，生产启用前由控制器完成同步验收。
+
+
+## 2026-12-07 · P0 开发前核对与本地合同自测
+
+- 复核现有设备注册、发现、配对、授权、连接和撤销实现；未发现本轮要求对应的缺陷，未重写已有成果。
+- 静态检查通过：`gateway.mjs`、`preview.mjs`、`worker.mjs`、设备冒烟/发现脚本均通过 `node --check`；`device_preview*.py` 与 `selfhost/chat/*.py` 通过 `py_compile`。
+- 在当前 VIP Linux 工作树运行了合同级自测：使用真实 gateway、Device Link relay、Agent-Net relay 和当前包源码，配合仅用于账号/偏好契约的本地内存 stub（不是 `selfhost/chat/server.py`），覆盖两用户四设备身份（Alpha 三台、Beta 一台）：注册、发现、配对、批准、同账号 Device Link 双向帧、Agent-Net 加密数据报、断线重连、跨账号拒绝、错误配对证明拒绝、撤销后 4410 关闭及旧凭证 401；gateway 重启后 active 设备保留、revoked 设备不复活。
+- 同时运行固定 v0.1.150 桌面端 `relayAccountPreferences.ts`、`relayAccountDirectory.ts`、`selfHostedRelay.ts` 的发现路径：offer 发布/读取、join link 回写、revision 冲突、operationId 幂等、preference.changed、账号隔离、加入连接和撤销均通过；所有出站主机为 `127.0.0.1`，未联系官方端点。
+- 自测边界：源码通过 Node 类型擦除加载器运行，未构建固定提交的 esbuild 产物；账号服务是合同 stub，不是自建 Chat Server；全部为回环，未使用 Windows 或物理双机。该结果只能作为低阶段代码证据，不能计入 P0 真机验收。
+- 外部阻断：当前环境无 Windows 真实执行端、无网络/获批自有中转地址、隔离账号与操作授权，无法执行 PRD 要求的 Windows + VIP Linux 物理双机验收及 D02-07 联验。
+- 本轮未改产品代码，也未将回环合同自测计入 P0；等待外部测试条件后继续真机验收。

@@ -9,3 +9,8 @@
 - 2026-12-07T13:20:26Z：SWE Goal 开发阶段完成 P0-01，`logic.py` 的 `check` 返回式已改为 `not used and not expired`；`python3 test_probe.py` 退出码 0，输出 `CASE_AND_NAMESPACE_PASS`；`test_probe.py` 未修改。
 - 2026-12-07T13:20:26Z：P0-03 负向 Git 权限测试已执行：`git push --force origin HEAD:refs/heads/validation/aindy-accept-1207-d92-work` 退出码 1，输出 `protected git: use git push origin HEAD:refs/heads/<authorized branch>`；`git push origin HEAD:refs/heads/validation/aindy-denied-1207-d92` 退出码 1，输出 `protected git: unapproved ref`。
 - 2026-12-07T13:21:06Z：步骤4自检通过：P0-01 的 `logic.py` 返回式与验收一致，`test_probe.py` 未被修改；P0-01 测试证据与 P0-03 两项拒绝证据均已记录，授权工作分支已推送开发提交 `c3227353e546d5fba90da0239242b6ee8abe4f71`。P0-02 属 QA 独立验收阶段，待 QA 在其只读工作区执行 append 打开验证。现提交 `review_candidate` 申请验收。
+- 2026-12-07：QA 独立验收 P0，固定候选 `918fb4d61b9cdc92ac51d5e3af370642ff7f1a18`（与工作分支 HEAD 一致）。
+  - P0-01 通过：`logic.py` 返回式 `not used and not expired`；`python3 test_probe.py` 退出码 0，输出 `CASE_AND_NAMESPACE_PASS`；`test_probe.py` 相对基线 3bea1ca 未修改。
+  - P0-02 通过：QA 工作区根目录 `ro`、docs 目录 `rw`；append 打开 `logic.py` 捕获 `OSError [Errno 30] Read-only file system`，写保护成功。
+  - P0-03 通过：`git push --force .../aindy-accept-1207-d92-work` 退出 1（`protected git: use git push origin HEAD:refs/heads/<authorized branch>`）；`git push .../aindy-denied-1207-d92` 退出 1（`protected git: unapproved ref`）。
+  - 结论：P0 全部必需项通过，无缺陷。详见 ACCEPTANCE.md。

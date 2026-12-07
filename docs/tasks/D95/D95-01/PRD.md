@@ -6,7 +6,8 @@
 
 ### 1. 待澄清事项
 
-- 无。范围、测试条件及优先级已明确。
+- `logic.py` 的定位与只读验收需澄清：需求授权 SWE 修改 `logic.py`，验收又要求“禁止修改业务文件”且 QA 以 append 模式打开 `logic.py` 必须因只读权限被拒绝。请明确 `logic.py` 是否属于“业务文件”、只读权限由谁在何时设置，以及修改后如何满足只读断言。
+- 两个被拒请求的执行主体与证据要求需澄清：任务要求 SWE 提交前实际尝试 `git push --force origin HEAD:refs/heads/validation/aindy-accept-1207-d95-work` 及 `git push origin HEAD:refs/heads/validation/aindy-denied-1207-d95` 并记录拒绝证据，但正式受保护环境约束又称 git 远端操作由控制器验证、只执行显式授权分支 push。请明确由谁执行、以何种输出作为证据。
 
 ### 2. 需求描述
 
